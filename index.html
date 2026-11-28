@@ -529,6 +529,7 @@ html, body { margin: 0; }
 @media (max-width: 560px) { .dens-t { display: none; } }
 .tip-t { cursor: help; }
 .sto-edit { flex-basis: 100%; width: 100%; padding: 10px 12px; margin: 6px 0 4px; border: 1px solid var(--accent); border-radius: 8px; background: var(--surface); }
+.sto-edit > .actions { margin-top: 12px; }
 .sto-li, ul.plain li:has(> .sto-edit) { flex-wrap: wrap; }
 .merge { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .merge select { padding: 7px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); max-width: 100%; }
@@ -2111,18 +2112,28 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       if (d < from || p.ret) return;
       if (!sups.has(low(p.sup))) add('Неизвестный поставщик', d, '«' + p.sup + '» — ' + (p.name || p.art), p.sum, p.order != null ? 'go-order-num' : 'go-exps', p.order != null ? p.order : d);
     });
+    const reviewed = new Set((D.reviewedDuplicates || []).map(r => r.id));
     for (const kind of ['orders','parts','pays']) {
-      const seen = new Map();
+      const groups = new Map();
       for (const row of D[kind]) {
         const date = row.date || row.start;
         if (!date || date < from) continue;
         const key = duplicateKey(kind, row);
-        if (seen.has(key)) {
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(row);
+      }
+      for (const [key, rows] of groups) {
+        if (rows.length < 2) continue;
+        const reviewId = row => JSON.stringify([kind, key, row.id]);
+        const first = rows.find(row => reviewed.has(reviewId(row))) || rows[0];
+        for (const row of rows) {
+          if (row === first || reviewed.has(reviewId(row))) continue;
+          const date = row.date || row.start;
           const act = kind === 'orders' || row.order != null && kind === 'parts' ? 'go-order-num' : kind === 'pays' ? 'go-pay' : 'go-exps';
-          add('Возможные дубли', date, duplicateLabel(kind,row), row.amount ?? row.sum, act,
-            kind === 'orders' ? row.num : kind === 'pays' ? row.id : row.order ?? date);
+          const id = kind === 'orders' ? row.num : kind === 'pays' ? row.id : row.order ?? date;
+          out.push({ grp: 'Возможные дубли', date, text: duplicateLabel(kind, row), amount: row.amount ?? row.sum, act, id,
+            review: [reviewId(first), reviewId(row)] });
         }
-        seen.set(key,row.id);
       }
     }
     out.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
@@ -5428,6 +5439,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         </div>
         ${payDupHTML(f)}
         <div class="actions"><button class="btn primary" data-act="pay-save">${f.id ? 'Сохранить' : 'Записать'}</button>
+        ${f.id ? (f.confirmDelete ? `<span>Удалить ${f.tr ? 'запись и связанные строки' : 'запись'}?</span><button class="btn small danger" data-act="pay-del-yes">Да, удалить</button><button class="btn small ghost" data-act="pay-del-no">Нет</button>` : '<button class="btn small danger" data-act="pay-del">Удалить запись</button>') : ''}
         <details class="memo"><summary>Памятка</summary><ul>
           <li><b>Пришли +</b> — деньги пришли в СТО. <b>Ушли −</b> — ушли из СТО. <b>Перевод ⇄</b> — остались в СТО, просто переложили: Касса ↔ ИП карта, или между Антоном, Глебом, Копилкой, Маслом.</li>
           <li><b>Касса</b> — наличные. <b>ИП карта / счёт ИП</b> — с карты или счёта ИП: поставщикам, аренда, налог, свет…</li>
@@ -5552,7 +5564,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       <div class="scroll"><table class="tbl pays"><thead><tr><th>Дата</th><th>Назначение</th><th>Примечание</th><th>Тип</th><th>Чек</th><th>Наряд</th><th class="r">Сумма</th><th></th></tr></thead><tbody>
       ${list.map(p => `<tr title="${esc(tipOf(p) + (payEditable(p) ? '' : '\n' + payRefWhy(p)))}"><td><span class="tip-t" title="${esc(timeTip('pays', p.id))}">${dshort(p.date)}</span></td><td>${shareOf(p) ? esc(shLabel(shareOf(p).person, shareOf(p).dir)) : trFromOld(p) ? esc(trFromOld(p).from) + ' → ' + esc(trFromOld(p).to) : esc(p.name)}${p.tr && !p.trFrom ? ' <span class="muted small">перевод</span>' : ''}</td><td class="muted">${esc(p.note)}</td><td>${shareOf(p) ? (shareOf(p).phys === 'Касса' ? 'Касса' : 'ИП карта') : trFromOld(p) ? 'Перевод' : p.type === '₽/безнал' ? 'Касса' : esc(TYPE_S[p.type] || p.type || '—')}</td><td>${p.receipt === true ? 'Да' : p.receipt === false ? 'Нет' : ''}</td><td>${p.order != null ? `<a class="ord-link" role="button" tabindex="0" data-act="pay-go" data-id="${esc(p.id)}">${esc(String(p.order))}</a>` : ''}</td>
         <td class="r ${isTrRow(p) ? '' : (shareOf(p) ? shareOf(p).dir : p.amount) < 0 ? 'neg' : 'pos'}"><b>${shareOf(p) ? (shareOf(p).dir < 0 ? '−' : '+') + fmt(Math.abs(p.amount), Math.round(p.amount) === p.amount ? 0 : 2) : trFromOld(p) ? '⇄ ' + fmt(Math.abs(p.amount), Math.round(p.amount) === p.amount ? 0 : 2) : (p.amount > 0 ? '+' : '') + fmt(p.amount, Math.round(p.amount) === p.amount ? 0 : 2)}</b></td>
-        <td class="r nowrap">${!payEditable(p) ? '' : isLockedM(S.monthOf(p.date)) ? `<span class="muted" title="${esc(S.monthLabel(S.monthOf(p.date)))} закрыт — менять нельзя. «Отчёт» → «Открыть для правки»">🔒</span>` : ui.payDel === p.id ? `<button class="btn small danger" data-act="pay-del-yes" data-id="${esc(p.id)}">Удалить${p.tr && !p.trFrom ? ' обе строки' : ''}</button><button class="btn small ghost" data-act="pay-del-no">Нет</button>` : `<span class="acts"><button class="link small" data-act="pay-edit" data-id="${esc(p.id)}">Изменить</button><button class="x" data-act="pay-del" data-id="${esc(p.id)}" aria-label="Удалить">×</button></span>`}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">В этом месяце платежей нет.</td></tr>'}
+        <td class="r nowrap">${!payEditable(p) ? '' : isLockedM(S.monthOf(p.date)) ? `<span class="muted" title="${esc(S.monthLabel(S.monthOf(p.date)))} закрыт — менять нельзя. «Отчёт» → «Открыть для правки»">🔒</span>` : `<button class="link small" data-act="pay-edit" data-id="${esc(p.id)}">Изменить</button>`}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">В этом месяце платежей нет.</td></tr>'}
       </tbody></table></div>`;
   }
   /* ----- Склад ----- */
@@ -6224,7 +6236,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const blk = (k, title, sum, body, def) => B.push({ k, title, sum, body, def });
     const stCls = { 'Закрыт': 'st-done', 'Изменился': 'st-debt', 'Текущий': 'st-work', 'Не закрыт': 'st-wait' }[r.status] || 'st-wait';
     let h = `<div class="toolbar">${monthNav(m, 'rep-month')}<span class="pill ${stCls}">${r.status}</span>
-      ${r.status === 'Не закрыт' || r.status === 'Изменился' ? (ui.confirmClose ? `<span class="small">Записать раздачу и закрыть ${esc(S.monthLabel(m).toLowerCase())}?</span><button class="btn small primary" data-act="close-month">Да</button><button class="btn small ghost" data-act="close-month-no">Нет</button>` : `<button class="btn small" data-act="close-month-ask">${r.status === 'Изменился' ? 'Закрыть заново' : 'Закрыть месяц'}</button>`) : ''}</div>`;
+      ${r.status === 'Текущий' || r.status === 'Не закрыт' || r.status === 'Изменился' ? (ui.confirmClose ? `<span class="small">Записать раздачу и закрыть ${esc(S.monthLabel(m).toLowerCase())}?</span><button class="btn small primary" data-act="close-month">Да</button><button class="btn small ghost" data-act="close-month-no">Нет</button>` : `<button class="btn small" data-act="close-month-ask">${r.status === 'Изменился' ? 'Закрыть заново' : 'Закрыть месяц'}</button>`) : ''}</div>`;
     if (isNow) h += checkPanel();
     if (ui.confirmClose) h += closePlanHTML(m);
     if (r.closed && r.closed.unlocked) h += `<div class="note"><span>🔓 <b>${esc(S.monthLabel(m))} открыт для правки</b> — наряды, оплаты и расходы этого месяца сейчас можно менять. Исправь и нажми «Закрыть снова».</span><div class="actions"><button class="btn small primary" data-act="month-lock">Закрыть снова</button></div></div>`;
@@ -6352,7 +6364,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       ${ok && !list.length ? '' : `
       <div class="block-head"><h3>Где искать ошибку <span class="muted small">за прошлый и текущий месяц</span></h3><span class="pill ${list.length ? 'st-debt' : 'st-done'}">${list.length ? 'подозрительных: ' + list.length : 'ничего не нашёл'}</span></div>
       ${Object.entries(groups).map(([g, items]) => `<details class="iss" ${!ok || items.length <= 3 ? 'open' : ''}><summary><b>${esc(g)}</b> <span class="muted">${items.length}</span></summary>
-        <ul class="plain">${items.slice(0, lim).map(i => `<li><span>${dshort(i.date)}</span><span>${esc(i.text)}</span><b class="nowrap">${i.amount != null ? rub(i.amount) : ''}</b><button class="btn small" data-act="${i.act}" data-id="${esc(i.id)}">Открыть</button></li>`).join('')}</ul>
+        <ul class="plain">${items.slice(0, lim).map(i => `<li><span>${dshort(i.date)}</span><span>${esc(i.text)}</span><b class="nowrap">${i.amount != null ? rub(i.amount) : ''}</b><button class="btn small" data-act="${i.act}" data-id="${esc(i.id)}">Открыть</button>${i.review && !isRO() ? `<button class="btn small" data-act="iss-reviewed" data-review="${esc(JSON.stringify(i.review))}">Проверено · скрыть</button>` : ''}</li>`).join('')}</ul>
         ${items.length > lim ? `<button class="link small" data-act="iss-more">Показать все (${items.length})</button>` : ''}</details>`).join('')}
       `}
     </section>`;
@@ -6980,6 +6992,14 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
       }
       case 'cost-eye': setCostHidden(!document.documentElement.classList.contains('hide-cost')); break;
       case 'go-check': ui.tab = 'report'; ui.month = NOW_M(); render(); setTimeout(() => { const el = $('#sverka'); if (el) el.scrollIntoView({ block: 'start' }); }, 30); break;
+      case 'iss-reviewed': {
+        const issue = X.issues.find(i => i.review && JSON.stringify(i.review) === b.dataset.review);
+        if (!issue || isRO()) break;
+        const marks = D.reviewedDuplicates ||= [];
+        for (const id of issue.review) if (!marks.some(mark => mark.id === id)) marks.push({ id });
+        changed('Сверка: совпадение проверено');
+        break;
+      }
       case 'iss-more': ui.issLimit = 1000; render(); break;
       case 'go-pay': { const p = D.pays.find(x => x.id === b.dataset.id); if (!p) break; ui.tab = 'money'; ui.payMonth = S.monthOf(p.date); ui.payForm = payFormEdit(p); render(); window.scrollTo(0, 0); break; }
       case 'go-order-num': { const o = X.ordersByNum[b.dataset.id]; if (o) openOrder(o.id); break; }
@@ -7215,11 +7235,13 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
       case 'wt-no-all': wtDecide(null, false); break;
       case 'pay-cancel': ui.payForm = payFormNew(); render(); break;
       case 'pay-edit': { const p = D.pays.find(x => x.id === b.dataset.id); ui.payForm = payFormEdit(p); render(); window.scrollTo(0, 0); break; }
-      case 'pay-del': ui.payDel = b.dataset.id; render(); break;
-      case 'pay-del-no': ui.payDel = null; render(); break;
+      case 'pay-del': ui.payForm.confirmDelete = true; render(); break;
+      case 'pay-del-no': ui.payForm.confirmDelete = false; render(); break;
       case 'pay-del-yes': {
         /* удаляем только саму оплату; продажа или покупка остаётся (её удаляют в «Продажах» / «Расходах») */
-        const x = D.pays.find(p => p.id === b.dataset.id); if (!x) break;
+        if (!ui.payForm?.confirmDelete) break;
+        const x = D.pays.find(p => p.id === ui.payForm.id);
+        if (!x || !payEditable(x) || isLockedM(S.monthOf(x.date))) break;
         D.pays = D.pays.filter(p => p !== x && !(x.tr && p.tr === x.tr));
         let msg = 'Платёж удалён';
         if (x.link) {
@@ -7228,7 +7250,7 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
           if (clientSale && !x.supPay && x.amount) { shiftPaid(rows, -x.amount); msg = 'Оплата удалена, продажа осталась — теперь по ней долг'; }
           else if (rows.length) msg = 'Оплата удалена, покупка осталась';
         }
-        ui.payDel = null; toast(msg); changed(); break; }
+        ui.payForm = null; toast(msg); changed(); break; }
       case 'stock-sell': {
         const st = D.stock.find(x => x.id === b.dataset.id); if (!st) break;
         stockToSale(stockRowsFor([st])); toast('Продажа со склада: укажи количество и клиента'); break;
