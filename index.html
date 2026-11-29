@@ -1842,7 +1842,12 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     Object.values(X.blocks).forEach(rows => { debts += blockDebt(rows); });
     D.parts.forEach(p => { if (!p.blk && !p.ret && p.order != null) debts += p.sum || 0; });
     D.orders.forEach(o => { debts += worksDebt(o, X); });
-    const oilFund = D.pays.reduce((s, p) => (p.type === 'безнал' && low(p.name) === 'масло/антифриз' ? s + p.amount : s), 0) + rep.oilSoldCost;
+    const liveOil = !rep.closed || rep.closed.unlocked;
+    const oilFund = D.pays.reduce((sum, p) => {
+      if (p.type !== 'безнал' || low(p.name) !== 'масло/антифриз') return sum;
+      if (liveOil && p.close === month) return sum;
+      return sum + p.amount;
+    }, liveOil ? rep.oilSoldCost : 0);
     const ten = (piggyRate(D.cfg, month) / 100) * Math.max(0, rep.rest ?? 0);
     const paidOut = (who, zpOnly) => {
       const n = low(who);
@@ -1860,12 +1865,11 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       markupNotArrived: -(notArrivedSale - notArrived), piggy: -mon.piggy, oil: -oilFund, ten: -ten,
       workers: wk ? -(wk.nik.left + wk.sub.left) : -rep.sub + paidOut('Подрядчик') - rep.nik + paidOut('Никита', true), ip: mon.ip, inCars: -inCars, taxUnpaid: u ? -u.left : 0,
     };
-    /* записи «Закрытия месяца» (копилка и масло этого же месяца): 10% и проданное масло уже учтены в «Текущих 10%» и фонде масла — не считаем дважды */
+    /* Начисление копилки за этот месяц уже учтено в nashe.ten. */
     D.pays.forEach(p => {
       if (p.close !== month || p.type !== 'безнал') return;
       const n = low(p.name);
       if (n === 'копилка') nashe.piggy += p.amount;
-      else if (n === 'масло/антифриз') nashe.oil += p.amount;
     });
     const nasheSum = Object.values(nashe).reduce((a, b) => a + b, 0);
     const retWait = sups.reduce((s, x) => s + x.retWait, 0);
@@ -6382,7 +6386,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         ${row('Копилка', P.kop, S.piggyRate(D.cfg, m) + '%')}
         ${row('ЗП Антон', P.rows[1].amount, tk(P.takenA))}
         ${row('ЗП Глеб', P.rows[2].amount, tk(P.takenG))}
-        ${row('Масло/антифриз', P.oil, 'продано масла за месяц')}
+        ${row('Масло/антифриз', P.oil, 'Начислено в фонд с продаж масла и антифриза')}
       </div>
       ${P.had ? '<p class="muted small">Записи закрытия этого месяца уже есть — заменю их новыми суммами.</p>' : ''}
       ${P.rows[1].amount < 0 || P.rows[2].amount < 0 ? '<p class="muted small">ЗП с минусом — в этом месяце взяли больше своей доли, минус запишется на счёт.</p>' : ''}
