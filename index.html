@@ -6553,7 +6553,7 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
   const PARTS_CODE = 1;
   const nodeById = id => nodesList().find(n => n.id === id);
   /* отметка узла хранится id; старые отметки названием — понимаем и их */
-  function nodeRef(v) { if (v == null || v === '') return null; if (nodeById(v)) return v; const n = nodesList().find(x => x.name === v); return n ? n.id : Object.keys(previousBaseNames).find(id => previousBaseNames[id] === v) || null; }
+  function nodeRef(v) { if (v == null || v === '') return null; if (nodeById(v)) return v; const n = nodesList().find(x => x.name === v); return n ? n.id : Object.keys(previousBaseNames).find(id => previousBaseNames[id] === v && nodeById(id)) || null; }
   const nodeName = id => (nodeById(id) || nodeById('n13') || { name: 'Прочие работы' }).name;
   /* узел работы: своя отметка в наряде → узел в прайсе → по названию */
   function wtOf(name) { const k = wk(name || ''); return D.workTypes.find(x => wk(x.name) === k || (x.aliases || []).some(a => wk(a) === k)); }
@@ -6623,10 +6623,10 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
     if (/шрус|гранат|полуос|привод|кардан|крестовин|подвесн/.test(n)) return 'shafts';
     return 'n13';
   }
-  function currentWorkNode(name) {
+  function currentWorkNode(name, priorNode) {
     const wt = wtOf(name);
     const category = catalogCategory(name);
-    const assigned = nodeRef(wt && wt.node);
+    const assigned = priorNode || nodeRef(wt && wt.node);
     const catalog = D.cfg.workCatalog;
     if (catalog?.nodes.gearbox) {
       const oldId = assigned || (!category && 'n' + nodeAuto(name));
@@ -6674,9 +6674,29 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
       wpTouch(dst);
     }
     for (const [name, id] of historical) if (currentWorkNode(name) !== id) legacy[name] = id;
+    removeObsoleteNodes();
+  }
+  function removeObsoleteNodes() {
+    const list = nodesList(), obsolete = list.filter(n => !activeNode(n));
+    if (!obsolete.length) return;
+    const { legacy } = D.cfg.workCatalog;
+    for (const wt of D.workTypes) {
+      const old = obsolete.find(n => n.id === nodeRef(wt.node));
+      if (old) wt.node = currentWorkNode(wt.name, old.id);
+    }
+    for (const [name, id] of Object.entries(legacy)) {
+      if (obsolete.some(n => n.id === id)) legacy[name] = currentWorkNode(name, id);
+    }
+    const kept = list.filter(activeNode).sort((a, b) => nodeCode(a) - nodeCode(b));
+    kept.forEach((n, i) => { n.code = i + 2; });
+    D.cfg.nodes = kept;
   }
   function nodeOfW(w) {
     const own = nodeRef(w.node); if (own) return own;
+    if (D.cfg.workCatalog && w.node) {
+      const oldId = ['n5', 'n6', 'n7'].find(id => w.node === id || w.node === NODES[+id.slice(1)] || w.node === previousBaseNames[id]);
+      if (oldId && !nodeById(oldId)) return currentWorkNode(w.name, oldId);
+    }
     if (D.cfg.workCatalog) return (Object.prototype.hasOwnProperty.call(D.cfg.workCatalog.legacy, w.name) && D.cfg.workCatalog.legacy[w.name]) || currentWorkNode(w.name);
     const wt = wtOf(w.name), byWt = wt && nodeRef(wt.node); if (byWt) return byWt;
     const a = 'n' + nodeAuto(w.name); return nodeById(a) ? a : (nodeById('n13') ? 'n13' : nodesList()[0].id);
@@ -6706,8 +6726,8 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
     const L = nodesList(), used = id => Object.values(D.cfg.workCatalog?.nodes || {}).includes(id) || D.workTypes.some(w => nodeRef(w.node) === id) || D.orders.some(o => (o.works || []).some(w => nodeRef(w.node) === id));
     return `<section class="block"><div class="block-head"><h3 title="Строки кассового чека. Такие же услуги заведи на Эвоторе">Узлы для чека</h3><span class="muted small">${L.filter(activeNode).length} + «${PARTS_LINE}»</span></div>
       <div class="nodes-list"><div class="nd-row nd-head muted small"><span>Код</span><span>Название (как на Эвоторе)</span><span></span></div><div class="nd-row"><input value="${PARTS_CODE}" disabled title="Код 1 — всегда запчасти"><input value="${esc(PARTS_LINE)}" disabled><span></span></div>${L.map((n, i) => !activeNode(n) ? '' : `<div class="nd-row"><input id="ndc-${i}" class="nd-code" inputmode="numeric" value="${esc(nodeCode(n))}" data-ndc="${i}" title="Код услуги на Эвоторе"><input id="nd-${i}" value="${esc(n.name)}" data-nd="${i}" title="Переименовать — новое название сразу пойдёт в чек"${n.id === 'n13' ? '' : ''}>${/^n\d+$/.test(n.id) ? '<span></span>' : `<button class="x" data-act="nd-del" data-i="${i}" title="${used(n.id) ? 'Узел используется — сначала перенеси его работы в другой узел' : 'Удалить узел'}"${used(n.id) ? ' disabled' : ''}>×</button>`}</div>`).join('')}</div>
-      <div class="actions"><button class="btn small" data-act="nd-add">+ Узел</button>${D.cfg.workCatalog || isRO() ? '' : '<button class="btn small" data-act="catalog-apply">Обновить узлы работ и прайс</button>'}${!isRO() && D.cfg.workCatalog && (outdatedCatalogNames().length || !D.cfg.workCatalog.nodes.gearbox || !D.cfg.workCatalog.splitNodes || !D.cfg.workCatalog.nodes.airConditioning || Object.entries(previousBaseNames).some(([id, name]) => nodeById(id)?.name === name)) ? '<button class="btn small" data-act="drive-names">Обновить названия для чека</button>' : ''}</div>
-      <p class="muted small">Код — это «код товара» на Эвоторе: на кассе набираешь его вместо поиска по списку. 1 — всегда запчасти, работы — с 2. Переименовал или добавил узел — заведи такую же услугу с тем же кодом на Эвоторе. Свои узлы можно удалить, пока в них нет работ. Базовые 14 удалить нельзя: по ним программа сама раскладывает работы по названию.</p>
+      <div class="actions"><button class="btn small" data-act="nd-add">+ Узел</button>${D.cfg.workCatalog || isRO() ? '' : '<button class="btn small" data-act="catalog-apply">Обновить узлы работ и прайс</button>'}${!isRO() && D.cfg.workCatalog && (nodesList().some(n => !activeNode(n)) || outdatedCatalogNames().length || !D.cfg.workCatalog.nodes.gearbox || !D.cfg.workCatalog.splitNodes || !D.cfg.workCatalog.nodes.airConditioning || Object.entries(previousBaseNames).some(([id, name]) => nodeById(id)?.name === name)) ? '<button class="btn small" data-act="drive-names">Обновить названия для чека</button>' : ''}</div>
+      <p class="muted small">Код — это «код товара» на Эвоторе: на кассе набираешь его вместо поиска по списку. 1 — всегда запчасти, работы — с 2. Переименовал или добавил узел — заведи такую же услугу с тем же кодом на Эвоторе. Свои узлы можно удалить, пока в них нет работ. Базовые узлы используются для автоматического выбора по названию работы.</p>
     </section>`;
   }
   function checkBlockHTML() {
@@ -7247,7 +7267,8 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
         }
         updateBaseNames();
         for (const [key] of rows) nodeById(D.cfg.workCatalog.nodes[key]).name = catalogNodes[key];
-        changed('Обновлены названия работ для чека'); break;
+        removeObsoleteNodes();
+        changed('Обновлены узлы и коды для чека'); break;
       }
       case 'catalog-apply': applyWorkCatalog(); changed('Обновлены узлы работ и прайс'); break;
       case 'wp-toggle': ui.wpOpen = !ui.wpOpen; render(); break;
