@@ -1873,10 +1873,11 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     });
     const nasheSum = Object.values(nashe).reduce((a, b) => a + b, 0);
     const retWait = sups.reduce((s, x) => s + x.retWait, 0);
-    const check = (rep.rest ?? 0) - (mon.personal + mon.zpGleb + mon.zpAnton) - nasheSum + nashe.ten - retWait;
+    const rounding = r2((D.checkRounding || []).reduce((sum, entry) => entry.id <= month ? sum + entry.amount : sum, 0));
+    const check = rounding + (rep.rest ?? 0) - (mon.personal + mon.zpGleb + mon.zpAnton) - nasheSum + nashe.ten - retWait;
     return {
       month, rep, mon, sups, notArrived: r2(notArrived), inCars: r2(inCars), retWait: r2(retWait), oilFund: r2(oilFund), ten: r2(ten),
-      nashe, nasheSum: r2(nasheSum), check: Math.round(check * 100) / 100, unpaid: u,
+      nashe, nasheSum: r2(nasheSum), rounding, check: r2(check) || 0, unpaid: u,
     };
   }
   STO.today = today;
@@ -2170,6 +2171,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     const d = Object.assign(E, data || {});
     d.cfg = Object.assign(S.emptyData().cfg, d.cfg || {});
     ['orders', 'parts', 'pays', 'stock', 'workTypes', 'clients', 'schedule', 'log'].forEach(k => { if (!Array.isArray(d[k])) d[k] = []; });
+    d.log = recentLog(d.log);
     if (d.clients.length && !Array.isArray(d.clients[0].cars)) d.clients = S.buildClients(d.clients, d.orders);
     /* в листе «Склад» строка «Артикулы для заказов СТО» — это заголовок блока: всё ниже неё — группа «sto» */
     const hi = d.stock.findIndex(x => /^артикулы для заказов/i.test(String(x.art || '').trim()) && !String(x.name || '').trim());
@@ -2405,9 +2407,39 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   function lockWhat(v) { const r = v.r; return v.k === 'orders' ? 'наряд № ' + (r.num != null ? r.num : 'б/н') : v.k === 'parts' ? (r.order != null ? 'запчасть в наряде № ' + r.order : low(r.client || '').startsWith('сто') ? 'расход «' + (r.name || '') + '»' : 'продажа «' + (r.name || '') + '»') : 'оплата ' + rub(r.amount) + ' от ' + dshort(r.date); }
 
   /* ---------- Журнал: каждое действие хранится в базе как «что было до него» ---------- */
-  const LOG_DAYS = 60, LOG_MAX = 3000, LOG_BIG = 1500000;
-  const LOG_COLL = { orders: 'Наряд', parts: 'Запчасть', pays: 'Оплата', clients: 'Клиент', stock: 'Склад', schedule: 'Запись', workTypes: 'Прайс работ', cfg: 'Настройки' };
+  const LOG_DAYS = 7, LOG_MAX = 3000, LOG_BIG = 1500000;
+  const LOG_COLL = { orders: 'Наряд', parts: 'Запчасть', pays: 'Оплата', clients: 'Клиент', stock: 'Склад', schedule: 'Запись', workTypes: 'Прайс работ', cfg: 'Настройки', reviewedDuplicates: 'Проверенные совпадения', checkRounding: 'Округление сверки' };
   const LOG_F = { oilAdd: 'надбавка к бочке', retNo: 'возврат не приняли', retNoDate: 'дата отказа', name: 'название', client: 'клиент', note: 'прозвище', nick: 'прозвище', phone: 'телефон', car: 'машина', plate: 'гос. номер', vin: 'VIN', mileage: 'пробег', start: 'дата', doneDate: 'дата закрытия', date: 'дата', sum: 'сумма', price: 'цена', cost: 'закупка', qty: 'кол-во', amount: 'сумма', paid: 'оплачено', no: 'не получено', ret: 'возврат', receipt: 'чек', order: 'наряд', memo: 'примечание', advice: 'рекомендации', reason: 'причина', sup: 'поставщик', art: 'артикул', brand: 'бренд', who: 'кто', how: 'как', type: 'тип', cars: 'машины', works: 'работы', cid: 'клиент (связь)', qtyBase: 'остаток (поправка)', oilCost: 'закупка масла', oilReserve: 'запас масла, %', carId: 'машина (связь)', num: 'номер', what: 'что' };
+  Object.assign(LOG_F, {
+    archived: 'в архиве', edited: 'запись исправлена', docNum: 'номер наряда с чеком', rc: 'оплата с чеком',
+    oid: 'связанный наряд', retDone: 'возврат завершён', keepMonth: 'сохранение месяца покупки',
+    displayGroup: 'группа на складе', grp: 'группа', node: 'узел автомобиля', nodes: 'список узлов',
+    packLitres: 'литров в упаковке', pourByLitre: 'продажа на розлив', receiptLitres: 'литров в единице поступления',
+    packSaleRows: 'продажи упаковками', preFundRows: 'позиции до начала отчислений',
+    fundRate: 'ставка отчисления в фонд', fundStart: 'начало отчислений в фонд', fundUnit: 'отчисление за единицу',
+    fundArt: 'артикул для отчислений', oil: 'масло или антифриз', oilStart: 'начало учёта масла',
+    preOilRows: 'позиции до начала учёта масла', stockIn: 'поступление на склад', kind: 'вид операции',
+    fsrc: 'источник оплаты из фонда', to: 'получатель', trFrom: 'откуда переведено', trTo: 'куда переведено',
+    refund: 'возврат оплаты', supPay: 'оплата поставщику', own: 'собственные средства', aliases: 'варианты названия',
+    auto: 'автоматический расчёт', closed: 'закрытые месяцы', cashChecks: 'пересчёты кассы',
+    params: 'параметры расчёта месяца', fixedExtra: 'дополнительные постоянные расходы', fixedNames: 'виды постоянных расходов',
+    piggyRates: 'ставки копилки', stockOrder: 'порядок позиций склада', print: 'параметры печати', users: 'пользователи',
+    workPct: 'наценка на работы', workPctOff: 'отключение наценки на работы', workRound: 'округление стоимости работ',
+    wpDeleted: 'удалённые работы в прайсе', wtSkip: 'работы, пропущенные при добавлении в прайс',
+    rkHidden: 'скрытые записи сверки поставщика', rkHiddenLines: 'скрытые строки сверки поставщика',
+    suppliers: 'поставщики', balanceSuppliers: 'поставщики с учётом баланса', markup: 'наценка на запчасти',
+    importedAt: 'дата импорта', importedRows: 'количество импортированных строк', migratedAt: 'дата переноса базы',
+    ipIncomeBefore: 'доход ИП до начала учёта', vznosBefore: 'взносы до начала учёта', workersStart: 'начальные остатки по исполнителям',
+    oilAddInit: 'настройка надбавки на масло', rndInit: 'настройка округления', rk: 'сверка поставщика'
+  });
+  const logCollection = key => LOG_COLL[key] || 'Раздел базы';
+  const logField = (field, kind) => {
+    if (field === 'note' || field === 'прозвище') {
+      if (kind === 'pays' || kind === 'stock') return 'примечание';
+    }
+    if (field === 'VIN') return 'VIN';
+    return LOG_F[field] || (/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(field) ? 'параметр' : field);
+  };
   const logVal = v => { if (v === undefined || v === null || v === '') return '—'; if (v === true) return 'да'; if (v === false) return 'нет'; if (typeof v === 'number') return fmtN(v); if (typeof v === 'object') return Array.isArray(v) ? v.length + ' шт.' : '…'; const t = String(v); return t.length > 40 ? t.slice(0, 38) + '…' : t; };
   function fmtN(v) { return Math.round(v * 100) / 100 === Math.round(v) ? fmt(v) : String(Math.round(v * 100) / 100).replace('.', ','); }
   function logName(k, r) {
@@ -2420,14 +2452,14 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     if (k === 'schedule') return (r.date ? dshort(r.date) + ' ' : '') + (r.client || '');
     return r.name || r.id || '';
   }
-  function logFields(a, b) {
+  function logFields(a, b, k) {
     const out = [];
     new Set([...Object.keys(a || {}), ...Object.keys(b || {})]).forEach(f => {
       if (['id', 'logo', 'cid', 'carId', 'blk', 'link', 'saleWas', 'isNew', 'oilRule2', 'logV2', 'oilArt', 'oilFrom', 'oilPct', 'oilBase', 'oilAdd', 'tr', 'cr', 'app', 'month', 'edited', 'adj', 'V', 'R', 'U', 'L', 'created', 'upd'].includes(f)) return;
       const x = a ? a[f] : undefined, y = b ? b[f] : undefined;
       if (JSON.stringify(x) === JSON.stringify(y)) return;
       if ((x == null || x === '' || x === false) && (y == null || y === '' || y === false)) return;
-      out.push([LOG_F[f] || f, logVal(x), logVal(y)]);
+      out.push([logField(f, k), logVal(x), logVal(y)]);
     });
     return out.slice(0, 8);
   }
@@ -2446,7 +2478,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
         if (idArr(a) && idArr(b)) {
           const am = new Map(a.map((x, i) => [x.id, i])), bm = new Map(b.map(x => [x.id, x]));
           const ch = [], rm = [], ad = [];
-          a.forEach((x, i) => { const y = bm.get(x.id); if (!y) { rm.push({ i, r: x }); add(k, '-', x); } else if (JSON.stringify(x) !== JSON.stringify(y)) { ch.push(x); add(k, '~', y, logFields(x, y)); } });
+          a.forEach((x, i) => { const y = bm.get(x.id); if (!y) { rm.push({ i, r: x }); add(k, '-', x); } else if (JSON.stringify(x) !== JSON.stringify(y)) { ch.push(x); add(k, '~', y, logFields(x, y, k)); } });
           b.forEach(y => { if (!am.has(y.id)) { ad.push(y.id); add(k, '+', y); } });
           /* если поменялся порядок — храним только сдвинутые записи и их прежние места */
           const mv = logMoves(a, b, am);
@@ -2454,7 +2486,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
         } else if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) {
           const o = {}, del = [];
           new Set([...Object.keys(a), ...Object.keys(b)]).forEach(f => { if (JSON.stringify(a[f]) !== JSON.stringify(b[f])) { if (f in a) o[f] = a[f]; else del.push(f); } });
-          rev[k] = { o, del }; add(k, '~', { name: LOG_COLL[k] || k }, logFields(a, b));
+          rev[k] = { o, del }; add(k, '~', { name: logCollection(k) }, logFields(a, b, k));
         } else if (Array.isArray(a) && Array.isArray(b)) {
           if (a.length === b.length) { const ix = {}; a.forEach((x, i) => { if (JSON.stringify(x) !== JSON.stringify(b[i])) ix[i] = x; }); rev[k] = Object.keys(ix).length * 3 < a.length ? { ix } : { v: a }; }
           else rev[k] = { v: a };
@@ -2484,12 +2516,15 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   }
   function logAutoLabel(info, cnt) {
     const ks = Object.keys(cnt); if (!ks.length) return 'Изменение';
-    if (info.length === 1) { const i = info[0]; return (i.t === '+' ? 'Добавлено: ' : i.t === '-' ? 'Удалено: ' : 'Изменено: ') + (LOG_COLL[i.k] || i.k).toLowerCase() + (i.n ? ' ' + i.n : ''); }
-    return 'Изменено: ' + ks.map(k => (LOG_COLL[k] || k).toLowerCase()).join(', ');
+    if (info.length === 1) { const i = info[0]; return (i.t === '+' ? 'Добавлено: ' : i.t === '-' ? 'Удалено: ' : 'Изменено: ') + logCollection(i.k).toLowerCase() + (i.n ? ' ' + i.n : ''); }
+    return 'Изменено: ' + ks.map(k => logCollection(k).toLowerCase()).join(', ');
+  }
+  function recentLog(entries) {
+    const cutoff = new Date(Date.now() - LOG_DAYS * 864e5).toISOString();
+    return entries.filter(entry => entry.at >= cutoff);
   }
   function logTrim() {
-    const lim = new Date(Date.now() - LOG_DAYS * 864e5).toISOString();
-    while (D.log.length > LOG_MAX || (D.log.length && D.log[0].at < lim)) D.log.shift();
+    D.log = recentLog(D.log).slice(-LOG_MAX);
     let size = 0; for (let i = D.log.length - 1; i >= 0; i--) { size += JSON.stringify(D.log[i]).length; if (size > 4e6) { D.log.splice(0, i + 1); break; } }
   }
   function logApplyRev(rev) {
@@ -2606,7 +2641,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     if (kd === 'k') { const s = findRec('stock', x => x.id === id); return 'Склад · ' + (s ? s.name || s.art : ''); }
     if (kd === 'r') { const s = findRec('schedule', x => x.id === id); return 'Запись на ремонт' + (s ? ' · ' + (s.client || '') + (s.date ? ' (' + dshort(s.date) + ')' : '') : ''); }
     if (kd === 'w') return 'Прайс работ';
-    return 'Настройки';
+    return LOG_COLL[id] || 'Настройки';
   }
   /* одна фраза про одну запись: «добавлена запчасть «Вилка сцепления» 3 246,56 ₽» */
   function jPhrase(k, t, r, f) {
@@ -2629,14 +2664,32 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     if (k === 'clients') return t === '+' ? 'новый клиент' : t === '-' ? 'клиент удалён' : 'карточка клиента' + ((fx || ': изменена').replace(/название:/g, 'имя:'));
     if (k === 'stock') return t === '+' ? 'новая позиция «' + nm + '»' : t === '-' ? 'позиция удалена' : 'позиция' + (fx.replace('остаток (поправка)', 'поправка остатка') || ': изменена');
     if (k === 'schedule') return t === '+' ? 'запись добавлена' : t === '-' ? 'запись удалена' : 'запись' + (fx || ': изменена');
-    return (LOG_COLL[k] || k) + (fx || ': изменено');
+    if (k === 'reviewedDuplicates') return t === '-' ? 'Снята отметка о проверке совпадения' : 'Обновлены отметки о проверке совпадений';
+    return logCollection(k) + (fx || ': изменено');
   }
   /* фразы правки — по группе g (или все) */
   function jPhrases(e, g) {
     const items = e.info || [];
     const out = [];
-    if (items.some(i => i.g)) items.forEach(i => { if (i.k === 'cfg') return; if (!g || i.g === g) out.push(i.p || jPhrase(i.k, i.t, i.r, i.f)); });
-    else items.forEach(i => out.push(i.p || ((i.t === '+' ? 'добавлено: ' : i.t === '-' ? 'удалено: ' : '') + (LOG_COLL[i.k] || i.k).toLowerCase() + ' ' + (i.n || '') + ((i.f || []).length ? ': ' + i.f.slice(0, 3).map(f => f[0] + ' ' + f[1] + ' → ' + f[2]).join('; ') : ''))));
+    const grouped = items.some(i => i.g);
+    for (const i of items) {
+      if (grouped && g && i.g !== g) continue;
+      if (i.k === 'cfg' && grouped && items.some(other => other.k !== 'cfg') && !g) continue;
+      const fields = (i.f || []).map(([name, from, to]) => [logField(name, i.k), from, to]);
+      if (!LOG_COLL[i.k] || ['cfg', 'reviewedDuplicates', 'checkRounding'].includes(i.k)) {
+        out.push(jPhrase(i.k, i.t, i.r, fields));
+      } else if (i.p) {
+        // В старых фразах значения и названия самих записей оставляем как ввёл пользователь.
+        let phrase = i.p;
+        (i.f || []).forEach(([name], index) => {
+          if (name === fields[index][0]) return;
+          for (const sep of [': ', '; ']) phrase = phrase.replace(sep + name + ': ', () => sep + fields[index][0] + ': ');
+        });
+        out.push(phrase);
+      } else if (grouped) out.push(jPhrase(i.k, i.t, i.r, fields));
+      else out.push((i.t === '+' ? 'добавлено: ' : i.t === '-' ? 'удалено: ' : '') + logCollection(i.k).toLowerCase() + ' ' + (i.n || '') +
+        (fields.length ? ': ' + fields.slice(0, 3).map(f => f[0] + ' ' + f[1] + ' → ' + f[2]).join('; ') : ''));
+    }
     return out;
   }
   /* старые записи журнала (до 10.11): пары «действие + Отменено (↶)» и откаты — скрыть */
@@ -3053,11 +3106,12 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     </section>`;
   }
   function restoreListHTML(RL) {
-    if (RL.loading) return '<div class="rl-box"><p class="muted small">Ищу копии…</p></div>';
-    const items = RL.items || [];
+    const items = RL.items;
     return `<div class="rl-box"><div class="block-head"><h4>Выбери копию</h4><button class="x" data-act="restore-close" aria-label="Закрыть">×</button></div>
-      ${items.length ? `<ul class="plain rl-list">${items.map((x, i) => `<li><span>${x.date ? dshort(x.date) : esc(x.name)}${x.time ? ' <span class="muted small">' + esc(x.time) + '</span>' : ''}</span><span class="pill ${x.src === 'disk' ? 'st-sched' : 'st-done'}">${x.src === 'disk' ? 'Диск' : 'компьютер'}</span><span class="muted small">${esc(x.note || '')}</span><button class="btn small" data-act="restore-pick" data-i="${i}">Восстановить</button></li>`).join('')}</ul>` : '<p class="muted small">Копий не нашёл.</p>'}
-      ${RL.err ? `<p class="neg small">${esc(RL.err)}</p>` : ''}
+      ${items.length ? `<ul class="plain rl-list">${items.map((x, i) => `<li><span>${x.date ? dshort(x.date) : esc(x.name)}${x.time ? ' <span class="muted small">' + esc(x.time) + '</span>' : ''}</span><span class="pill ${x.src === 'disk' ? 'st-sched' : 'st-done'}">${x.src === 'disk' ? 'Диск' : 'компьютер'}</span><span class="muted small">${esc(x.note || '')}</span><button class="btn small" data-act="restore-pick" data-i="${i}">Восстановить</button></li>`).join('')}</ul>` : RL.pending.size || RL.errors.length ? '' : '<p class="muted small">Копий не нашёл.</p>'}
+      ${[...RL.pending].map(source => `<p class="muted small">Ищу копии: ${esc(source)}…</p>`).join('')}
+      ${RL.errors.map(msg => `<p class="neg small">${esc(msg)}</p>`).join('')}
+      ${RL.errors.length ? '<button class="link small" data-act="restore-open">Повторить поиск</button>' : ''}
       <div class="actions"><button class="link small" data-act="copy-restore">Выбрать другой файл…</button></div></div>`;
   }
   async function cloudCopiesList() {
@@ -3068,23 +3122,50 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     } catch (e) { ui.cloudCopies = { last: '', count: 0, items: [], err: e.message }; }
     return ui.cloudCopies;
   }
-  async function restoreOpen() {
-    ui.restoreList = { loading: true }; render();
-    const out = []; let err = '';
-    const cc = await cloudCopiesList();
-    (cc.items || []).forEach(x => out.push({ src: 'disk', name: x.name, path: x.path, date: x.name.match(/\d{4}-\d{2}-\d{2}/)[0], note: 'копия за день' }));
-    if (cc.err) err = 'Диск: ' + cc.err;
-    if (copyDir) {
+  function restoreOpen() {
+    const diskRows = cc => (cc?.items || []).map(x => ({ src: 'disk', name: x.name, path: x.path,
+      date: x.name.match(/\d{4}-\d{2}-\d{2}/)[0], note: 'копия за день' }));
+    const dir = copyDir;
+    const list = ui.restoreList = { items: diskRows(ui.cloudCopies).reverse(), errors: [], pending: new Set(['Яндекс Диск']) };
+    if (dir) list.pending.add('компьютер');
+    render();
+    async function search(source, src, read) {
+      let timer;
       try {
-        if (await copyPerm(true)) for await (const [n, h] of copyDir.entries()) {
-          if (h.kind !== 'file') continue;
-          if (COPY_RE.test(n)) out.push({ src: 'pc', name: n, date: n.match(/\d{4}-\d{2}-\d{2}/)[0], note: 'копия за день' });
-          else if (n === MIRROR_NAME) { const f = await h.getFile(); const d = new Date(f.lastModified); out.push({ src: 'pc', name: n, date: d.toISOString().slice(0, 10), time: d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }), note: 'страховочная (самая свежая)', mt: f.lastModified }); }
-        }
-      } catch (e) { err = (err ? err + '; ' : '') + 'компьютер: ' + (e.message || e.name); }
+        const timeout = new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('поиск занял слишком много времени')), 25000);
+        });
+        const rows = await Promise.race([read(), timeout]);
+        list.items = list.items.filter(x => x.src !== src).concat(rows)
+          .sort((a, b) => (b.date + (b.time || '')).localeCompare(a.date + (a.time || '')) || a.name.localeCompare(b.name));
+      } catch (e) {
+        list.errors.push(source + ': ' + (e.message || e.name));
+      } finally {
+        clearTimeout(timer);
+        list.pending.delete(source);
+        if (ui.restoreList === list) render();
+      }
     }
-    out.sort((a, b) => (b.date + (b.time || '00:00')).localeCompare(a.date + (a.time || '00:00')) || (a.src === 'pc' ? -1 : 1));
-    ui.restoreList = { items: out, err }; render();
+    search('Яндекс Диск', 'disk', async () => {
+      const cc = await cloudCopiesList();
+      if (cc.err) throw new Error(cc.err);
+      return diskRows(cc);
+    });
+    if (dir) search('компьютер', 'pc', async () => {
+      const options = { mode: 'read' };
+      if (await dir.queryPermission(options) !== 'granted' && await dir.requestPermission(options) !== 'granted')
+        throw new Error('нет доступа к папке. Можно выбрать файл вручную.');
+      const rows = [];
+      for await (const [name, h] of dir.entries()) {
+        if (h.kind !== 'file') continue;
+        if (COPY_RE.test(name)) rows.push({ src: 'pc', name, date: name.match(/\d{4}-\d{2}-\d{2}/)[0], note: 'копия за день' });
+        else if (name === MIRROR_NAME) {
+          const d = new Date((await h.getFile()).lastModified);
+          rows.push({ src: 'pc', name, date: d.toISOString().slice(0, 10), time: d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }), note: 'страховочная (самая свежая)' });
+        }
+      }
+      return rows;
+    });
   }
   async function restorePick(i) {
     const x = ui.restoreList && ui.restoreList.items[i]; if (!x) return;
@@ -6294,9 +6375,10 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         ${line('Копилка', n.piggy)}${line('Масло/антифриз', n.oil)}${line('Отчисление в копилку (' + S.piggyRate(D.cfg, T.month) + '%)', n.ten)}${line('Подрядчик и Никита (не выплачено)', n.workers)}
         ${line('ИП карта (Антон)', n.ip, '', 1)}${line('Запчасти в машинах', n.inCars)}${line('Налог и постоянные (не уплачено)', n.taxUnpaid)}
         ${line('Наше — чистые деньги', T.nasheSum, 'total')}`);
-      blk('chk', 'Сверка месяца', Math.abs(T.check) < 1 ? '0 — сходится' : fmt(T.check, 2) + ' ₽', `
+      blk('chk', 'Сверка месяца', T.check === 0 ? '0 — сходится' : fmt(T.check, 2) + ' ₽', `
         ${line('Остаток месяца к распределению', T.rep.rest)}${line('Личные расходы и ЗП Глеба и Антона', -(T.mon.personal + T.mon.zpGleb + T.mon.zpAnton))}
         ${line('Наше', -T.nasheSum)}${line('Отчисление в копилку (' + S.piggyRate(D.cfg, T.month) + '%)', n.ten)}${line('Ожидается возврат', -T.retWait, '', 1)}
+        ${T.rounding ? line('Проведённые округления сверки', fmt(T.rounding, 2) + ' ₽') : ''}
         ${line('Сверка (должна быть 0)', ckHTML(T.check), 'total' + (Math.abs(T.check) > 1 ? ' neg' : ''))}
         ${Math.abs(T.check) > 1 && S.monthReport(D, X, S.addMonths(m, -1)).status === 'Не закрыт' && S.closePlan(D, X, S.addMonths(m, -1)) ? `<p class="small"><b>${esc(S.monthLabel(S.addMonths(m, -1)))} не закрыт</b> — остаток не роздан, поэтому сверка не 0. Перейди на прошлый месяц и нажми «Закрыть месяц».</p>` : ''}
         ${Math.abs(T.check) > 1 ? '<p class="muted small">Если не 0 — ищи платёж без типа, оплату клиента без отметки чека или опечатку в названии поставщика.</p>' : ''}`, Math.abs(T.check) < 1);
@@ -6353,9 +6435,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     'Налог и постоянные (не уплачено)': 'Ещё не заплатили налог и постоянные', 'Наше — чистые деньги': 'Сколько денег реально наших после всех долгов и отложенного',
     'Сверка (должна быть 0)': 'Проверка, что всё сходится. 0 — всё верно',
   };
-  /* Сверка меньше рубля — это копейки от округления цен, показываем как 0 */
   function ckHTML(v) {
-    return Math.abs(v) < 1 ? `0,00 ₽${Math.abs(v) >= 0.005 ? `<span class="muted small ck-note">копейки от округления (${fmt(v, 2)})</span>` : ''}` : fmt(v, 2) + ' ₽';
+    return v === 0 ? '0,00 ₽' : fmt(v, 2) + ' ₽';
   }
   function checkPanel() {
     const v = X.T.check, ok = Math.abs(v) < 1, list = X.issues;
@@ -6363,8 +6444,9 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     list.forEach(i => { (groups[i.grp] = groups[i.grp] || []).push(i); });
     const lim = ui.issLimit || 8;
     return `<section class="block check ${ok ? 'is-ok' : 'is-bad'}" id="sverka">
-      <div class="check-head"><div><span class="muted small">Сверка на сегодня</span><b class="check-val">${ok ? '0 ₽ — сходится' + (Math.abs(v) >= 0.005 ? ` <span class="muted small" style="font-weight:400">копейки от округления (${fmt(v, 2)})</span>` : '') : (v > 0 ? '+' : '−') + fmt(Math.abs(v), 2) + ' ₽'}</b></div>
-        <span class="muted small">${ok ? (list.length ? 'Сходится, но есть записи, похожие на опечатку, — проверь их ниже.' : 'Всё в порядке.') : 'Не сходится. Ниже — записи, которые стоит проверить в первую очередь.'}</span></div>
+      <div class="check-head"><div><span class="muted small">Сверка на сегодня</span><b class="check-val">${ok && !v ? '0 ₽ — сходится' : (v > 0 ? '+' : '−') + fmt(Math.abs(v), 2) + ' ₽'}</b></div>
+        <span class="muted small">${ok && v ? 'Остаток меньше рубля.' : ok ? (list.length ? 'Сходится, но есть записи, похожие на опечатку, — проверь их ниже.' : 'Всё в порядке.') : 'Не сходится. Ниже — записи, которые стоит проверить в первую очередь.'}</span></div>
+      ${ok && v && !isRO() && !isLockedM(X.T.month) ? `<div class="actions"><button class="btn small" data-act="check-round" data-month="${X.T.month}" data-value="${v}">Провести округление ${fmt(-v, 2)} ₽</button></div>` : ''}
       ${ok && !list.length ? '' : `
       <div class="block-head"><h3>Где искать ошибку <span class="muted small">за прошлый и текущий месяц</span></h3><span class="pill ${list.length ? 'st-debt' : 'st-done'}">${list.length ? 'подозрительных: ' + list.length : 'ничего не нашёл'}</span></div>
       ${Object.entries(groups).map(([g, items]) => `<details class="iss" ${!ok || items.length <= 3 ? 'open' : ''}><summary><b>${esc(g)}</b> <span class="muted">${items.length}</span></summary>
@@ -6996,6 +7078,16 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
       }
       case 'cost-eye': setCostHidden(!document.documentElement.classList.contains('hide-cost')); break;
       case 'go-check': ui.tab = 'report'; ui.month = NOW_M(); render(); setTimeout(() => { const el = $('#sverka'); if (el) el.scrollIntoView({ block: 'start' }); }, 30); break;
+      case 'check-round': {
+        const { check, month } = X.T;
+        if (month !== NOW_M() || month !== b.dataset.month || check !== Number(b.dataset.value) || !check || Math.abs(check) >= 1 || isRO() || isLockedM(month)) break;
+        const entries = D.checkRounding ||= [];
+        const entry = entries.find(row => row.id === month);
+        if (entry) entry.amount = r2(entry.amount - check);
+        else entries.push({ id: month, amount: -check });
+        changed('Округление сверки за ' + S.monthLabel(month) + ': ' + fmt(-check, 2) + ' ₽');
+        break;
+      }
       case 'iss-reviewed': {
         const issue = X.issues.find(i => i.review && JSON.stringify(i.review) === b.dataset.review);
         if (!issue || isRO()) break;
