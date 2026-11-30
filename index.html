@@ -2425,7 +2425,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     params: 'параметры расчёта месяца', fixedExtra: 'дополнительные постоянные расходы', fixedNames: 'виды постоянных расходов',
     piggyRates: 'ставки копилки', stockOrder: 'порядок позиций склада', print: 'параметры печати', users: 'пользователи',
     workPct: 'наценка на работы', workPctOff: 'отключение наценки на работы', workRound: 'округление стоимости работ',
-    workCatalog: 'справочник узлов работ', legacy: 'прежние узлы работ', timing: 'привод ГРМ', accessory: 'привод навесного оборудования', cooling: 'система охлаждения', wpDeleted: 'удалённые работы в прайсе', wtSkip: 'работы, пропущенные при добавлении в прайс',
+    workCatalog: 'справочник узлов работ', splitNodes: 'разделение узлов для чека', legacy: 'прежние узлы работ', timing: 'привод ГРМ', accessory: 'привод навесного оборудования', cooling: 'система охлаждения', wpDeleted: 'удалённые работы в прайсе', wtSkip: 'работы, пропущенные при добавлении в прайс',
     rkHidden: 'скрытые записи сверки поставщика', rkHiddenLines: 'скрытые строки сверки поставщика',
     suppliers: 'поставщики', balanceSuppliers: 'поставщики с учётом баланса', markup: 'наценка на запчасти',
     importedAt: 'дата импорта', importedRows: 'количество импортированных строк', migratedAt: 'дата переноса базы',
@@ -6513,7 +6513,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   /* ---------- Прайс работ ---------- */
   const wk = n => low(n).replace(/\s+/g, ' ').trim();
   /* ---------- Узлы для кассового чека: работы сворачиваются в 14 строк-услуг + «Запчасти и материалы для ремонта» ---------- */
-const NODES = ['Ремонт двигателя','Ремонт выхлопной системы','Обслуживание и ремонт тормозной системы','Обслуживание и ремонт подвески','Обслуживание и ремонт рулевого управления','Ремонт сцепления и КПП','Ремонт приводов и трансмиссии','Ремонт системы охлаждения, отопления и кондиционера','Ремонт топливной системы и системы зажигания','Ремонт электрооборудования','Кузовные и сварочные работы','Техническое обслуживание','Диагностика','Прочие работы'];
+const NODES = ['Ремонт двигателя','Ремонт выхлопной системы','Обслуживание и ремонт тормозной системы','Обслуживание и ремонт подвески','Обслуживание и ремонт рулевого управления','Ремонт сцепления и КПП','Ремонт приводов, редукторов и раздаточной коробки','Ремонт системы охлаждения, отопления и кондиционера','Ремонт топливной системы и системы зажигания','Ремонт электрооборудования','Кузовные и сварочные работы','Техническое обслуживание','Диагностика','Прочие работы'];
   /* порядок важен: первое совпадение побеждает */
   const B = w => '(?:^|[^а-яa-z0-9])(?:' + w + ')(?:$|[^а-яa-z0-9])';
   const R = (...a) => new RegExp(a.join('|'));
@@ -6557,10 +6557,16 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
   const nodeName = id => (nodeById(id) || nodeById('n13') || { name: 'Прочие работы' }).name;
   /* узел работы: своя отметка в наряде → узел в прайсе → по названию */
   function wtOf(name) { const k = wk(name || ''); return D.workTypes.find(x => wk(x.name) === k || (x.aliases || []).some(a => wk(a) === k)); }
-  const catalogNodes = {
-    timing: 'Обслуживание системы ГРМ', accessory: 'Обслуживание приводных ремней и роликов', cooling: 'Обслуживание системы охлаждения', climate: 'Обслуживание системы отопления', airConditioning: 'Обслуживание системы кондиционирования',
+  const transmissionNodes = {
+    clutch: 'Замена сцепления', clutchControl: 'Обслуживание привода сцепления',
+    gearbox: 'Обслуживание КПП', finalDrive: 'Обслуживание и замена редукторов и раздаточных коробок',
+    shafts: 'Обслуживание и замена приводных и карданных валов',
   };
-  const previousBaseNames = { n2: 'Ремонт тормозной системы', n3: 'Ремонт подвески', n4: 'Ремонт рулевого управления' };
+  const catalogNodes = {
+    timing: 'Обслуживание системы ГРМ', accessory: 'Обслуживание ременного привода навесного оборудования', cooling: 'Обслуживание системы охлаждения', climate: 'Обслуживание системы отопления', airConditioning: 'Обслуживание системы кондиционирования',
+    ...transmissionNodes,
+  };
+  const previousBaseNames = { n6: 'Ремонт приводов и трансмиссии', n2: 'Ремонт тормозной системы', n3: 'Ремонт подвески', n4: 'Ремонт рулевого управления' };
   function updateBaseNames() {
     for (const [id, old] of Object.entries(previousBaseNames)) {
       const node = nodeById(id);
@@ -6579,7 +6585,7 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
   function outdatedCatalogNames() {
     const ids = D.cfg.workCatalog?.nodes || {};
     return Object.entries({
-      timing: ['Привод ГРМ', 'Обслуживание ремня или цепи ГРМ'], accessory: ['Привод навесного оборудования'],
+      timing: ['Привод ГРМ', 'Обслуживание ремня или цепи ГРМ'], accessory: ['Привод навесного оборудования', 'Обслуживание приводных ремней и роликов'],
       cooling: ['Система охлаждения'], climate: ['Отопление и кондиционирование'],
     })
       .filter(([key, old]) => old.includes(nodeById(ids[key])?.name));
@@ -6604,10 +6610,43 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
     if (/^(замена )?(натяжн[а-я]* )?ролик[аи]?( - замена)?$/.test(n)) return 'n13';
     return null;
   }
+  function transmissionCategory(name, oldId) {
+    const n = wk(name);
+    if (/диагност|осмотр/.test(n)) return 'n12';
+    if (/сцеплен/.test(n)) {
+      if (/цилиндр|трос|жидкост|прокач|педал|гидропривод|шланг/.test(n)) return 'clutchControl';
+      if (/замен/.test(n)) return 'clutch';
+      return 'n13';
+    }
+    if (/раздат|редуктор|дифференциал/.test(n)) return 'finalDrive';
+    if (oldId === 'n5') return 'gearbox';
+    if (/шрус|гранат|полуос|привод|кардан|крестовин|подвесн/.test(n)) return 'shafts';
+    return 'n13';
+  }
   function currentWorkNode(name) {
     const wt = wtOf(name);
     const category = catalogCategory(name);
-    return nodeRef(wt && wt.node) || (D.cfg.workCatalog && nodeRef(D.cfg.workCatalog.nodes[category] || category)) ||
+    const assigned = nodeRef(wt && wt.node);
+    const catalog = D.cfg.workCatalog;
+    if (catalog?.nodes.gearbox) {
+      const oldId = assigned || (!category && 'n' + nodeAuto(name));
+      if (oldId === 'n5' || oldId === 'n6') {
+        const key = transmissionCategory(name, oldId);
+        return catalog.nodes[key] || key;
+      }
+    }
+    if (D.cfg.workCatalog?.splitNodes) {
+      if ((!assigned || assigned === 'n5') && /раздаточн|раздатк/i.test(name)) return 'n6';
+      if (assigned === 'n7' || (!assigned && !category && nodeAuto(name) === 7)) {
+        const nodes = D.cfg.workCatalog.nodes;
+        if (/вентиляции картера/i.test(name)) return 'n0';
+        if (nodes[category]) return nodes[category];
+        if (/радиатор.*маслян|маслян.*радиатор/i.test(name)) return 'n13';
+        if (/бач[ое]к|бачка|ож|тосол|охлажд|термостат|антифриз|помп/i.test(name)) return nodes.cooling;
+        return 'n13';
+      }
+    }
+    return assigned || (D.cfg.workCatalog && nodeRef(D.cfg.workCatalog.nodes[category] || category)) ||
       nodeRef('n' + nodeAuto(name)) || 'n13';
   }
   function applyWorkCatalog() {
@@ -6620,7 +6659,7 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
     updateBaseNames();
     for (const key of Object.keys(catalogNodes)) nodes[key] = ensureCatalogNode(key, list);
     const legacy = Object.create(null);
-    D.cfg.workCatalog = { nodes, legacy };
+    D.cfg.workCatalog = { nodes, legacy, splitNodes: true };
     for (const wt of [...D.workTypes]) {
       const category = catalogCategory(wt.name);
       if (category && (!wt.node || /^n(0|7|9|11|13)$/.test(wt.node))) wt.node = nodes[category] || category;
@@ -6642,7 +6681,9 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
     const wt = wtOf(w.name), byWt = wt && nodeRef(wt.node); if (byWt) return byWt;
     const a = 'n' + nodeAuto(w.name); return nodeById(a) ? a : (nodeById('n13') ? 'n13' : nodesList()[0].id);
   }
-  const nodeOpts = sel => nodesList().map(n => `<option value="${esc(n.id)}"${n.id === sel ? ' selected' : ''}>${esc(n.name)}</option>`).join('');
+  const activeNode = n => !(D.cfg.workCatalog?.splitNodes && n.id === 'n7') &&
+    !(D.cfg.workCatalog?.nodes.gearbox && (n.id === 'n5' || n.id === 'n6'));
+  const nodeOpts = sel => nodesList().filter(n => activeNode(n) || n.id === sel).map(n => `<option value="${esc(n.id)}"${n.id === sel ? ' selected' : ''}>${esc(n.name)}</option>`).join('');
   /* строки чека по наряду; сумма = «Всего» (округление — в самую крупную строку, «без сдачи» в чек не идёт) */
   function checkLines(o, parts, target) {
     const isTip = x => x.kind === 'noch' || (!x.kind && low((x.name || '').trim()) === 'сдача');
@@ -6663,9 +6704,9 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
   /* настройки: список узлов для кассового чека */
   function nodesHTML() {
     const L = nodesList(), used = id => Object.values(D.cfg.workCatalog?.nodes || {}).includes(id) || D.workTypes.some(w => nodeRef(w.node) === id) || D.orders.some(o => (o.works || []).some(w => nodeRef(w.node) === id));
-    return `<section class="block"><div class="block-head"><h3 title="Строки кассового чека. Такие же услуги заведи на Эвоторе">Узлы для чека</h3><span class="muted small">${L.length} + «${PARTS_LINE}»</span></div>
-      <div class="nodes-list"><div class="nd-row nd-head muted small"><span>Код</span><span>Название (как на Эвоторе)</span><span></span></div><div class="nd-row"><input value="${PARTS_CODE}" disabled title="Код 1 — всегда запчасти"><input value="${esc(PARTS_LINE)}" disabled><span></span></div>${L.map((n, i) => `<div class="nd-row"><input id="ndc-${i}" class="nd-code" inputmode="numeric" value="${esc(nodeCode(n))}" data-ndc="${i}" title="Код услуги на Эвоторе"><input id="nd-${i}" value="${esc(n.name)}" data-nd="${i}" title="Переименовать — новое название сразу пойдёт в чек"${n.id === 'n13' ? '' : ''}>${/^n\d+$/.test(n.id) ? '<span></span>' : `<button class="x" data-act="nd-del" data-i="${i}" title="${used(n.id) ? 'Узел используется — сначала перенеси его работы в другой узел' : 'Удалить узел'}"${used(n.id) ? ' disabled' : ''}>×</button>`}</div>`).join('')}</div>
-      <div class="actions"><button class="btn small" data-act="nd-add">+ Узел</button>${D.cfg.workCatalog || isRO() ? '' : '<button class="btn small" data-act="catalog-apply">Обновить узлы работ и прайс</button>'}${!isRO() && D.cfg.workCatalog && (outdatedCatalogNames().length || !D.cfg.workCatalog.nodes.airConditioning || Object.entries(previousBaseNames).some(([id, name]) => nodeById(id)?.name === name)) ? '<button class="btn small" data-act="drive-names">Обновить названия для чека</button>' : ''}</div>
+    return `<section class="block"><div class="block-head"><h3 title="Строки кассового чека. Такие же услуги заведи на Эвоторе">Узлы для чека</h3><span class="muted small">${L.filter(activeNode).length} + «${PARTS_LINE}»</span></div>
+      <div class="nodes-list"><div class="nd-row nd-head muted small"><span>Код</span><span>Название (как на Эвоторе)</span><span></span></div><div class="nd-row"><input value="${PARTS_CODE}" disabled title="Код 1 — всегда запчасти"><input value="${esc(PARTS_LINE)}" disabled><span></span></div>${L.map((n, i) => !activeNode(n) ? '' : `<div class="nd-row"><input id="ndc-${i}" class="nd-code" inputmode="numeric" value="${esc(nodeCode(n))}" data-ndc="${i}" title="Код услуги на Эвоторе"><input id="nd-${i}" value="${esc(n.name)}" data-nd="${i}" title="Переименовать — новое название сразу пойдёт в чек"${n.id === 'n13' ? '' : ''}>${/^n\d+$/.test(n.id) ? '<span></span>' : `<button class="x" data-act="nd-del" data-i="${i}" title="${used(n.id) ? 'Узел используется — сначала перенеси его работы в другой узел' : 'Удалить узел'}"${used(n.id) ? ' disabled' : ''}>×</button>`}</div>`).join('')}</div>
+      <div class="actions"><button class="btn small" data-act="nd-add">+ Узел</button>${D.cfg.workCatalog || isRO() ? '' : '<button class="btn small" data-act="catalog-apply">Обновить узлы работ и прайс</button>'}${!isRO() && D.cfg.workCatalog && (outdatedCatalogNames().length || !D.cfg.workCatalog.nodes.gearbox || !D.cfg.workCatalog.splitNodes || !D.cfg.workCatalog.nodes.airConditioning || Object.entries(previousBaseNames).some(([id, name]) => nodeById(id)?.name === name)) ? '<button class="btn small" data-act="drive-names">Обновить названия для чека</button>' : ''}</div>
       <p class="muted small">Код — это «код товара» на Эвоторе: на кассе набираешь его вместо поиска по списку. 1 — всегда запчасти, работы — с 2. Переименовал или добавил узел — заведи такую же услугу с тем же кодом на Эвоторе. Свои узлы можно удалить, пока в них нет работ. Базовые 14 удалить нельзя: по ним программа сама раскладывает работы по названию.</p>
     </section>`;
   }
@@ -7186,6 +7227,15 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
         const rows = outdatedCatalogNames();
         if (isRO() || !D.cfg.workCatalog) break;
         const { nodes, legacy } = D.cfg.workCatalog;
+        if (!D.cfg.workCatalog.splitNodes || !nodes.gearbox) {
+          const prior = new Map();
+          for (const o of D.orders) for (const w of o.works || []) {
+            if (w.name && !w.node && !prior.has(w.name)) prior.set(w.name, nodeOfW(w));
+          }
+          for (const key of Object.keys(transmissionNodes)) if (!nodes[key]) nodes[key] = ensureCatalogNode(key, nodesList());
+          D.cfg.workCatalog.splitNodes = true;
+          for (const [name, id] of prior) if (currentWorkNode(name) !== id) legacy[name] = id;
+        }
         if (!nodes.airConditioning) {
           for (const o of D.orders) for (const w of o.works || []) {
             if (!w.node && catalogCategory(w.name) === 'airConditioning' && !Object.prototype.hasOwnProperty.call(legacy, w.name)) legacy[w.name] = nodeOfW(w);
