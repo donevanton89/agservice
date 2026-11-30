@@ -2425,7 +2425,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     params: 'параметры расчёта месяца', fixedExtra: 'дополнительные постоянные расходы', fixedNames: 'виды постоянных расходов',
     piggyRates: 'ставки копилки', stockOrder: 'порядок позиций склада', print: 'параметры печати', users: 'пользователи',
     workPct: 'наценка на работы', workPctOff: 'отключение наценки на работы', workRound: 'округление стоимости работ',
-    wpDeleted: 'удалённые работы в прайсе', wtSkip: 'работы, пропущенные при добавлении в прайс',
+    workCatalog: 'справочник узлов работ', legacy: 'прежние узлы работ', timing: 'привод ГРМ', accessory: 'привод навесного оборудования', cooling: 'система охлаждения', wpDeleted: 'удалённые работы в прайсе', wtSkip: 'работы, пропущенные при добавлении в прайс',
     rkHidden: 'скрытые записи сверки поставщика', rkHiddenLines: 'скрытые строки сверки поставщика',
     suppliers: 'поставщики', balanceSuppliers: 'поставщики с учётом баланса', markup: 'наценка на запчасти',
     importedAt: 'дата импорта', importedRows: 'количество импортированных строк', migratedAt: 'дата переноса базы',
@@ -3382,7 +3382,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
           <div class="lines${ui.dense ? ' dense' : ''}">
           ${ui.dense ? o.works.map((w, i) => w.kind ? '' : workRowC(E, w, i)).join('') : o.works.map((w, i) => w.kind ? '' : `
             <div class="line work">
-              <label class="f grow wsug-host">Работа<input id="w-n-${i}" value="${esc(w.name)}" data-w="${i}" data-k="name" autocomplete="off" role="combobox" aria-expanded="${E.wsug && E.wsug.i === i ? 'true' : 'false'}">${E.wsug && E.wsug.i === i ? workSuggHTML(i) : ''}</label>
+              <label class="f grow wsug-host">Работа<input id="w-n-${i}" value="${esc(w.name)}" data-w="${i}" data-k="name" autocomplete="off" role="combobox" aria-expanded="${E.wsug && E.wsug.i === i ? 'true' : 'false'}">${E.wsug && E.wsug.i === i ? workSuggHTML(i) : ''}${rollerChoice(w, i)}</label>
               <label class="f num">Сумма, ₽<input id="w-s-${i}" value="${esc(nv(w.sum))}" data-w="${i}" data-k="sum" inputmode="decimal"></label>
               <label class="f num">Подрядчик<input id="w-o-${i}" value="${esc(nv(w.sub || null))}" data-w="${i}" data-k="sub" inputmode="decimal"></label>
               <label class="f num">Никита<input id="w-p-${i}" value="${esc(nv(w.nik || null))}" data-w="${i}" data-k="nik" inputmode="decimal"></label>
@@ -3563,7 +3563,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   function workRowC(E, w, i) {
     const empty = !(w.name || '').trim() && !w.sum;
     if (isEd(E, 'w', i) || empty) return `<div class="cr cr-w editing">
-      <span class="wsug-host"><input id="w-n-${i}" value="${esc(w.name)}" data-w="${i}" data-k="name" autocomplete="off" role="combobox" placeholder="Работа" aria-label="Работа" aria-expanded="${E.wsug && E.wsug.i === i ? 'true' : 'false'}">${E.wsug && E.wsug.i === i ? workSuggHTML(i) : ''}</span>
+      <span class="wsug-host"><input id="w-n-${i}" value="${esc(w.name)}" data-w="${i}" data-k="name" autocomplete="off" role="combobox" placeholder="Работа" aria-label="Работа" aria-expanded="${E.wsug && E.wsug.i === i ? 'true' : 'false'}">${E.wsug && E.wsug.i === i ? workSuggHTML(i) : ''}${rollerChoice(w, i)}</span>
       <span class="wsum"><span class="crl-t">Цена</span><input id="w-s-${i}" class="r" value="${esc(nv(w.sum))}" data-w="${i}" data-k="sum" inputmode="decimal" placeholder="Сумма" aria-label="Сумма" title="Сумма"></span>
       <label class="crl crl-o"><span>Подрядчик</span><input id="w-o-${i}" class="r" value="${esc(nv(w.sub || null))}" data-w="${i}" data-k="sub" inputmode="decimal" placeholder="Подрядчик" aria-label="Подрядчик" title="Подрядчику"></label>
       <label class="crl crl-p"><span>Никита</span><input id="w-p-${i}" class="r" value="${esc(nv(w.nik || null))}" data-w="${i}" data-k="nik" inputmode="decimal" placeholder="Никита" aria-label="Никита" title="Никите"></label>
@@ -4126,6 +4126,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       /* печатают в раскрытой пустой строке — держим её раскрытой, иначе после первой буквы она свернётся и курсор пропадёт */
       if (!isEd(E, 'w', +el.dataset.w)) E.edRow = { t: 'w', i: +el.dataset.w };
       if (k === 'name') {
+        if (D.cfg.workCatalog && w.name !== el.value) w.node = currentWorkNode(el.value);
         w.name = el.value;
         E.wsug = el.value.trim() ? { i: +el.dataset.w, q: el.value, sel: 0 } : null; paintEditor();
         const wt = D.workTypes.find(x => x.name === el.value) || D.workTypes.find(x => wk(x.name) === wk(el.value) || (x.aliases || []).some(a => wk(a) === wk(el.value)));
@@ -4158,7 +4159,10 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (el.dataset.wnode != null) {
       const w = E.order.works[+el.dataset.wnode]; if (!w) return;
       const wt = wtOf(w.name);
-      if (wt) { wt.node = el.value; wpTouch(wt); delete w.node; toast('Узел запомнен в прайсе'); } else w.node = el.value;
+      if (D.cfg.workCatalog) {
+        w.node = el.value;
+        if (wt && catalogCategory(w.name) !== 'n13') { wt.node = el.value; wpTouch(wt); }
+      } else if (wt) { wt.node = el.value; wpTouch(wt); delete w.node; toast('Узел запомнен в прайсе'); } else w.node = el.value;
       paintEditor(); return;
     }
     if (el.dataset.y != null) {
@@ -6369,12 +6373,11 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         ${line('Заказано, но не пришло (по закупке)', T.notArrived)}
         ${T.sups.map(s => line('Ожидается возврат ' + esc(s.name), s.retWait, '', 1)).join('')}
         ${line('Запчасти в машинах (ещё не доход)', T.inCars)}`, true);
-      const signed = v => (r2(v) > 0 ? '+' : '') + rub(r2(v));
       blk('nashe', '«Наше» — чистые деньги (на сегодня)', rub(T.nasheSum), `
         <p class="muted small">По счетам показаны их остатки, по обязательствам — суммы к оплате. В итоге «Наше» учтены долги и отложенные средства.</p>
         ${line('Касса (наличные)', n.cash)}${line('Заплатить за непришедший товар', T.notArrived)}${line('Долги клиентов (+) и переплаты (−)', n.debts)}
-        ${line('Доли Антона и Глеба (карты)', signed(mon.anton + mon.gleb))}${line('Баланс с поставщиками (переплата +)', n.suppliers)}${line('Наценка на непришедшем товаре', -n.markupNotArrived)}
-        ${line('Копилка', signed(mon.piggy))}${line('Масло/антифриз', signed(T.oilFund))}${line('Отчисление в копилку (' + S.piggyRate(D.cfg, T.month) + '%)', signed(T.ten))}${line('Подрядчик и Никита (не выплачено)', -n.workers)}
+        ${line('Доли Антона и Глеба (карты)', mon.anton + mon.gleb)}${line('Баланс с поставщиками (переплата +)', n.suppliers)}${line('Наценка на непришедшем товаре', -n.markupNotArrived)}
+        ${line('Копилка', mon.piggy)}${line('Масло/антифриз', T.oilFund)}${line('Отчисление в копилку (' + S.piggyRate(D.cfg, T.month) + '%)', T.ten)}${line('Подрядчик и Никита (не выплачено)', -n.workers)}
         ${line('ИП карта (Антон)', n.ip, '', 1)}${line('Запчасти в машинах', T.inCars)}${line('Налог и постоянные (не уплачено)', -n.taxUnpaid)}
         ${line('Наше — чистые деньги', T.nasheSum, 'total')}`);
       blk('chk', 'Сверка месяца', T.check === 0 ? '0 — сходится' : fmt(T.check, 2) + ' ₽', `
@@ -6510,7 +6513,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   /* ---------- Прайс работ ---------- */
   const wk = n => low(n).replace(/\s+/g, ' ').trim();
   /* ---------- Узлы для кассового чека: работы сворачиваются в 14 строк-услуг + «Запчасти и материалы для ремонта» ---------- */
-const NODES = ['Ремонт двигателя','Ремонт выхлопной системы','Ремонт тормозной системы','Ремонт подвески','Ремонт рулевого управления','Ремонт сцепления и КПП','Ремонт приводов и трансмиссии','Ремонт системы охлаждения, отопления и кондиционера','Ремонт топливной системы и системы зажигания','Ремонт электрооборудования','Кузовные и сварочные работы','Техническое обслуживание','Диагностика','Прочие работы'];
+const NODES = ['Ремонт двигателя','Ремонт выхлопной системы','Обслуживание и ремонт тормозной системы','Обслуживание и ремонт подвески','Обслуживание и ремонт рулевого управления','Ремонт сцепления и КПП','Ремонт приводов и трансмиссии','Ремонт системы охлаждения, отопления и кондиционера','Ремонт топливной системы и системы зажигания','Ремонт электрооборудования','Кузовные и сварочные работы','Техническое обслуживание','Диагностика','Прочие работы'];
   /* порядок важен: первое совпадение побеждает */
   const B = w => '(?:^|[^а-яa-z0-9])(?:' + w + ')(?:$|[^а-яa-z0-9])';
   const R = (...a) => new RegExp(a.join('|'));
@@ -6550,12 +6553,92 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
   const PARTS_CODE = 1;
   const nodeById = id => nodesList().find(n => n.id === id);
   /* отметка узла хранится id; старые отметки названием — понимаем и их */
-  function nodeRef(v) { if (v == null || v === '') return null; if (nodeById(v)) return v; const n = nodesList().find(x => x.name === v); return n ? n.id : null; }
+  function nodeRef(v) { if (v == null || v === '') return null; if (nodeById(v)) return v; const n = nodesList().find(x => x.name === v); return n ? n.id : Object.keys(previousBaseNames).find(id => previousBaseNames[id] === v) || null; }
   const nodeName = id => (nodeById(id) || nodeById('n13') || { name: 'Прочие работы' }).name;
   /* узел работы: своя отметка в наряде → узел в прайсе → по названию */
   function wtOf(name) { const k = wk(name || ''); return D.workTypes.find(x => wk(x.name) === k || (x.aliases || []).some(a => wk(a) === k)); }
+  const catalogNodes = {
+    timing: 'Обслуживание системы ГРМ', accessory: 'Обслуживание приводных ремней и роликов', cooling: 'Обслуживание системы охлаждения', climate: 'Обслуживание системы отопления', airConditioning: 'Обслуживание системы кондиционирования',
+  };
+  const previousBaseNames = { n2: 'Ремонт тормозной системы', n3: 'Ремонт подвески', n4: 'Ремонт рулевого управления' };
+  function updateBaseNames() {
+    for (const [id, old] of Object.entries(previousBaseNames)) {
+      const node = nodeById(id);
+      if (node?.name === old) node.name = NODES[Number(id.slice(1))];
+    }
+  }
+  function ensureCatalogNode(key, list) {
+    const name = catalogNodes[key];
+    let node = list.find(n => wk(n.name) === wk(name));
+    if (!node) {
+      node = { id: 'catalog-' + key, name, code: nodeFreeCode(list) };
+      list.push(node);
+    }
+    return node.id;
+  }
+  function outdatedCatalogNames() {
+    const ids = D.cfg.workCatalog?.nodes || {};
+    return Object.entries({
+      timing: ['Привод ГРМ', 'Обслуживание ремня или цепи ГРМ'], accessory: ['Привод навесного оборудования'],
+      cooling: ['Система охлаждения'], climate: ['Отопление и кондиционирование'],
+    })
+      .filter(([key, old]) => old.includes(nodeById(ids[key])?.name));
+  }
+  function servicePackage(name) {
+    return /^(плановое то|то)\s*\(замена масла в двс/i.test(name);
+  }
+  function catalogTitle(name) {
+    if (/^(замена масла в двс|масло в двс - замена)$/i.test(name)) return 'Замена моторного масла';
+    if (/^(натяжной ролик ремня кондиционера|ролик натяжителя ремня кондиционера) - замена$/i.test(name)) return 'Замена натяжного ролика ремня кондиционера';
+    return name;
+  }
+  function catalogCategory(name) {
+    const n = wk(name);
+    if (servicePackage(name) || catalogTitle(name) === 'Замена моторного масла') return 'n11';
+    if (/диагност|осмотр/.test(n)) return null;
+    if (/грм/.test(n)) return 'timing';
+    if (/ремен|ремн|ремень|ролик|натяжител/.test(n) && /генератор|кондиционер|поликлин|приводн|навесн|вспомогател|гур/.test(n)) return 'accessory';
+    if (/кондицион|испарител|фреон|хладагент/.test(n)) return 'airConditioning';
+    if (/отопител|отоплен|печк/.test(n)) return 'climate';
+    if (/охлажд|термостат|антифриз|помп|водяно[йг].*насос|верхний патрубок радиатора/.test(n)) return 'cooling';
+    if (/^(замена )?(натяжн[а-я]* )?ролик[аи]?( - замена)?$/.test(n)) return 'n13';
+    return null;
+  }
+  function currentWorkNode(name) {
+    const wt = wtOf(name);
+    const category = catalogCategory(name);
+    return nodeRef(wt && wt.node) || (D.cfg.workCatalog && nodeRef(D.cfg.workCatalog.nodes[category] || category)) ||
+      nodeRef('n' + nodeAuto(name)) || 'n13';
+  }
+  function applyWorkCatalog() {
+    if (isRO() || D.cfg.workCatalog) return;
+    const historical = new Map();
+    for (const o of D.orders) for (const w of o.works || []) {
+      if (w.name && !w.node && !historical.has(w.name)) historical.set(w.name, nodeOfW(w));
+    }
+    const nodes = {}, list = nodesList();
+    updateBaseNames();
+    for (const key of Object.keys(catalogNodes)) nodes[key] = ensureCatalogNode(key, list);
+    const legacy = Object.create(null);
+    D.cfg.workCatalog = { nodes, legacy };
+    for (const wt of [...D.workTypes]) {
+      const category = catalogCategory(wt.name);
+      if (category && (!wt.node || /^n(0|7|9|11|13)$/.test(wt.node))) wt.node = nodes[category] || category;
+      const title = catalogTitle(wt.name);
+      if (title === wt.name) continue;
+      const target = D.workTypes.find(x => x.name === title);
+      if (target && ((target.price ?? null) !== (wt.price ?? null) || target.node !== wt.node)) continue;
+      const dst = target || wt;
+      dst.aliases = [...new Set([...(dst.aliases || []), wt.name, ...(wt.aliases || [])])];
+      dst.name = title;
+      if (target) D.workTypes.splice(D.workTypes.indexOf(wt), 1);
+      wpTouch(dst);
+    }
+    for (const [name, id] of historical) if (currentWorkNode(name) !== id) legacy[name] = id;
+  }
   function nodeOfW(w) {
     const own = nodeRef(w.node); if (own) return own;
+    if (D.cfg.workCatalog) return (Object.prototype.hasOwnProperty.call(D.cfg.workCatalog.legacy, w.name) && D.cfg.workCatalog.legacy[w.name]) || currentWorkNode(w.name);
     const wt = wtOf(w.name), byWt = wt && nodeRef(wt.node); if (byWt) return byWt;
     const a = 'n' + nodeAuto(w.name); return nodeById(a) ? a : (nodeById('n13') ? 'n13' : nodesList()[0].id);
   }
@@ -6579,10 +6662,10 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
   }
   /* настройки: список узлов для кассового чека */
   function nodesHTML() {
-    const L = nodesList(), used = id => D.workTypes.some(w => nodeRef(w.node) === id) || D.orders.some(o => (o.works || []).some(w => nodeRef(w.node) === id));
+    const L = nodesList(), used = id => Object.values(D.cfg.workCatalog?.nodes || {}).includes(id) || D.workTypes.some(w => nodeRef(w.node) === id) || D.orders.some(o => (o.works || []).some(w => nodeRef(w.node) === id));
     return `<section class="block"><div class="block-head"><h3 title="Строки кассового чека. Такие же услуги заведи на Эвоторе">Узлы для чека</h3><span class="muted small">${L.length} + «${PARTS_LINE}»</span></div>
       <div class="nodes-list"><div class="nd-row nd-head muted small"><span>Код</span><span>Название (как на Эвоторе)</span><span></span></div><div class="nd-row"><input value="${PARTS_CODE}" disabled title="Код 1 — всегда запчасти"><input value="${esc(PARTS_LINE)}" disabled><span></span></div>${L.map((n, i) => `<div class="nd-row"><input id="ndc-${i}" class="nd-code" inputmode="numeric" value="${esc(nodeCode(n))}" data-ndc="${i}" title="Код услуги на Эвоторе"><input id="nd-${i}" value="${esc(n.name)}" data-nd="${i}" title="Переименовать — новое название сразу пойдёт в чек"${n.id === 'n13' ? '' : ''}>${/^n\d+$/.test(n.id) ? '<span></span>' : `<button class="x" data-act="nd-del" data-i="${i}" title="${used(n.id) ? 'Узел используется — сначала перенеси его работы в другой узел' : 'Удалить узел'}"${used(n.id) ? ' disabled' : ''}>×</button>`}</div>`).join('')}</div>
-      <div class="actions"><button class="btn small" data-act="nd-add">+ Узел</button></div>
+      <div class="actions"><button class="btn small" data-act="nd-add">+ Узел</button>${D.cfg.workCatalog || isRO() ? '' : '<button class="btn small" data-act="catalog-apply">Обновить узлы работ и прайс</button>'}${!isRO() && D.cfg.workCatalog && (outdatedCatalogNames().length || !D.cfg.workCatalog.nodes.airConditioning || Object.entries(previousBaseNames).some(([id, name]) => nodeById(id)?.name === name)) ? '<button class="btn small" data-act="drive-names">Обновить названия для чека</button>' : ''}</div>
       <p class="muted small">Код — это «код товара» на Эвоторе: на кассе набираешь его вместо поиска по списку. 1 — всегда запчасти, работы — с 2. Переименовал или добавил узел — заведи такую же услугу с тем же кодом на Эвоторе. Свои узлы можно удалить, пока в них нет работ. Базовые 14 удалить нельзя: по ним программа сама раскладывает работы по названию.</p>
     </section>`;
   }
@@ -6619,8 +6702,11 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
   function priceListHTML() {
     const q = wk(ui.wpq || ''), words = q.split(' ').filter(Boolean);
     const all = D.workTypes.map((wt, i) => ({ wt, i, st: workStat(wt) }));
-    const list = all.filter(x => qVars(q).some(qq => qq.split(' ').filter(Boolean).every(w => wk([x.wt.name].concat(x.wt.aliases || []).join(' ')).includes(w))) && (!ui.wpNode || nodeOfW({ name: x.wt.name }) === ui.wpNode))
+    const list = all.filter(x => qVars(q).some(qq => qq.split(' ').filter(Boolean).every(w => wk([x.wt.name].concat(x.wt.aliases || []).join(' ')).includes(w))) && (!ui.wpNode || currentWorkNode(x.wt.name) === ui.wpNode))
       .sort((a, b) => b.st.count - a.st.count || a.wt.name.localeCompare(b.wt.name, 'ru'));
+    const packages = D.cfg.workCatalog ? list.filter(x => servicePackage(x.wt.name)) : [];
+    const firstPackage = packages[0];
+    const visible = list.filter(x => !packages.includes(x) || x === firstPackage);
     const lim = Infinity, priced = all.filter(x => x.wt.price).length;
     const fill = all.filter(x => !x.wt.price && x.st.typ);
     const M = ui.wpMerge;
@@ -6638,32 +6724,58 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
       ${M ? `<div class="note"><span>Работа «${esc(M.to)}» уже есть в прайсе. Объединить с ней «${esc(D.workTypes[M.from].name)}»? Старые наряды не меняются, просто в прайсе останется одна строка.</span>
         <div class="actions"><button class="btn small primary" data-act="wp-merge-yes">Объединить</button><button class="btn small ghost" data-act="wp-merge-no">Отмена</button></div></div>` : ''}
       ${list.length ? `<div class="scroll"><table class="tbl wp"><thead><tr><th>Работа</th><th class="r">Цена, ₽</th><th title="Строка в кассовом чеке. Подставлено по названию — поправь, если не так">Узел для чека</th><th class="r">Делали</th><th class="r">Обычно брали</th><th></th></tr></thead><tbody>
-        ${list.slice(0, lim).map(({ wt, i, st }) => `<tr${wt.isNew ? ' class="wp-new"' : ''}><td><input id="wp-n-${i}" value="${esc(wt.name)}" data-wp="${i}" data-k="name" aria-label="Название работы">${(wt.aliases || []).length ? `<div class="muted small">также: ${esc(wt.aliases.join('; '))}</div>` : ''}</td>
+        ${visible.slice(0, lim).map(row => {
+          const renderRow = ({ wt, i, st }) => `<tr${wt.isNew ? ' class="wp-new"' : ''}><td><input id="wp-n-${i}" value="${esc(wt.name)}" data-wp="${i}" data-k="name" aria-label="Название работы">${(wt.aliases || []).length ? `<div class="muted small">также: ${esc(wt.aliases.join('; '))}</div>` : ''}</td>
           <td class="r"><input id="wp-p-${i}" class="r" value="${esc(nv(wt.price))}" data-wp="${i}" data-k="price" inputmode="decimal" aria-label="Цена"></td>
-          <td><select id="wp-u-${i}" data-wp="${i}" data-k="node" class="wp-node${nodeRef(wt.node) ? '' : ' auto'}" title="${nodeRef(wt.node) ? 'Выбрано вручную' : 'Подставлено по названию'}">${nodeOpts(nodeOfW({ name: wt.name }))}</select></td>
+          <td><select id="wp-u-${i}" data-wp="${i}" data-k="node" class="wp-node${nodeRef(wt.node) ? '' : ' auto'}" title="${nodeRef(wt.node) ? 'Выбрано вручную' : 'Подставлено по названию'}">${nodeOpts(currentWorkNode(wt.name))}</select></td>
           <td class="r">${st.count || '<span class="muted">—</span>'}</td><td class="r">${st.typ ? `<button class="link small" data-act="wp-use" data-i="${i}" title="Поставить эту цену">${rub(st.typ)}</button>` : '<span class="muted">—</span>'}</td>
-          <td><button class="x" data-act="wp-del" data-i="${i}" aria-label="Удалить из прайса">×</button></td></tr>`).join('')}
+          <td><button class="x" data-act="wp-del" data-i="${i}" aria-label="Удалить из прайса">×</button></td></tr>`;
+          if (row !== firstPackage) return renderRow(row);
+          return `<tr><td colspan="6"><button class="link" data-act="wp-packages" aria-expanded="${!!ui.wpPackages}">${ui.wpPackages ? '▾' : '▸'} Плановое ТО · составы (${packages.length})</button></td></tr>` + (ui.wpPackages ? packages.map(renderRow).join('') : '');
+        }).join('')}
         </tbody></table></div>${list.length > lim ? `<button class="btn wide" data-act="wp-more">Показать ещё (${list.length - lim})</button>` : ''}` : '<p class="muted">Ничего не нашлось.</p>'}
       <p class="muted small">Цена из прайса сама подставляется в наряд, когда выбираешь работу. Новые работы из нарядов программа предлагает добавить сюда после сохранения наряда. «Узел для чека» — в какую строку кассового чека попадёт работа.</p>
     </section>`;
   }
   /* подсказки работ в наряде: свой список вместо стандартного — длинные названия видны целиком, рядом цена */
-  function workSugg(q) {
+  function workSugg(q, packages = false) {
     const words = wk(q).split(' ').filter(Boolean);
     const st = workHistory();
     const cnt = wt => [wt.name].concat(wt.aliases || []).reduce((a, n) => a + ((st[wk(n)] || []).length), 0);
-    return D.workTypes.filter(wt => qVars(words.join(' ')).some(qq => qq.split(' ').filter(Boolean).every(w => wk([wt.name].concat(wt.aliases || []).join(' ')).includes(w))))
-      .map(wt => ({ wt, c: cnt(wt) })).sort((a, b) => b.c - a.c).slice(0, 12).map(x => x.wt);
+    if (packages) return D.workTypes.filter(wt => servicePackage(wt.name));
+    const matches = D.workTypes.filter(wt => qVars(words.join(' ')).some(qq => qq.split(' ').filter(Boolean).every(w => wk([wt.name].concat(wt.aliases || []).join(' ')).includes(w))))
+      .map(wt => ({ wt, c: cnt(wt) })).sort((a, b) => b.c - a.c).map(x => x.wt);
+    if (!D.cfg.workCatalog) return matches.slice(0, 12);
+    const result = [];
+    let grouped = false;
+    for (const wt of matches) {
+      if (servicePackage(wt.name)) {
+        if (!grouped) result.push({ name: 'Плановое ТО — выбрать состав', packageGroup: true });
+        grouped = true;
+      } else result.push(wt);
+    }
+    return result.slice(0, 12);
+  }
+  function rollerChoice(w, i) {
+    if (!D.cfg.workCatalog || catalogCategory(w.name) !== 'n13') return '';
+    const ids = ['timing', 'accessory'].map(k => D.cfg.workCatalog.nodes[k]).filter(nodeById);
+    return `<select data-wnode="${i}" aria-label="Какой ролик"><option value="n13">Уточнить ролик…</option>${ids.map(id => `<option value="${esc(id)}" ${w.node === id ? 'selected' : ''}>${esc(nodeName(id))}</option>`).join('')}</select>`;
   }
   function workSuggHTML(i) {
-    const E = ui.editor, list = workSugg(E.wsug.q || '');
+    const E = ui.editor, list = workSugg(E.wsug.q || '', E.wsug.packages);
     if (!list.length) return '';
     const sel = Math.min(E.wsug.sel || 0, list.length - 1);
-    return `<div class="wsugg" role="listbox">${list.map((wt, n) => `<button type="button" class="${n === sel ? 'on' : ''}" role="option" data-act="wsug-pick" data-i="${i}" data-name="${esc(wt.name)}"><span>${esc(wt.name)}</span>${wt.price ? `<b>${rub(wt.price)}</b>` : ''}</button>`).join('')}</div>`;
+    return `<div class="wsugg" role="listbox">${list.map((wt, n) => `<button type="button" class="${n === sel ? 'on' : ''}" role="option" data-act="${wt.packageGroup ? 'wsug-packages' : 'wsug-pick'}" data-i="${i}" data-name="${esc(wt.name)}"><span>${esc(wt.name)}</span>${wt.price ? `<b>${rub(wt.price)}</b>` : ''}</button>`).join('')}</div>`;
+  }
+  function showServicePackages(i) {
+    ui.editor.wsug = { i, q: '', sel: 0, packages: true };
+    paintEditor();
+    $('#w-n-' + i)?.focus();
   }
   function pickWork(i, name) {
     const E = ui.editor, w = E.order.works[i]; if (!w) return;
     w.name = name; E.wsug = null;
+    if (D.cfg.workCatalog) w.node = currentWorkNode(name);
     const wt = D.workTypes.find(x => x.name === name);
     if (wt && wt.price && !w.sum) { w.sum = wt.price; }
     paintEditor(); setTimeout(() => { const t = $('#w-s-' + i); if (t) t.focus(); }, 0);
@@ -7067,7 +7179,27 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
       case 'wp-more': ui.wpLim = (ui.wpLim || 50) + 100; render(); break;
       case 'wp-fill-open': ui.wpFill = { off: {} }; render(); break;
       case 'wp-fill-close': ui.wpFill = null; render(); break;
+      case 'wsug-packages': showServicePackages(+b.dataset.i); break;
       case 'wsug-pick': pickWork(+b.dataset.i, b.dataset.name); break;
+      case 'wp-packages': ui.wpPackages = !ui.wpPackages; render(); break;
+      case 'drive-names': {
+        const rows = outdatedCatalogNames();
+        if (isRO() || !D.cfg.workCatalog) break;
+        const { nodes, legacy } = D.cfg.workCatalog;
+        if (!nodes.airConditioning) {
+          for (const o of D.orders) for (const w of o.works || []) {
+            if (!w.node && catalogCategory(w.name) === 'airConditioning' && !Object.prototype.hasOwnProperty.call(legacy, w.name)) legacy[w.name] = nodeOfW(w);
+          }
+          nodes.airConditioning = ensureCatalogNode('airConditioning', nodesList());
+          for (const wt of D.workTypes) {
+            if (catalogCategory(wt.name) === 'airConditioning' && (!wt.node || [nodes.climate, 'n7'].includes(nodeRef(wt.node)))) wt.node = nodes.airConditioning;
+          }
+        }
+        updateBaseNames();
+        for (const [key] of rows) nodeById(D.cfg.workCatalog.nodes[key]).name = catalogNodes[key];
+        changed('Обновлены названия работ для чека'); break;
+      }
+      case 'catalog-apply': applyWorkCatalog(); changed('Обновлены узлы работ и прайс'); break;
       case 'wp-toggle': ui.wpOpen = !ui.wpOpen; render(); break;
       case 'wp-merge-no': ui.wpMerge = null; render(); break;
       case 'wp-merge-yes': {
@@ -7643,9 +7775,9 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
     if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.getAttribute && e.target.getAttribute('role') === 'button' && e.target.dataset.act === 'toggle-row') { e.preventDefault(); e.target.click(); return; }
     if (e.key === 'Enter' && e.target && e.target.id === 'e-pick') { e.preventDefault(); const f = $('#editor .sugg button.first'); if (f) f.click(); return; }
     if (ui.editor && ui.editor.wsug && e.target && /^w-n-\d+$/.test(e.target.id)) {
-      const E = ui.editor, list = workSugg(E.wsug.q || '');
+      const E = ui.editor, list = workSugg(E.wsug.q || '', E.wsug.packages);
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); E.wsug.sel = Math.max(0, Math.min(list.length - 1, (E.wsug.sel || 0) + (e.key === 'ArrowDown' ? 1 : -1))); paintEditor(); return; }
-      if (e.key === 'Enter' && list.length) { e.preventDefault(); pickWork(E.wsug.i, list[Math.min(E.wsug.sel || 0, list.length - 1)].name); return; }
+      if (e.key === 'Enter' && list.length) { e.preventDefault(); const item = list[Math.min(E.wsug.sel || 0, list.length - 1)]; if (item.packageGroup) showServicePackages(E.wsug.i); else pickWork(E.wsug.i, item.name); return; }
       if (e.key === 'Escape') { e.preventDefault(); E.wsug = null; paintEditor(); return; }
       if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); const i = E.wsug.i; E.wsug = null; paintEditor(); const f = $('#w-s-' + i); if (f) f.focus(); return; }
     }
