@@ -4372,8 +4372,10 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   }
   function docAssign(o, pays) {
     if (o.docNum) {
-      const legacyDraft = !o.finalized && !o.doneDate && !o.completedDate && !o.keepDoc && o.rc === false && !pays.some(p => +p.amount) && !o.paid;
-      if (legacyDraft) { delete o.docNum; o.num = nextNum(); }
+      if (!o.finalized && !o.doneDate && o.rc === false && !hasReceipt(pays)) {
+        delete o.docNum; delete o.keepDoc; delete o.preliminaryNum;
+        o.num = nextNum();
+      }
       return null;
     }
     if (o.num != null && D.orders.some(x => x.id !== o.id && x.num === o.num)) o.num = nextNum();
@@ -4406,27 +4408,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const src = t.debt > 0 && !ui.editor.isNew && creditSource(o);
     return src ? `<button class="btn" data-act="apply-client-credit">Зачесть из наряда № ${esc(numTxt(src))} · ${rub(Math.min(t.debt,-S.orderTotals(src,X).debt))}</button>` : '';
   }
-  function chooseOrderClosingDate(o, credit, finish) {
-    const dlg = document.createElement('dialog');
-    dlg.className = 'close-draft';
-    dlg.setAttribute('aria-labelledby','close-order-title');
-    dlg.innerHTML = `<form><h3 id="close-order-title">Закрыть наряд</h3>
-      <label class="f">Дата закрытия<input type="date" required min="${esc(o.start || '')}" value="${S.todayISO()}"></label>
-      ${credit > 0 ? `<p>На балансе клиента останется ${rub(credit)}.</p>` : ''}
-      <div class="actions"><button class="btn primary">Закрыть наряд</button><button type="button" class="btn ghost">Отмена</button></div></form>`;
-    const date = dlg.querySelector('input');
-    date.oninput = () => date.setCustomValidity('');
-    dlg.querySelector('form').onsubmit = e => {
-      e.preventDefault();
-      if (isLockedM(S.monthOf(date.value))) { date.setCustomValidity('Этот месяц закрыт для правки.'); date.reportValidity(); return; }
-      dlg.close(date.value);
-    };
-    dlg.querySelector('[type=button]').onclick = () => dlg.close();
-    dlg.addEventListener('keydown', e => e.stopPropagation());
-    dlg.onclose = () => { dlg.remove(); finish(dlg.returnValue); };
-    document.body.append(dlg); dlg.showModal();
-  }
-  function saveOrder(clientToOpen, closeAfterSave = false, closingDate) {
+  function saveOrder(clientToOpen, closeAfterSave = false, finalize = false) {
     if (!ui.editor || D.orders.find(row => row.id === ui.editor.order.id)?.finalized) return;
     if (!calcAutoCommit('ed')) return;
     if (ui.editor) ui.editor.parts.forEach(p => { delete p.qtyNew; });
@@ -4435,12 +4417,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     o.client = (o.client || '').trim(); o.note = (o.note || '').trim();
     if (E.picking && !o.cid) { E.err = 'Выбери клиента из списка или нажми «+ Новый клиент».'; paintEditor(true); return; }
     if (!o.client) { E.err = 'Впиши имя клиента.'; paintEditor(true); return; }
-    if (closingDate === undefined && o.completedDate && !o.doneDate && edTotals().debt <= 0) {
-      chooseOrderClosingDate(o, -edTotals().debt, date => {
-        if (ui.editor === E) saveOrder(clientToOpen, closeAfterSave, date || '');
-      });
-      return;
-    }
+    if (finalize && isLockedM(NOW_M())) { toast('Сегодняшний месяц закрыт для правки.'); return; }
     let person = o.cid ? D.clients.find(x => x.id === o.cid) : null;
     if (!person) {
       const key = S.clientKey(o.client, o.note);
@@ -4471,8 +4448,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     o.works = o.works.filter(w => (w.name || '').trim() || w.sum);
     E.parts = E.parts.filter(p => (p.name || '').trim() || p.art || p.sum);
     if (o.num == null && (E.parts.length || E.pays.length || o.completedDate)) o.num = nextNum();
-    if (closingDate && edTotals().debt <= 0 && !isLockedM(S.monthOf(closingDate))) {
-      o.doneDate = closingDate; o.finalized = true;
+    if (finalize && o.completedDate && edTotals().debt <= 0) {
+      o.doneDate = S.todayISO(); o.finalized = true;
     }
     if (!E.orig.doneDate && o.doneDate && edTotals().debt > 0) {
       E.err = 'Сначала погаси долг по наряду.'; o.doneDate = null; delete o.finalized; paintEditor(); return;
@@ -7796,8 +7773,9 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
           toast('Наряд нельзя закрыть. Осталось оплатить ' + rub(edTotals().debt));
           document.getElementById('order-payments')?.scrollIntoView({block:'center'}); break;
         }
-        if (!E.order.completedDate) E.order.completedDate = S.todayISO();
-        saveOrder(); break;
+        if (E.order.completedDate) saveOrder(null, false, true);
+        else { E.order.completedDate = S.todayISO(); saveOrder(); }
+        break;
       case 'reopen': {
         const stored = X.ordersById[E.order.id];
         if (!stored) break;
