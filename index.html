@@ -2452,6 +2452,11 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
           if (receipt.receivedDate && !pending.receivedDate && !isLockedM(S.monthOf(receipt.receivedDate)) &&
               !lockMoneyDiff(k, a, { ...b, no: a.no })) return;
         }
+        if ((k === 'pays' || k === 'parts') && a && b && a.order != null && a.order !== b.order) {
+          const order = X.ordersByNum[b.order];
+          if (order?.finalized && order.docNum === b.order && prev.orders.some(old => old.id === order.id && old.num === a.order && !old.doneDate) &&
+              !lockMoneyDiff(k,a,{...b,order:a.order})) return;
+        }
         if (!lockMoneyDiff(k, a, b)) return;
         [lockMonthOf(k, a), lockMonthOf(k, b)].forEach(m => { if (m && isLockedM(m)) out.push({ k, r: b || a, m }); });
       });
@@ -2466,7 +2471,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   const LOG_F = { oilAdd: 'надбавка к бочке', retNo: 'возврат не приняли', retNoDate: 'дата отказа', name: 'название', client: 'клиент', note: 'прозвище', nick: 'прозвище', phone: 'телефон', car: 'машина', plate: 'гос. номер', vin: 'VIN', mileage: 'пробег', start: 'дата', doneDate: 'дата закрытия', date: 'дата', sum: 'сумма', price: 'цена', cost: 'закупка', qty: 'кол-во', amount: 'сумма', paid: 'оплачено', no: 'не получено', ret: 'возврат', receipt: 'чек', order: 'наряд', memo: 'примечание', advice: 'рекомендации', reason: 'причина', sup: 'поставщик', art: 'артикул', brand: 'бренд', who: 'кто', how: 'как', type: 'тип', cars: 'машины', works: 'работы', cid: 'клиент (связь)', qtyBase: 'остаток (поправка)', oilCost: 'закупка масла', oilReserve: 'запас масла, %', carId: 'машина (связь)', num: 'номер', what: 'что' };
   Object.assign(LOG_F, {
     completedDate: 'дата выполнения', finalized: 'наряд заблокирован', from: 'источник', receivedDate: 'дата приёмки', lateOrderPayment: 'оплата закрытого наряда', paymentRounding: 'округление при оплате',
-    archived: 'в архиве', edited: 'запись исправлена', docNum: 'номер наряда с чеком', rc: 'оплата с чеком',
+    archived: 'в архиве', edited: 'запись исправлена', docNum: 'номер наряда с чеком', preliminaryNum: 'предварительный номер', reservedDoc: 'резерв номера по первой оплате с чеком', rc: 'оплата с чеком',
     oid: 'связанный наряд', retDone: 'возврат завершён', keepMonth: 'сохранение месяца покупки',
     displayGroup: 'группа на складе', grp: 'группа', node: 'узел автомобиля', nodes: 'список узлов',
     packLitres: 'литров в упаковке', pourByLitre: 'продажа на розлив', receiptLitres: 'литров в единице поступления',
@@ -3295,7 +3300,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       if (ui.filter === 'ip' && !isIP(o)) return false;
       if (!q) return true;
       /* поиск внутри выбранного фильтра: клиент, машина, номер, а также запчасти (артикул, название, бренд) */
-      const head = [o.num, o.docNum, o.client, o.car, o.plate, o.vin, o.phone, o.note].join(' ').toLowerCase();
+      const head = [o.num, o.docNum, o.preliminaryNum, o.client, o.car, o.plate, o.vin, o.phone, o.note].join(' ').toLowerCase();
       const parts = o.num != null ? X.partsByOrder[o.num] || [] : [];
       for (const qq of qVars(q)) {
         const words = qq.split(/\s+/);
@@ -4300,20 +4305,30 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   /* При смене серии связи запчастей и оплат переносятся при сохранении. */
   const hasReceipt = pays => (pays || []).some(p => p.receipt === true && (+p.amount || 0) > 0 && !p.refund);
   function docNext(yy) { return freeDoc(D, yy); }
-  function docYearOf(pays) { const d = (pays || []).filter(p => p.receipt === true && (+p.amount || 0) > 0 && !p.refund).map(p => p.date || S.todayISO()).sort()[0] || S.todayISO(); return d.slice(2, 4); }
+  function assignPreliminary(o, enabled, orders) {
+    if (o.docNum || o.doneDate) return;
+    if (!enabled) { delete o.preliminaryNum; return; }
+    const used = orders.filter(x => x.id !== o.id && x.preliminaryNum).map(x => x.preliminaryNum);
+    if (!o.preliminaryNum || used.includes(o.preliminaryNum)) {
+      o.preliminaryNum = 'ХХ/' + String(freeNumber(used.map(n => n.slice(3)))).padStart(4, '0');
+    }
+  }
   function docAssign(o, pays) {
-    if (!o.docNum && !hasReceipt(pays) && o.rc !== true) {
-      if (o.num != null && D.orders.some(x => x.id !== o.id && x.num === o.num)) o.num = nextNum();
+    if (o.docNum) {
+      const legacyDraft = !o.finalized && !o.doneDate && !o.completedDate && !o.keepDoc && o.rc === false && !pays.some(p => +p.amount) && !o.paid;
+      if (legacyDraft) { delete o.docNum; o.num = nextNum(); }
       return null;
     }
-    const former = o.docNum;
-    if (!former || D.orders.some(x => x.id !== o.id && (x.docNum === former || x.num === former))) {
-      o.docNum = docNext(former?.slice(0, 2) || (hasReceipt(pays) ? docYearOf(pays) : S.todayISO().slice(2,4))).num;
-    }
+    if (o.num != null && D.orders.some(x => x.id !== o.id && x.num === o.num)) o.num = nextNum();
+    delete o.reservedDoc;
+    assignPreliminary(o, o.rc === true || hasReceipt(pays), D.orders);
+    if (!o.finalized || !o.doneDate || !hasReceipt(pays)) return null;
+    o.keepDoc = true;
+    o.docNum = docNext(o.doneDate.slice(2, 4)).num;
     o.num = o.docNum;
-    return former === o.docNum ? null : o.docNum;
+    return o.docNum;
   }
-  const numTxt = o => o.docNum || (o.num != null ? '№ ' + o.num : 'б/н');
+  const numTxt = o => o.docNum || (!o.doneDate && o.preliminaryNum && 'Предварительный ' + o.preliminaryNum) || (o.num != null ? '№ ' + o.num : 'б/н');
   /* «Клиент дал» вписано, но кнопку не нажали — при сохранении записываем всю сумму (переплата остаётся за клиентом) */
   function calcAutoCommit(where) {
     const X0 = where === 'ed' ? ui.editor : ui.sale, C = X0 && X0.calc;
@@ -4556,7 +4571,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     /* заказчик — только имя, без прозвища */
     const who = (o.cid && X.clientById[o.cid] ? X.clientById[o.cid].name : o.client || '').trim();
     /* исполнитель с ИНН — только если по наряду пробит чек; иначе просто «Станция технического обслуживания» */
-    const docN = withReceipt ? (o.docNum || docNext(hasReceipt(pays) ? docYearOf(pays) : (o.doneDate || S.todayISO()).slice(2, 4)).num) : null;
+    const preliminary = !o.doneDate && !o.docNum && o.preliminaryNum;
+    const docN = withReceipt ? o.docNum || o.num : null;
     const logo = P.logo || 'data:image/png;base64,' + LOGO_B64;
     const reason = (o.reason || '').trim(), advice = (o.advice || '').trim();
     const phone = (o.phone || (o.cid && X.clientById[o.cid] ? X.clientById[o.cid].phone : '') || '').trim();
@@ -4564,7 +4580,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       ${withReceipt ? `<div class="zn-band"><div class="zn-org">${withReceipt ? `Исполнитель: ${esc(P.org)}${P.inn || P.ogrn ? '<br>' + (P.inn ? 'ИНН: ' + esc(P.inn) : '') + (P.inn && P.ogrn ? '&nbsp;&nbsp;&nbsp;' : '') + (P.ogrn ? 'ОГРНИП: ' + esc(P.ogrn) : '') : ''}` : 'Станция технического обслуживания'}<br>Адрес: ${esc(P.addr)}<br>Тел.: ${esc(P.phone)}</div>
         <div class="zn-circle"><img class="zn-logo" src="${logo}" alt="Логотип"></div></div>` : ''}
       <div class="zn-head">
-        <h1>Заказ-наряд на ремонт<br>${docN ? '№\u00a0' + esc(docN) + ' ' : ''}от\u00a0${esc(dateNum)}</h1>
+        <h1>${preliminary ? `Предварительный заказ-наряд № на ремонт` : `Заказ-наряд на ремонт<br>${docN ? '№ ' + esc(docN) + ' ' : ''}`} от ${esc(dateNum)}</h1>
         <div class="zn-car c3">
           <div><small>Заказчик</small><b>${esc(who || '—')}</b></div>
           <div><small>Автомобиль</small><b>${esc(o.car || '—')}</b></div>
@@ -4974,20 +4990,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   });
   function rcAll(where, v) {
     const ed = where === 'ed', X0 = ed ? ui.editor : ui.sale; X0.rc = v; X0.err = '';
-    if (ed) ui.editor.order.rc = v; /* запоминаем в наряде, даже если оплат ещё нет */
-    /* «Чек: Да» — сразу даём наряду официальный номер (закрепится при сохранении; передумал до сохранения — номер не тратится) */
-    if (ed) { const o = ui.editor.order;
-      if (v && !o.docNum) {
-        o.docNum = docNext(S.todayISO().slice(2, 4)).num;
-        o.num = o.docNum;
-      } else if (!v && o.docNum && !X0.pays.some(p => +p.amount) && !o.paid) {
-        const original = X0.orig.num;
-        const otherOrders = D.orders.filter(x => x.id !== o.id);
-        const ownKey = row => !X0.isNew && row.order === original;
-        o.num = freeNumber(orderKeys({orders: otherOrders, parts: D.parts.filter(p => !ownKey(p)), pays: D.pays.filter(p => !ownKey(p))}));
-        delete o.docNum;
-      }
-    }
+    if (ed) { ui.editor.order.rc = v; assignPreliminary(ui.editor.order, v, D.orders); } /* запоминаем в наряде, даже если оплат ещё нет */
     X0.pays.forEach(p => { if (!kindIsSup(p)) p.receipt = v; });
     /* последняя оплата закрывала наряд — подгоняем её под новую сумму (ровную или точную) */
     const lines0 = ed ? ui.editor.order.works : ui.sale.rows, nl = lines0.find(x => x.kind === 'noch');
@@ -6933,10 +6936,10 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
     if (E.rc !== true) return '';
     const c = payCalc('ed'), C = checkLines(o, E.parts, c.target);
     if (!C.lines.length) return '';
-    const dn = o.docNum || (hasReceipt(E.pays) ? '' : docNext(String(new Date().getFullYear()).slice(2)).num);
+    const dn = numTxt(o);
     const ok = Math.abs(C.total - c.target) < 0.005;
     return `<section class="block chk-block">
-      <div class="block-head"><h3 title="Как пробивать на Эвоторе: набираешь код (цифра слева), вписываешь сумму. Номер з/н на терминале вписывать не нужно">Для чека</h3><span class="muted small">з/н ${esc(o.docNum || dn || '')}</span></div>
+      <div class="block-head"><h3 title="Как пробивать на Эвоторе: набираешь код (цифра слева), вписываешь сумму. Номер з/н на терминале вписывать не нужно">Для чека</h3><span class="muted small">з/н ${esc(dn)}</span></div>
       <div class="chk-lines">${C.lines.map((l, li) => `<details class="chk-l"${E.chkOpen === li ? ' open' : ''}><summary><span><span class="chk-code" title="Код на Эвоторе">${l.code != null ? esc(l.code) : '?'}</span>${esc(l.name)}</span><b>${fmt(l.sum, 2)}</b></summary>
         ${l.parts ? `<p class="muted small">Все запчасти наряда одной строкой.</p>` : `<div class="chk-w">${l.works.map(({ w, i }) => `<div><span>${esc(w.name)}</span><span class="muted">${fmt(w.sum, 2)}</span><select data-wnode="${i}" title="Перенести работу в другой узел. Если работа есть в прайсе — запомнится и для следующих нарядов">${nodeOpts(nodeOfW(w))}</select></div>`).join('')}</div>`}
         ${l.adj ? `<p class="muted small">включено округление ${l.adj > 0 ? '+' : '−'}${fmt(Math.abs(l.adj), 2)}</p>` : ''}</details>`).join('')}
@@ -8348,6 +8351,11 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
         out.push([dn, nd, [o.client, o.car].filter(Boolean).join(', ')]);
       });
     });
+    const seenPreliminary = new Set();
+    for (const o of data.orders.filter(x => x.preliminaryNum).sort((a,b) => Number(!!b.doneDate) - Number(!!a.doneDate) || a.id.localeCompare(b.id))) {
+      if (seenPreliminary.has(o.preliminaryNum) && !o.doneDate) assignPreliminary(o,true,data.orders);
+      seenPreliminary.add(o.preliminaryNum);
+    }
     return out;
   }
   function reconcileRepeats(base, mine, theirs) {
@@ -8433,6 +8441,7 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
     return mergeList(base, local, remote, LOG_COLL[collection]);
   }
   function reopenOrderState(o) {
+    if (o.docNum) o.keepDoc = true;
     for (const w of o.works) if (w.done === o.doneDate) w.done = null;
     o.doneDate = null; delete o.completedDate; delete o.finalized;
   }
