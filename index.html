@@ -4773,9 +4773,16 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }
     return ch;
   }
+  function removeOrphanTipRounding(lines) {
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const row = lines[i];
+      if (row.tipId && !lines.some(x => x.kind === 'noch' && x.id === row.tipId)) lines.splice(i, 1);
+    }
+  }
   function edRndSync() {
     const E = ui.editor; if (!E) return;
     const o = E.order, W = o.works;
+    removeOrphanTipRounding(W);
     const old = W.filter(w => w.kind === 'rnd' && w.auto).reduce((a, w) => a + (w.sum || 0), 0), noch = W.filter(w => w.kind === 'noch').reduce((a, w) => a + (w.sum || 0), 0);
     const t = edTotals(), totalNo = r2(t.total - old - noch);
     if (noch > 0.004 && nochFit(W, r2(t.paid - totalNo + old), false)) return edRndSync();
@@ -4784,6 +4791,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   }
   function saRndSync() {
     const Sx = ui.sale; if (!Sx || isOwn(Sx.client)) return;
+    removeOrphanTipRounding(Sx.rows);
     const old = Sx.rows.filter(p => p.kind === 'rnd' && p.auto).reduce((a, p) => a + (p.sum || 0), 0), noch = Sx.rows.filter(p => p.kind === 'noch').reduce((a, p) => a + (p.sum || 0), 0);
     const t = saleTotals(), totalNo = r2(t.sum - old - noch);
     if (noch > 0.004 && nochFit(Sx.rows, r2(t.paid - totalNo + old), true)) return saRndSync();
@@ -4835,7 +4843,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       const rest = r2(c.rem - g);
       if (c.rem <= 0.004) { info = `Наряд уже оплачен — это будет переплата.`; btns = `<button class="btn small" data-act="calc-pay" data-w="${where}" data-m="all">Записать ${rub(g)}</button>`; }
       else if (rest > 0.004) { info = `После оплаты останется: <b>${rub(rest)}</b>`; btns = `<button class="btn small primary" data-act="calc-pay" data-w="${where}" data-m="all">Записать оплату ${rub(g)}</button>`; }
-      else if (rest < -0.004) { const nx = r2(g - (c.base - (c.paid - c.noch))); info = `Сдача: <b class="pos">${rub(-rest)}</b> <span class="muted small" title="Если не нажать ни одну кнопку, при сохранении запишется вся сумма ${rub(g)} — переплата ${rub(-rest)} будет числиться за клиентом">· не нажал — сохранится переплатой</span>`; btns = `<button class="btn small primary" data-act="calc-pay" data-w="${where}" data-m="change">Сдачу выдал</button><button class="btn small" data-act="calc-pay" data-w="${where}" data-m="noch" title="Клиент оставил сдачу — это доход СТО, в бланк не печатается. Без округления: всё сверх точной суммы">Без сдачи (+${fmt(nx, nx % 1 ? 2 : 0)} ₽)</button>`; }
+      else if (rest < -0.004) { const nx = -rest; info = `Сдача: <b class="pos">${rub(-rest)}</b> <span class="muted small" title="Если не нажать ни одну кнопку, при сохранении запишется вся сумма ${rub(g)} — переплата ${rub(-rest)} будет числиться за клиентом">· не нажал — сохранится переплатой</span>`; btns = `<button class="btn small primary" data-act="calc-pay" data-w="${where}" data-m="change">Сдачу выдал</button><button class="btn small" data-act="calc-pay" data-w="${where}" data-m="noch" title="Клиент оставил сдачу — это доход СТО, в бланк не печатается. Сдача считается от остатка к оплате">Без сдачи (+${fmt(nx, nx % 1 ? 2 : 0)} ₽)</button>`; }
       else { info = `Ровно, без сдачи.`; btns = `<button class="btn small primary" data-act="calc-pay" data-w="${where}" data-m="all">Записать оплату ${rub(g)}</button>`; }
     } else info = c.rem > 0.004 ? `Осталось <b>${rub(c.rem)}</b> — впиши, сколько дал клиент.` : '';
     const pre = ed ? 'cg' : 'scg';
@@ -4857,14 +4865,22 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const pay = { id: uid('y'), date: S.todayISO(), amount: r2(amount), type: kk.type, to: kk.name || null, receipt: kk.sup ? false : X0.rc, name: '', note: '', app: true };
     if (ed) pay.order = ui.editor.order.num;
     X0.pays.push(pay);
-    const remExact = r2(c.base - (c.paid - c.noch));
-    if (mode === 'noch' && g - remExact > 0.004) {
-      const d = r2(g - remExact);
-      if (ed) ui.editor.order.works.push({ id: uid('w'), name: RND_LBL.noch, kind: 'noch', sum: d, sub: 0, nik: 0, done: ui.editor.order.doneDate || null });
-      else ui.sale.rows.push(saleRowNew({ sup: '', name: RND_LBL.noch, kind: 'noch', cost: 0, qty: 1, price: d, sum: d, no: false }));
+    const changeKept = r2(g - c.rem);
+    if (mode === 'noch' && changeKept > 0.004) {
+      const d = changeKept;
+      const lines = ed ? X0.order.works : X0.rows;
+      const tipId = uid(ed ? 'w' : 'p');
+      if (c.rounded) {
+        const sum = r2(c.target - c.base);
+        const row = { name: RND_LBL.rnd, kind: 'rnd', tipId, sum };
+        if (ed) lines.push({ ...row, id: uid('w'), sub: 0, nik: 0, done: X0.order.doneDate || null });
+        else lines.push(saleRowNew({ ...row, date: pay.date, sup: '', cost: 0, qty: 1, price: sum, no: false }));
+      }
+      if (ed) ui.editor.order.works.push({ id: tipId, name: RND_LBL.noch, kind: 'noch', sum: d, sub: 0, nik: 0, done: ui.editor.order.doneDate || null });
+      else ui.sale.rows.push({ ...saleRowNew({ date: pay.date, sup: '', name: RND_LBL.noch, kind: 'noch', cost: 0, qty: 1, price: d, sum: d, no: false }), id: tipId });
     }
     X0.calc = { given: '', kind: C.kind };
-    toast(mode === 'change' ? 'Записано ' + rub(amount) + ', сдача ' + rub(g - amount) : mode === 'noch' ? 'Записано ' + rub(g) + ', без сдачи ' + rub(g - remExact) : 'Оплата ' + rub(g) + ' записана');
+    toast(mode === 'change' ? 'Записано ' + rub(amount) + ', сдача ' + rub(g - amount) : mode === 'noch' ? 'Записано ' + rub(g) + ', без сдачи ' + rub(changeKept) : 'Оплата ' + rub(g) + ' записана');
     ed ? paintEditor() : paintSale();
   }
   function calcInput(el) {
