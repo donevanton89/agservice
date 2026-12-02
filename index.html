@@ -286,8 +286,8 @@ ul.plain.ret-rows > li.sel { background: var(--accent-soft); }
 }
 
 .order-head { display: grid; grid-template-columns: 1fr auto 1fr; }
-.order-head h2 { align-items: center; white-space: nowrap; }
-.order-head h2 .o-num { align-self: center; padding-top: 0; }
+.order-head h2 { display: block; white-space: nowrap; }
+.order-head h2 .o-num { font: inherit; padding: 0; }
 .order-head > button { justify-self: start; }
 .order-tools { display: flex; justify-self: end; align-items: center; gap: 6px; }
 @media (max-width: 860px) {
@@ -296,7 +296,7 @@ ul.plain.ret-rows > li.sel { background: var(--accent-soft); }
 }
 
 @media (max-width: 360px) {
-  .order-head h2, .order-head h2 .o-num { font-size: 14px; }
+  .order-head h2 { font-size: 14px; }
 }
 
 .scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
@@ -333,6 +333,7 @@ ul.plain.kv li > span:first-child { color: var(--ink); font-size: 14px; flex: 1;
 .rl b .ck-note { display: block; white-space: normal; text-align: right; font-weight: 400; }
 .rl b { flex-shrink: 0; }
 .ord-link { color: var(--accent); cursor: pointer; font-weight: 600; text-decoration: none; }
+.receipt-num, .o-num.receipt-num, .ord-link.receipt-num { color: #0e688f; }
 .ord-link:hover { text-decoration: underline; }
 @media (min-width: 561px) {
   .tbl.pays td { white-space: nowrap; height: 48px; vertical-align: middle; }
@@ -1956,7 +1957,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   let D = null;
   let X = null;
   const ui = {
-    tab: 'orders', filter: 'open', q: '', limit: 40, month: NOW_M(), expMonth: NOW_M(), payMonth: NOW_M(), payQ: '', stockQ: '',
+    tab: 'orders', filter: 'open', orderMonth: '', q: '', limit: 40, month: NOW_M(), expMonth: NOW_M(), payMonth: NOW_M(), payQ: '', stockQ: '',
     editor: null, toast: '', openRows: new Set(), error: '', start: { busy: '', lastName: '' }, conflict: false, fileName: '', savedAt: null,
     importPreview: null, payForm: null, expForm: null, stockForm: null, confirmClose: false, schedForm: null,
   };
@@ -3191,7 +3192,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     if (ui.error) h += `<div class="note bad"><span>${esc(ui.error)}</span><button class="link" data-act="clear-error">Скрыть</button></div>`;
     if (ui.conflict) h += `<div class="note bad"><span>Файл базы изменился снаружи: его сохранили на другом компьютере или его обновило облако. Сейчас автосохранение остановлено.</span>
       <div class="actions"><button class="btn" data-act="reload-base">Открыть новую версию (мои последние правки пропадут)</button><button class="btn danger" data-act="force-save">Записать мою версию поверх</button></div></div>`;
-    if (ui.draftOffer) { const d = ui.draftOffer; h += `<div class="note"><span>Остался несохранённый ${d.kind === 'order' ? 'наряд' + (d.num != null ? ' № ' + d.num : '') : 'продажа'}${d.who ? ' (' + esc(d.who) + ')' : ''} от ${new Date(d.at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} — например, отключили свет.</span><div class="actions"><button class="btn small primary" data-act="draft-restore">Восстановить</button><button class="btn small ghost" data-act="draft-drop">Не нужен</button></div></div>`; }
+    if (ui.draftOffer) { const d = ui.draftOffer; h += `<div class="note"><span>Остался несохранённый ${d.kind === 'order' ? 'наряд' + (d.num != null ? ' № ' + receiptNumber(X.ordersByNum[d.num], d.num) : '') : 'продажа'}${d.who ? ' (' + esc(d.who) + ')' : ''} от ${new Date(d.at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} — например, отключили свет.</span><div class="actions"><button class="btn small primary" data-act="draft-restore">Восстановить</button><button class="btn small ghost" data-act="draft-drop">Не нужен</button></div></div>`; }
     if (cloud && cl.needLogin) h += `<div class="note bad"><span>Яндекс просит войти заново. Все изменения сохранены на этом устройстве и уйдут на Диск после входа.</span><button class="btn small primary" data-act="ya-login">Войти через Яндекс</button></div>`;
     if (cloud && cl.err && !cl.needLogin) h += `<div class="note bad"><span>Не получилось отправить на Яндекс Диск: ${esc(cl.err)}. Изменения сохранены на этом устройстве, программа попробует ещё раз.</span><button class="btn small" data-act="cloud-sync">Попробовать сейчас</button></div>`;
     if (ui.cloudReplace) h += cloudReplaceHTML();
@@ -3345,17 +3346,18 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   /* ----- Наряды ----- */
   function viewOrders() {
     const q = ui.q.trim().toLowerCase();
-    const rows = D.orders.map(o => ({ o, t: S.orderTotals(o, X) }));
-    const counts = { open: 0, done: 0, debt: 0, wait: 0, ip: 0 };
+    const orderMonth = o => S.monthOf(o.doneDate || o.start);
+    const months = [...new Set(D.orders.map(orderMonth).filter(Boolean))].sort().reverse();
+    const rows = D.orders.filter(o => !ui.orderMonth || orderMonth(o) === ui.orderMonth).map(o => ({ o, t: S.orderTotals(o, X) }));
+    const counts = { open: 0, debt: 0, wait: 0, ip: 0 };
     /* «ИП» — наряды с оплатой по чеку (у новых есть официальный номер 26/…) */
     const rcNums = new Set(D.pays.filter(p => p.receipt === true && (+p.amount || 0) > 0 && p.order != null).map(p => p.order));
     const isIP = o => !!o.docNum || !!prelimLabel(o) || (o.num != null && rcNums.has(o.num));
-    rows.forEach(({ o, t }) => { if (o.doneDate) counts.done++; else if (!o.completedDate || t.debt <= 0) counts.open++; if ((o.completedDate || o.doneDate) && t.debt > 0) counts.debt++; if (t.waiting) counts.wait++; if (isIP(o)) counts.ip++; });
+    rows.forEach(({ o, t }) => { if (!o.doneDate && (!o.completedDate || t.debt <= 0)) counts.open++; if ((o.completedDate || o.doneDate) && t.debt > 0) counts.debt++; if (t.waiting) counts.wait++; if (isIP(o)) counts.ip++; });
     const hits = {};
     const list = rows.filter(({ o, t }) => {
 
       if (ui.filter === 'open' && (o.doneDate || (o.completedDate && t.debt > 0))) return false;
-      if (ui.filter === 'done' && !o.doneDate) return false;
       if (ui.filter === 'debt' && !((o.completedDate || o.doneDate) && t.debt > 0)) return false;
       if (ui.filter === 'wait' && !t.waiting) return false;
       if (ui.filter === 'ip' && !isIP(o)) return false;
@@ -3382,8 +3384,10 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
         <input id="q" class="search" type="search" placeholder="Поиск: клиент, авто, номер наряда, госномер, запчасть, артикул, бренд" value="${esc(ui.q)}" data-act="search" autocomplete="off">
         <button class="btn primary" data-act="new-order">+ Новый наряд</button>
       </div>
-      <div class="chips">${chip('open', 'В работе', counts.open)}${chip('debt', 'Выполнен (ожидает оплаты)', counts.debt)}${chip('wait', 'Ждут запчасти', counts.wait)}${chip('ip', 'ИП', counts.ip)}${chip('done', 'Сдан', counts.done)}${chip('all', 'Все', null)}</div>
-      ${shown.length ? `<ul class="orders">${shown.map(({ o, t }) => orderCard(o, t, hits[o.id])).join('')}</ul>` : `<p class="muted pad">${ui.filter === 'open' && !q ? 'Сейчас машин в работе нет.' : 'Ничего не нашлось.'}${q && ui.filter !== 'all' ? ' <button class="link small" data-act="filter" data-k="all">Искать во всех нарядах</button>' : ''}</p>`}
+      <div class="chips">${chip('open', 'В работе', counts.open)}${chip('debt', 'Выполнен (ожидает оплаты)', counts.debt)}${chip('wait', 'Ждут запчасти', counts.wait)}${chip('ip', 'ИП', counts.ip)}${chip('all', 'Все', null)}
+        <select class="chip" data-act="order-month" aria-label="Месяц наряда"><option value="">Все месяцы</option>${months.map(m => `<option value="${esc(m)}"${ui.orderMonth === m ? ' selected' : ''}>${esc(S.monthLabel(m))}</option>`).join('')}</select>
+      </div>
+      ${shown.length ? `<ul class="orders">${shown.map(({ o, t }) => orderCard(o, t, hits[o.id])).join('')}</ul>` : `<p class="muted pad">${ui.filter === 'open' && !q && !ui.orderMonth ? 'Сейчас машин в работе нет.' : 'Ничего не нашлось.'}${q && (ui.filter !== 'all' || ui.orderMonth) ? ' <button class="link small" data-act="search-all-orders">Искать во всех нарядах</button>' : ''}</p>`}
       ${list.length > shown.length ? `<button class="btn wide" data-act="more">Показать ещё (${list.length - shown.length})</button>` : ''}`;
   }
   function orderCard(o, t, hp) {
@@ -3392,7 +3396,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     const open = ui.openRows.has(o.id);
     return `<li class="${open ? 'is-open' : ''}"><div class="order" role="button" tabindex="0" aria-expanded="${open}" data-act="toggle-row" data-id="${esc(o.id)}">
       <span class="arr" aria-hidden="true">${open ? '▾' : '▸'}</span>
-      <span class="o-num">${orderNumberHTML(o)}</span>
+      <span class="o-num${receiptNumClass(o)}">${orderNumberHTML(o)}</span>
       <span class="o-main"><b>${clientLink(X.clientById[o.cid] || personOf(o.client,o.note), orderWho(o) || 'Без имени')}</b><span class="muted">${esc(o.car)}</span>${hp && hp.length ? `<span class="hit small">${hp.slice(0, 3).map(p => esc([p.art, p.name, p.brand].filter(Boolean).join(' · '))).join('; ')}${hp.length > 3 ? ' и ещё ' + (hp.length - 3) : ''}</span>` : ''}</span>
       <span class="o-plate">${plate(o.plate)}</span>
       <span class="o-meta"><span class="order-statuses"><span class="pill ${st[0]}">${st[1]}</span>${t.waiting ? `<span class="pill st-wait">нет запчастей: ${t.waiting}</span>` : ''}</span><span class="muted small o-date">${date || ''}</span></span>
@@ -3434,7 +3438,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     const debt = S.orderTotals(o, X).debt, today = S.todayISO();
     const dlg = document.createElement('dialog');
     dlg.className = 'block';
-    dlg.innerHTML = `<form><h3>Принять оплату · ${esc(numTxt(o))}</h3><p>Остаток ${rub(debt)}</p>
+    dlg.innerHTML = `<form><h3>Принять оплату · ${receiptNumber(o, numTxt(o))}</h3><p>Остаток ${rub(debt)}</p>
       <label class="f">Дата получения<input name="day" type="date" required value="${today}" max="${today}"></label>
       <label class="f">Клиент дал, ₽<input name="given" type="number" step="0.01" min="0.01" required value="${debt > 0 ? debt : ''}"></label>
       <label class="f">Как платил<select name="method">${payKinds(false).filter(k => !k.sup).map(k => `<option value="${k.k}">${esc(k.label)}</option>`).join('')}</select></label>
@@ -3536,7 +3540,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     <div class="sheet" role="dialog" aria-modal="true" aria-label="Заказ-наряд">
       <header class="sheet-head order-head">
         <button class="btn ghost hb" data-act="close-editor" aria-label="Закрыть"><span class="hl">Закрыть</span><span class="hi" aria-hidden="true">✕</span></button>
-        <h2>Заказ-наряд <span class="o-num big">${esc(prelimLabel(o) ? 'Предварительный ' + prelimLabel(o) : numTxt(o))}</span></h2>
+        <h2>Заказ-наряд <span class="o-num big${receiptNumClass(o, E.rc)}">${esc(prelimLabel(o) ? 'Предварительный ' + prelimLabel(o) : numTxt(o))}</span></h2>
         <div class="order-tools">
         <button class="btn ghost small dens-t" data-act="dense-toggle" title="Вид строк работ и запчастей">${ui.dense ? 'Подробно' : 'Компактно'}</button>
         ${eyeBtn()}
@@ -3647,7 +3651,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
           ${rndRowsHTML(o.works, 'ed')}
           ${(D.creditTransfers || []).filter(row => row.from === o.id || row.to === o.id).map(row => {
             const incoming = row.to === o.id, other = X.ordersById[incoming ? row.from : row.to];
-            return `<small class="muted">${dshort(row.date)} · ${incoming ? 'Зачтено из' : 'Перенесено в'} наряд${incoming ? 'а' : ''} № ${esc(numTxt(other))} · ${rub(row.amount)}</small>`;
+            return `<small class="muted">${dshort(row.date)} · ${incoming ? 'Зачтено из' : 'Перенесено в'} наряд${incoming ? 'а' : ''} № ${receiptNumber(other, numTxt(other))} · ${rub(row.amount)}</small>`;
           }).join('')}
           ${roundBtns(t, 'ed')}
           ${o.doneDate && t.debt > 0 && t.paid >= t.total && !isLockedM(NOW_M()) ? `<button class="btn small" data-act="writeoff-residual">Списать остаток ${rub(t.debt)}</button>` : ''}
@@ -4085,7 +4089,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   function rkDest(o, k) { ui.rkDest = ui.rkDest || {}; const key = rkLineKey(o, k); if (ui.rkDest[key] == null) { const g = rkGuessOrder(o); ui.rkDest[key] = g ? 'o' + g : ''; } return ui.rkDest[key]; }
   function rkNewBlock(rn) {
     const open = D.orders.filter(o => !o.doneDate && o.num != null).sort((a, b) => String(b.num).localeCompare(String(a.num), 'ru', { numeric: true })), m = rkMatchAll();
-    const opts = v => `<option value=""${v === '' ? ' selected' : ''}>—</option><option value="new"${v === 'new' ? ' selected' : ''}>+ Новый наряд</option>${open.map(x => `<option value="o${x.num}"${v === 'o' + x.num ? ' selected' : ''}>Наряд № ${x.num} · ${esc(orderWho(x))}</option>`).join('')}<option value="sale"${v === 'sale' ? ' selected' : ''}>Продажа без наряда</option><option value="xp"${v === 'xp' ? ' selected' : ''}>Расходы СТО</option>`;
+    const opts = v => `<option value=""${v === '' ? ' selected' : ''}>—</option><option value="new"${v === 'new' ? ' selected' : ''}>+ Новый наряд</option>${open.map(x => `<option class="${receiptNumClass(x).trim()}" value="o${esc(x.num)}"${v === 'o' + x.num ? ' selected' : ''}>Наряд № ${x.num} · ${esc(orderWho(x))}</option>`).join('')}<option value="sale"${v === 'sale' ? ' selected' : ''}>Продажа без наряда</option><option value="xp"${v === 'xp' ? ' selected' : ''}>Расходы СТО</option>`;
     return `<section class="block"><div class="block-head"><h3>Не внесено из Rossko <span class="muted small">${rn.length}</span></h3></div>
       <p class="muted small">У каждой запчасти выбери, куда её внести, и нажми «Внести». Строки с одинаковым «куда» откроются вместе — проверишь и сохранишь. Остальное останется здесь до следующего раза.</p>
       ${rn.map(o => {
@@ -4132,7 +4136,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const d = ui.rk && ui.rk.data; if (!d) return '';
     const lines = rkLines(), sel = rkSelSet(), on = lines.filter(L => sel.has(L.key));
     const open = D.orders.filter(o => !o.doneDate && o.num != null).sort((a, b) => String(b.num).localeCompare(String(a.num), 'ru', { numeric: true }));
-    const destOpts = (v, first) => `<option value=""${v === '' ? ' selected' : ''}>${first || '— куда?'}</option>${open.map(x => `<option value="o${x.num}"${v === 'o' + x.num ? ' selected' : ''}>Наряд № ${x.num} · ${esc(orderWho(x))}</option>`).join('')}<option value="new"${v === 'new' ? ' selected' : ''}>+ Новый наряд</option><option value="sale"${v === 'sale' ? ' selected' : ''}>Продажа без наряда</option><option value="sto"${v === 'sto' ? ' selected' : ''}>Расходы СТО</option>`;
+    const destOpts = (v, first) => `<option value=""${v === '' ? ' selected' : ''}>${first || '— куда?'}</option>${open.map(x => `<option class="${receiptNumClass(x).trim()}" value="o${esc(x.num)}"${v === 'o' + x.num ? ' selected' : ''}>Наряд № ${x.num} · ${esc(orderWho(x))}</option>`).join('')}<option value="new"${v === 'new' ? ' selected' : ''}>+ Новый наряд</option><option value="sale"${v === 'sale' ? ' selected' : ''}>Продажа без наряда</option><option value="sto"${v === 'sto' ? ' selected' : ''}>Расходы СТО</option>`;
     const head = `<div class="block-head"><h3>Не внесено из Rossko <span class="muted small">${lines.length} ${plural(lines.length, 'запчасть', 'запчасти', 'запчастей')}</span></h3>
       <span class="muted small">данные от ${esc(rkUpdated(d))}${ctx !== 'wait' ? ` · <button class="btn small" data-act="rk-refresh" data-k="${ctx}" ${ui.rkBusy ? 'disabled' : ''}>${ui.rkBusy ? 'Обновляю…' : 'Обновить'}</button>` : ''}</span></div>`;
     if (!lines.length) return `<section class="block rk-flat">${head}<p class="muted small">Всё из Rossko уже внесено.</p>${ctx !== 'wait' ? `<button class="link small" data-act="rk-all" data-k="${ctx}">Показать все заказы Rossko</button>` : ''}</section>`;
@@ -4177,7 +4181,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     Object.keys(by).filter(k => k[0] === 'o').forEach(k => {
       const o = X.ordersByNum[k.slice(1)]; if (!o) return;
       by[k].forEach(L => D.parts.push(rkPartForOrder(o, rkItem(L))));
-      done.push(`${by[k].length} в <button class="link" data-act="open-order" data-id="${esc(o.id)}">наряд № ${o.num}</button>`);
+      done.push(`${by[k].length} в <button class="link" data-act="open-order" data-id="${esc(o.id)}">наряд ${receiptNumber(o, '№ ' + o.num)}</button>`);
       by[k].forEach(L => sel.delete(L.key));
     });
     let changedDone = false;
@@ -4395,6 +4399,18 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   }
   const prelimLabel = o => !o.doneDate && !o.docNum && o.preliminaryNum ? o.preliminaryNum.replace(/\/0+(?=\d{2,}$)/, '/') : '';
   const numTxt = o => o.docNum || (prelimLabel(o) && 'Предв. ' + prelimLabel(o)) || (o.num != null ? '№ ' + o.num : 'б/н');
+  function receiptNumClass(o, receipt) {
+    if (!o) return '';
+    const marked = receipt ?? rcOf(X.paysByOrder[o.num] || []) ?? o.rc ?? !!(o.docNum || prelimLabel(o));
+    return marked ? ' receipt-num' : '';
+  }
+  function receiptNumber(o, text) {
+    return receiptNumClass(o) ? `<span class="receipt-num">${esc(text)}</span>` : esc(text);
+  }
+  function orderRefsHTML(text) {
+    return esc(text).replace(/(наряд(?:а|е|у|ом)?\s+№\s*)(\d+(?:\/\d+)?)/gi,
+      (_, prefix, num) => prefix + receiptNumber(X.ordersByNum[num], num));
+  }
   function orderNumberHTML(o) {
     const number = prelimLabel(o);
     return number ? 'Предв.<br>' + esc(number) : esc(numTxt(o));
@@ -4412,7 +4428,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   }
   function clientCreditAction(o,t) {
     const src = t.debt > 0 && !ui.editor.isNew && creditSource(o);
-    return src ? `<button class="btn" data-act="apply-client-credit">Зачесть из наряда № ${esc(numTxt(src))} · ${rub(Math.min(t.debt,-S.orderTotals(src,X).debt))}</button>` : '';
+    return src ? `<button class="btn" data-act="apply-client-credit">Зачесть из наряда № ${receiptNumber(src, numTxt(src))} · ${rub(Math.min(t.debt,-S.orderTotals(src,X).debt))}</button>` : '';
   }
   function saveOrder(clientToOpen, closeAfterSave = false, finalize = false) {
     if (!ui.editor || D.orders.find(row => row.id === ui.editor.order.id)?.finalized) return;
@@ -4536,7 +4552,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const linkO = new Map(); list.forEach(sc => { const o = sc.oid && D.orders.find(x => x.id === sc.oid); if (o) linkO.set(sc.id, o); });
     const futOrders = D.orders.filter(o => o.start && o.start > S.todayISO() && !o.doneDate && !linkedIds.has(o.id)).map(o => ({ date: o.start, order: o }));
     const fut = list.filter(s => s.date >= S.todayISO()).concat(futOrders).sort((a, b) => a.date.localeCompare(b.date)), past = list.filter(s => s.date < S.todayISO()).reverse();
-    const orow = (o, d, sid) => `<li class="sc-li"><span>${dshort(d || o.start)}</span><span><b>${esc(orderWho(o))}</b> · ${esc(o.car)} <span class="pill st-wait">наряд${o.num != null ? ' № ' + o.num : ''}</span>${o.works && o.works.some(w => w.name && !w.kind) ? ' · <span class="muted">' + esc(o.works.filter(w => w.name && !w.kind).map(w => w.name).join(', ')) + '</span>' : ''}</span><button class="btn small" data-act="open-order" data-id="${esc(o.id)}">Открыть наряд</button>${sid ? `<button class="x" data-act="sched-del" data-id="${esc(sid)}" aria-label="Удалить запись" title="Удалить запись (наряд останется)">×</button>` : '<button class="x" aria-hidden="true" tabindex="-1" style="visibility:hidden">×</button>'}</li>`;
+    const orow = (o, d, sid) => `<li class="sc-li"><span>${dshort(d || o.start)}</span><span><b>${esc(orderWho(o))}</b> · ${esc(o.car)} <span class="pill st-wait">наряд${o.num != null ? ' ' + receiptNumber(o, '№ ' + o.num) : ''}</span>${o.works && o.works.some(w => w.name && !w.kind) ? ' · <span class="muted">' + esc(o.works.filter(w => w.name && !w.kind).map(w => w.name).join(', ')) + '</span>' : ''}</span><button class="btn small" data-act="open-order" data-id="${esc(o.id)}">Открыть наряд</button>${sid ? `<button class="x" data-act="sched-del" data-id="${esc(sid)}" aria-label="Удалить запись" title="Удалить запись (наряд останется)">×</button>` : '<button class="x" aria-hidden="true" tabindex="-1" style="visibility:hidden">×</button>'}</li>`;
     const row = s => s.order ? orow(s.order) : linkO.has(s.id) ? orow(linkO.get(s.id), s.date, s.id) : `<li class="sc-li"><span>${dshort(s.date)}</span><span><b>${esc(s.client)}</b> · ${esc(s.car)}${s.note ? ' · <span class="muted">' + esc(s.note) + '</span>' : ''}</span><button class="btn small" data-act="sched-order" data-id="${esc(s.id)}">Открыть наряд</button><button class="x" data-act="sched-del" data-id="${esc(s.id)}" aria-label="Удалить">×</button></li>`;
     return `<section class="block form"><div class="block-head"><h3>Записать на ремонт</h3></div>
       <div class="grid g4">
@@ -4648,7 +4664,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       ${withReceipt ? `<div class="zn-band"><div class="zn-org">${withReceipt ? `Исполнитель: ${esc(P.org)}${P.inn || P.ogrn ? '<br>' + (P.inn ? 'ИНН: ' + esc(P.inn) : '') + (P.inn && P.ogrn ? '&nbsp;&nbsp;&nbsp;' : '') + (P.ogrn ? 'ОГРНИП: ' + esc(P.ogrn) : '') : ''}` : 'Станция технического обслуживания'}<br>Адрес: ${esc(P.addr)}<br>Тел.: ${esc(P.phone)}</div>
         <div class="zn-circle"><img class="zn-logo" src="${logo}" alt="Логотип"></div></div>` : ''}
       <div class="zn-head">
-        <h1>${preliminary ? `Предварительный заказ-наряд<br>на ремонт` : `Заказ-наряд на ремонт<br>${docN ? '№ ' + esc(docN) + ' ' : ''}`} от ${esc(dateNum)}</h1>
+        <h1>${preliminary ? `Предварительный заказ-наряд<br>на ремонт` : `Заказ-наряд на ремонт<br>${docN ? '<span style="color:#0e688f">№ ' + esc(docN) + '</span> ' : ''}`} от ${esc(dateNum)}</h1>
         <div class="zn-car c3">
           <div><small>Заказчик</small><b>${esc(who || '—')}</b></div>
           <div><small>Автомобиль</small><b>${esc(o.car || '—')}</b></div>
@@ -4845,7 +4861,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const A = ui.linkAsk && ui.linkAsk.id === g.id ? ui.linkAsk : null;
     if (A) { const ml = S.monthLabel(A.month).toLowerCase(); return `<div class="note" style="flex:1 1 100%"><span><b>Покупка из закрытого месяца — ${esc(ml)}.</b> Оставить её прибыль за ${esc(ml)}? Запчасть всё равно будет в наряде № ${A.num}, в печати и в долге.</span>
       <div class="actions"><button class="btn small primary" data-act="sale-link" data-id="${esc(g.id)}" data-num="${A.num}" data-keep="1">Да, оставить прибыль за ${esc(ml)}</button><button class="btn small" data-act="sale-link" data-id="${esc(g.id)}" data-num="${A.num}" data-keep="0">Нет, перенести в наряд</button><button class="btn small ghost" data-act="link-ask-no">Отмена</button></div></div>`; }
-    return `<span class="merge"><select id="sl-${esc(g.id)}" aria-label="Наряд для привязки"><option value="">Привязать к наряду…</option>${cands.map(o => `<option value="${o.num}">№ ${o.num} — ${esc(orderWho(o))}, ${esc(o.car)}${o.doneDate ? '' : ' (в работе)'}${mine(o) ? ' ★' : ''}</option>`).join('')}</select><button class="btn small" data-act="sale-link" data-id="${esc(g.id)}">Привязать</button></span>`;
+    return `<span class="merge"><select id="sl-${esc(g.id)}" aria-label="Наряд для привязки"><option value="">Привязать к наряду…</option>${cands.map(o => `<option value="${esc(o.num)}" class="${receiptNumClass(o).trim()}">№ ${o.num} — ${esc(orderWho(o))}, ${esc(o.car)}${o.doneDate ? '' : ' (в работе)'}${mine(o) ? ' ★' : ''}</option>`).join('')}</select><button class="btn small" data-act="sale-link" data-id="${esc(g.id)}">Привязать</button></span>`;
   }
   function viewSales() {
     const q = low(ui.sq || ''), w = q.split(' ').filter(Boolean), f = ui.sfilter || 'all';
@@ -5170,7 +5186,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
               </div>`).join('')}</div>
           ${Sx.paste ? salePastePanel() : ''}
           <div class="actions"><button class="btn small" data-act="sp-add">+ Запчасть</button><button class="btn small primary-t" data-act="sp-paste">Загрузить запчасти</button></div>
-          ${!Sx.id && Sx.rows.some(p => (p.name || '').trim() || p.art) ? `<div class="stk-bar flat"><span>Это для машины? Перенеси в наряд:</span><span class="rk-to"><select id="sa-ord" aria-label="Наряд"><option value="">наряд…</option>${D.orders.filter(o => !o.doneDate && o.num != null).sort((a, b) => String(b.num).localeCompare(String(a.num), 'ru', { numeric: true })).map(o => `<option value="${o.num}">№ ${o.num} · ${esc(orderWho(o))}</option>`).join('')}</select><button class="btn small" data-act="sale-to-order">В наряд</button><button class="btn small" data-act="sale-to-new">+ Новый наряд</button></span></div>` : ''}
+          ${!Sx.id && Sx.rows.some(p => (p.name || '').trim() || p.art) ? `<div class="stk-bar flat"><span>Это для машины? Перенеси в наряд:</span><span class="rk-to"><select id="sa-ord" aria-label="Наряд"><option value="">наряд…</option>${D.orders.filter(o => !o.doneDate && o.num != null).sort((a, b) => String(b.num).localeCompare(String(a.num), 'ru', { numeric: true })).map(o => `<option value="${esc(o.num)}" class="${receiptNumClass(o).trim()}">№ ${o.num} · ${esc(orderWho(o))}</option>`).join('')}</select><button class="btn small" data-act="sale-to-order">В наряд</button><button class="btn small" data-act="sale-to-new">+ Новый наряд</button></span></div>` : ''}
         </section>
         <section class="block"><div class="block-head"><h3>Оплата</h3><span class="muted">оплачено ${rub(t.paid)}</span></div>${own ? '' : rcSegHTML('sa')}
           ${own ? `<label class="f chk"><input type="checkbox" id="sa-personal" data-sa="personal" ${Sx.personal ? 'checked' : ''}> Списать ${rub(t.sum)} с доли ${esc(Sx.client)} (как в Excel: минус, безнал, «${esc(Sx.client)}»)</label>
@@ -5330,7 +5346,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       <div class="d-col"><h4>Машины</h4>${p.cars.length ? `<table class="dt"><tbody>${p.cars.map(c => `<tr><td>${esc(c.car || 'без названия')}</td><td>${c.plate ? plate(c.plate) : ''}</td><td class="mono small">${esc(c.vin)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small">Машин нет.</p>'}
         ${p.phone ? `<p class="small">Телефон: <b>${esc(p.phone)}</b></p>` : ''}</div>
       <div class="d-col"><h4>Последние наряды${st.count > 6 ? ` <span class="muted">(6 из ${st.count})</span>` : ''}</h4>${orders.length ? `<table class="dt"><tbody>${orders.map(o => { const t = S.orderTotals(o, X); const car = p.cars.find(c => c.id === o.carId);
-        return `<tr><td class="nowrap">${esc(numTxt(o))}</td><td class="nowrap">${dshort(o.start || o.doneDate)}</td><td>${esc(car ? car.car : o.car)}</td><td class="r nowrap muted">${o.mileage ? fmt(o.mileage) + '\u00a0км' : ''}</td><td class="r nowrap"><b>${rub(t.total)}</b>${(o.completedDate || o.doneDate) && t.debt > 0 ? ` <span class="neg small">долг ${rub(t.debt)}</span>` : !o.doneDate ? ' ' + (o.completedDate ? '<span class="pill st-done">Выполнен</span>' : inSched(o) ? '<span class="pill st-sched">запись</span>' : '<span class="pill st-work">в работе</span>') : ''}</td></tr>`; }).join('')}</tbody></table>` : '<p class="muted small">Нарядов нет.</p>'}</div>
+        return `<tr><td class="nowrap">${receiptNumber(o, numTxt(o))}</td><td class="nowrap">${dshort(o.start || o.doneDate)}</td><td>${esc(car ? car.car : o.car)}</td><td class="r nowrap muted">${o.mileage ? fmt(o.mileage) + '\u00a0км' : ''}</td><td class="r nowrap"><b>${rub(t.total)}</b>${(o.completedDate || o.doneDate) && t.debt > 0 ? ` <span class="neg small">долг ${rub(t.debt)}</span>` : !o.doneDate ? ' ' + (o.completedDate ? '<span class="pill st-done">Выполнен</span>' : inSched(o) ? '<span class="pill st-sched">запись</span>' : '<span class="pill st-work">в работе</span>') : ''}</td></tr>`; }).join('')}</tbody></table>` : '<p class="muted small">Нарядов нет.</p>'}</div>
       <div class="d-actions"><button class="btn small primary" data-act="cl-open" data-id="${esc(p.id)}">Открыть карточку</button></div>
     </div>`;
   }
@@ -5342,7 +5358,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   }
   function notesHTML(list, p, plain) {
     return `<ul class="cl-notes">${list.map(o => { const car = p && p.cars.find(c => c.id === o.carId);
-      return `<li><div class="cl-notes-h">${plain ? `<b class="small">${o.num != null ? '№ ' + o.num : 'б/н'}</b>` : `<button class="link small" data-act="open-order" data-id="${esc(o.id)}">${o.num != null ? '№ ' + o.num : 'б/н'}</button>`} <span class="muted small">${dshort(o.start || o.doneDate)} · ${esc((car && car.car) || o.car || '')}</span></div>
+      return `<li><div class="cl-notes-h">${plain ? `<b class="small">${receiptNumber(o, numTxt(o))}</b>` : `<button class="link small" data-act="open-order" data-id="${esc(o.id)}">${receiptNumber(o, numTxt(o))}</button>`} <span class="muted small">${dshort(o.start || o.doneDate)} · ${esc((car && car.car) || o.car || '')}</span></div>
         ${(o.advice || '').trim() ? `<div><span class="muted small">Рекомендации:</span> ${esc(o.advice)}</div>` : ''}${(o.memo || '').trim() ? `<div><span class="muted small">Примечание:</span> ${esc(o.memo)}</div>` : ''}</li>`; }).join('')}</ul>`;
   }
   function saleState(sale) {
@@ -5412,7 +5428,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     let total = 0, debt = 0;
     const rows = orders.map(o => { const t = S.orderTotals(o, X); total += t.total; if ((o.completedDate || o.doneDate) && t.debt > 0) debt += t.debt; const car = d.cars.find(c => c.id === o.carId);
       const open = ui.openRows.has(o.id), hh = hits[o.id];
-      return `<li class="${open ? 'is-open' : ''}${hh ? ' clq-hit' : ''}"><div class="hist" role="button" tabindex="0" aria-expanded="${open}" data-act="toggle-row" data-id="${esc(o.id)}"><span class="arr" aria-hidden="true">${open ? '▾' : '▸'}</span><span class="o-num">${orderNumberHTML(o)}</span><span>${dshort(o.start || o.doneDate)}</span><span>${esc(car ? car.car : o.car)}</span><span class="mil">${o.mileage ? fmt(o.mileage) + '\u00a0км' : ''}</span><span class="r"><b>${rub(t.total)}</b>${(o.completedDate || o.doneDate) && t.debt > 0 ? ` <span class="neg small">долг ${rub(t.debt)}</span>` : !o.doneDate ? ' ' + (o.completedDate ? '<span class="pill st-done">Выполнен</span>' : inSched(o) ? '<span class="pill st-sched">запись</span>' : '<span class="pill st-work">в работе</span>') : ''}${t.debt < 0 ? `<span class="pos small">переплата ${rub(-t.debt)}</span>` : ''}</span></div>${hh ? `<ul class="clq-found">${hh.ps.map(p => clqLine(p)).join('')}${hh.ws.map(w => clqLine(w, true)).join('')}</ul>` : ''}${open ? orderDetail(o, t) : ''}</li>`; }).join('');
+      return `<li class="${open ? 'is-open' : ''}${hh ? ' clq-hit' : ''}"><div class="hist" role="button" tabindex="0" aria-expanded="${open}" data-act="toggle-row" data-id="${esc(o.id)}"><span class="arr" aria-hidden="true">${open ? '▾' : '▸'}</span><span class="o-num${receiptNumClass(o)}">${orderNumberHTML(o)}</span><span>${dshort(o.start || o.doneDate)}</span><span>${esc(car ? car.car : o.car)}</span><span class="mil">${o.mileage ? fmt(o.mileage) + '\u00a0км' : ''}</span><span class="r"><b>${rub(t.total)}</b>${(o.completedDate || o.doneDate) && t.debt > 0 ? ` <span class="neg small">долг ${rub(t.debt)}</span>` : !o.doneDate ? ' ' + (o.completedDate ? '<span class="pill st-done">Выполнен</span>' : inSched(o) ? '<span class="pill st-sched">запись</span>' : '<span class="pill st-work">в работе</span>') : ''}${t.debt < 0 ? `<span class="pos small">переплата ${rub(-t.debt)}</span>` : ''}</span></div>${hh ? `<ul class="clq-found">${hh.ps.map(p => clqLine(p)).join('')}${hh.ws.map(w => clqLine(w, true)).join('')}</ul>` : ''}${open ? orderDetail(o, t) : ''}</li>`; }).join('');
     const used = new Set(orders.map(o => o.carId));
     return `<div class="toolbar">${ui.returnSale ? '<button class="btn ghost" data-act="resume-client-sale">‹ Вернуться в продажу</button>' : '<button class="btn ghost" data-act="cl-back">‹ Все клиенты</button>'}</div>
       ${ui.cerr ? `<div class="note bad">${esc(ui.cerr)}</div>` : ''}
@@ -5911,7 +5927,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       <div class="toolbar">${monthNav(m, 'pay-month')}<input id="pq" class="search" type="search" placeholder="Фильтр: назначение, примечание, тип" value="${esc(ui.payQ)}" data-act="pay-search" autocomplete="off"></div>
       <p class="muted small">За месяц: пришло <b class="pos">${rub(inSum)}</b>, ушло <b class="neg">${rub(-outSum)}</b>, строк ${list.length}. Наведи на строку — покажет, что она изменила.</p>
       <div class="scroll"><table class="tbl pays"><thead><tr><th>Дата</th><th>Назначение</th><th>Примечание</th><th>Тип</th><th>Чек</th><th>Наряд</th><th class="r">Сумма</th><th></th></tr></thead><tbody>
-      ${list.map(p => `<tr title="${esc(tipOf(p) + (payEditable(p) ? '' : '\n' + payRefWhy(p)))}"><td><span class="tip-t" title="${esc(timeTip('pays', p.id))}">${dshort(p.date)}</span></td><td>${shareOf(p) ? esc(shLabel(shareOf(p).person, shareOf(p).dir)) : trFromOld(p) ? esc(trFromOld(p).from) + ' → ' + esc(trFromOld(p).to) : esc(p.name)}${p.tr && !p.trFrom ? ' <span class="muted small">перевод</span>' : ''}</td><td class="muted">${esc(p.note)}</td><td>${shareOf(p) ? (shareOf(p).phys === 'Касса' ? 'Касса' : 'ИП карта') : trFromOld(p) ? 'Перевод' : p.type === '₽/безнал' ? 'Касса' : esc(TYPE_S[p.type] || p.type || '—')}</td><td>${p.receipt === true ? 'Да' : p.receipt === false ? 'Нет' : ''}</td><td>${p.order != null ? `<a class="ord-link" role="button" tabindex="0" data-act="pay-go" data-id="${esc(p.id)}">${esc(String(p.order))}</a>` : ''}</td>
+      ${list.map(p => `<tr title="${esc(tipOf(p) + (payEditable(p) ? '' : '\n' + payRefWhy(p)))}"><td><span class="tip-t" title="${esc(timeTip('pays', p.id))}">${dshort(p.date)}</span></td><td>${shareOf(p) ? esc(shLabel(shareOf(p).person, shareOf(p).dir)) : trFromOld(p) ? esc(trFromOld(p).from) + ' → ' + esc(trFromOld(p).to) : esc(p.name)}${p.tr && !p.trFrom ? ' <span class="muted small">перевод</span>' : ''}</td><td class="muted">${esc(p.note)}</td><td>${shareOf(p) ? (shareOf(p).phys === 'Касса' ? 'Касса' : 'ИП карта') : trFromOld(p) ? 'Перевод' : p.type === '₽/безнал' ? 'Касса' : esc(TYPE_S[p.type] || p.type || '—')}</td><td>${p.receipt === true ? 'Да' : p.receipt === false ? 'Нет' : ''}</td><td>${p.order != null ? `<a class="ord-link" role="button" tabindex="0" data-act="pay-go" data-id="${esc(p.id)}">${receiptNumber(X.ordersByNum[p.order], p.order)}</a>` : ''}</td>
         <td class="r ${isTrRow(p) ? '' : (shareOf(p) ? shareOf(p).dir : p.amount) < 0 ? 'neg' : 'pos'}"><b>${shareOf(p) ? (shareOf(p).dir < 0 ? '−' : '+') + fmt(Math.abs(p.amount), Math.round(p.amount) === p.amount ? 0 : 2) : trFromOld(p) ? '⇄ ' + fmt(Math.abs(p.amount), Math.round(p.amount) === p.amount ? 0 : 2) : (p.amount > 0 ? '+' : '') + fmt(p.amount, Math.round(p.amount) === p.amount ? 0 : 2)}</b></td>
         <td class="r nowrap">${!payEditable(p) ? '' : isLockedM(S.monthOf(p.date)) ? `<span class="muted" title="${esc(S.monthLabel(S.monthOf(p.date)))} закрыт — менять нельзя. «Отчёт» → «Открыть для правки»">🔒</span>` : `<button class="link small" data-act="pay-edit" data-id="${esc(p.id)}">Изменить</button>`}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">В этом месяце платежей нет.</td></tr>'}
       </tbody></table></div>`;
@@ -5928,7 +5944,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const RS = ui.retSel, cst = p => r2((p.cost || 0) * (p.qty || 0));
     const bySup = {}; list.forEach(p => (bySup[p.sup || 'Без поставщика'] = bySup[p.sup || 'Без поставщика'] || []).push(p));
     const sel = all.filter(p => RS.has(String(p.id)));
-    const who = p => { const o = p.order != null && X.ordersByNum[p.order]; return o ? `<a role="button" tabindex="0" class="ord-link" data-act="open-order" data-id="${esc(o.id)}">№ ${esc(String(p.order))}</a> ${esc(orderWho(o))}` : esc(waitWho(p)); };
+    const who = p => { const o = p.order != null && X.ordersByNum[p.order]; return o ? `<a role="button" tabindex="0" class="ord-link" data-act="open-order" data-id="${esc(o.id)}">${receiptNumber(o, '№ ' + p.order)}</a> ${esc(orderWho(o))}` : esc(waitWho(p)); };
     let h = `<section class="block ret-block"><div class="block-head"><h3>Возвраты — ждём деньги от поставщика <span class="muted small cst-wrap">${all.length} шт. на ${rub(all.reduce((a, p) => a + cst(p), 0))}</span></h3>
       ${sel.length ? `<button class="btn small primary" data-act="ret-done" data-ids="${esc(sel.map(p => p.id).join(','))}">Деньги вернули — выбранные (${sel.length})</button>` : ''}</div>
       <p class="muted small">Поставщик принял возврат и вернул деньги — отметь. Баланс с поставщиком сразу станет больше на сумму закупки.</p>`;
@@ -5951,7 +5967,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       <div class="retno-opts">
         <button class="btn small" data-act="ret-no" data-how="sto" data-id="${esc(String(p.id))}">Списать в расходы СТО</button><span class="muted small">брак, выбросил — ${c} в расходы СТО этого месяца</span>
         <button class="btn small" data-act="ret-no" data-how="stock" data-id="${esc(String(p.id))}">Положить на склад</button><span class="muted small">как покупка на склад: ${c} в расходы СТО сейчас, продашь — вся цена в прибыль</span>
-        ${p.order != null || p.client ? `<button class="btn small" data-act="ret-no" data-how="client" data-id="${esc(String(p.id))}">Вернуть клиенту</button><span class="muted small">${o && !lockedSrc ? 'возврат отменится — деталь снова в наряде № ' + esc(String(p.order)) + ', клиент за неё платит' : 'месяц наряда закрыт — сегодня появится покупка без наряда на ' + rub(p.sum || 0) + ', клиент за неё должен'}</span>` : ''}
+        ${p.order != null || p.client ? `<button class="btn small" data-act="ret-no" data-how="client" data-id="${esc(String(p.id))}">Вернуть клиенту</button><span class="muted small">${o && !lockedSrc ? 'возврат отменится — деталь снова в наряде № ' + receiptNumber(o, p.order) + ', клиент за неё платит' : 'месяц наряда закрыт — сегодня появится покупка без наряда на ' + rub(p.sum || 0) + ', клиент за неё должен'}</span>` : ''}
       </div><button class="link small" data-act="ret-no-open" data-id="${esc(String(p.id))}">Отмена</button></div>`;
   }
   function retNoApply(p, how) {
@@ -6019,7 +6035,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       Object.keys(days).sort().forEach(d => {
         const rows = days[d], dIds = rows.map(p => String(p.id)), dAll = dIds.every(id => WS.has(id)), dSome = dIds.some(id => WS.has(id));
         h += `<div class="wait-day"><div class="wait-head"><label class="wck"><input type="checkbox" data-wday="${esc(dIds.join(','))}" ${dAll ? 'checked' : ''} ${!dAll && dSome ? 'data-mixed="1"' : ''} aria-label="Выбрать весь заказ"><b>Заказ от ${dshort(d)}</b></label><button class="btn small primary" data-act="wait-ok" data-ids="${rows.map(p => p.id).join(',')}">Пришло всё (${rows.length})</button></div>
-          <ul class="plain">${rows.map(p => `<li class="${WS.has(String(p.id)) ? 'sel' : ''}"><span class="mono"><label class="wck"><input type="checkbox" data-wsel="${esc(String(p.id))}" ${WS.has(String(p.id)) ? 'checked' : ''} aria-label="Выбрать"><span>${esc(p.art || '')}</span></label></span><span>${esc(p.name || '')}${rkOn && low(p.sup) === 'rossko' ? (rkMatch(p) ? rkPill(rkMatch(p).status) : ' <span class="pill">Rossko: не нашёл</span>') : ''}<div class="muted small">${esc(waitWho(p))}</div></span>
+          <ul class="plain">${rows.map(p => `<li class="${WS.has(String(p.id)) ? 'sel' : ''}"><span class="mono"><label class="wck"><input type="checkbox" data-wsel="${esc(String(p.id))}" ${WS.has(String(p.id)) ? 'checked' : ''} aria-label="Выбрать"><span>${esc(p.art || '')}</span></label></span><span>${esc(p.name || '')}${rkOn && low(p.sup) === 'rossko' ? (rkMatch(p) ? rkPill(rkMatch(p).status) : ' <span class="pill">Rossko: не нашёл</span>') : ''}<div class="muted small">${orderRefsHTML(waitWho(p))}</div></span>
             <span class="nowrap">${fmt(p.qty, p.qty % 1 ? 2 : 0)} шт.</span><button class="btn small" data-act="wait-ok" data-ids="${p.id}">Пришло</button></li>`).join('')}</ul></div>`;
       });
       h += `</section>`;
@@ -6049,8 +6065,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const lines = [], waitingLeft = p2 => D.parts.filter(x => x.no && !x.ret && p2(x));
     orders.forEach(n => {
       const o = X.ordersByNum[n], left = waitingLeft(x => x.order === n), who = o ? orderWho(o) : '';
-      lines.push(left.length ? `Наряд № ${n} (${esc(who)}): пришло не всё, ещё ждём ${left.length} — ${esc(left.map(x => x.name || x.art).join(', '))}`
-        : `<b>Наряд № ${n} (${esc(who)}): всё пришло — можно звать</b>`);
+      lines.push(left.length ? `Наряд ${receiptNumber(o, '№ ' + n)} (${esc(who)}): пришло не всё, ещё ждём ${left.length} — ${esc(left.map(x => x.name || x.art).join(', '))}`
+        : `<b>Наряд ${receiptNumber(o, '№ ' + n)} (${esc(who)}): всё пришло — можно звать</b>`);
     });
     const sales = {};
     rows.filter(p => p.order == null).forEach(p => { const k = isOwn(p.client) || low(p.client).startsWith('сто') ? (p.client || 'СТО') : waitWho(p).replace(/, без наряда$/, ''); (sales[k] = sales[k] || []).push(p); });
@@ -6119,7 +6135,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const openOrders = D.orders.filter(o => !o.doneDate && o.num != null).sort((a, b) => String(b.num).localeCompare(String(a.num), 'ru', { numeric: true }));
     const bar = selItems.length ? `<div class="stk-bar"><b>Выбрано: ${selItems.length}</b><span class="muted small">${esc(selItems.map(x => x.name).join(', ').slice(0, 120))}</span>
       <span class="rk-to"><button class="btn small primary" data-act="stock-sel-sale">Продать без наряда</button>
-      <select id="ss-ord" aria-label="Наряд"><option value="">наряд…</option>${openOrders.map(o => `<option value="${o.num}">№ ${o.num} · ${esc(orderWho(o))}</option>`).join('')}</select><button class="btn small" data-act="stock-sel-order">В наряд</button>
+      <select id="ss-ord" aria-label="Наряд"><option value="">наряд…</option>${openOrders.map(o => `<option value="${esc(o.num)}" class="${receiptNumClass(o).trim()}">№ ${o.num} · ${esc(orderWho(o))}</option>`).join('')}</select><button class="btn small" data-act="stock-sel-order">В наряд</button>
       <button class="btn small" data-act="stock-sel-new">+ Новый наряд</button><button class="btn small ghost" data-act="stock-sel-clear">Снять выбор</button></span></div>` : '';
     return `<div class="toolbar"><input id="sq" class="search" type="search" placeholder="Поиск по складу" value="${esc(ui.stockQ)}" data-act="stock-search" autocomplete="off"><button class="btn" data-act="stock-new">+ Позиция</button></div>
       ${F && F.mode !== 'edit' ? stockForm(F) : ''}
@@ -6183,7 +6199,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         const car = o ? o.car : p.car || (g && g.car) || (p.blk && (D.parts.find(x => x.id === p.blk) || {}).car) || '';
         return `<tr><td class="nowrap">${dshort(p.date)}</td><td>${esc(who)}${car ? `<div class="muted small">${esc(car)}</div>` : ''}${p.ret ? ' <span class="pill st-debt">возврат</span>' : ''}${p.no ? ' <span class="pill st-wait">не выдано</span>' : ''}</td>
           <td class="r nowrap">${fmt(p.qty, p.qty % 1 ? 2 : 0)}</td><td class="r nowrap">${rub(p.sum)}</td>
-          <td class="nowrap">${o ? `<button class="link small" data-act="open-order" data-id="${esc(o.id)}">№ ${o.num}</button>` : g ? `<button class="link small" data-act="stk-sale-open" data-id="${esc(g.id)}" title="Открыть покупку">без наряда</button>` : '<span class="muted small">без наряда</span>'}</td></tr>`; }).join('')}
+          <td class="nowrap">${o ? `<button class="link small" data-act="open-order" data-id="${esc(o.id)}">${receiptNumber(o, '№ ' + o.num)}</button>` : g ? `<button class="link small" data-act="stk-sale-open" data-id="${esc(g.id)}" title="Открыть покупку">без наряда</button>` : '<span class="muted small">без наряда</span>'}</td></tr>`; }).join('')}
       </tbody></table>`;
   }
   const fieldNames = {art:'Артикул', name:'Название', brand:'Бренд', qty:'Остаток', cost:'Цена закупки', price:'Цена продажи', packLitres:'Литров в единице закупки', fundRate:'В кассу «Масло/антифриз»'};
@@ -6681,7 +6697,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const one = (who, title) => {
       const a = W[who], nm = who === 'nik' ? 'Никите' : 'подрядчику';
       const wl = a.works.length ? `<details class="wk-d"><summary>${row(`Заработал за месяц <span class="muted small">(${a.works.length} ${plural(a.works.length, 'работа', 'работы', 'работ')})</span>`, a.earned, '', 'Суммы из колонки «' + (who === 'nik' ? 'Никита' : 'Подрядчик') + '» в работах, сделанных в этом месяце')}</summary>
-          <ul class="wk-list">${a.works.map(w => `<li><span class="muted">${dshort(w.date)}</span><a role="button" tabindex="0" style="cursor:pointer" data-act="open-order" data-id="${esc(w.id)}">№ ${esc(String(w.num))}</a><span>${esc(w.client || '')}${w.car ? ' · ' + esc(w.car) : ''} — ${esc(w.name || '')}</span><b>${rub(w.sum)}</b></li>`).join('')}</ul></details>`
+          <ul class="wk-list">${a.works.map(w => `<li><span class="muted">${dshort(w.date)}</span><a role="button" tabindex="0" style="cursor:pointer" data-act="open-order" data-id="${esc(w.id)}">${receiptNumber(X.ordersById[w.id], '№ ' + w.num)}</a><span>${esc(w.client || '')}${w.car ? ' · ' + esc(w.car) : ''} — ${esc(w.name || '')}</span><b>${rub(w.sum)}</b></li>`).join('')}</ul></details>`
         : row('Заработал за месяц', 0, '', 'В этом месяце работ с суммой ' + nm + ' нет');
       const pl = a.pays.length ? `<details class="wk-d"><summary>${row(`Выплачено <span class="muted small">(${a.pays.length})</span>`, -a.paid, 'minus', 'Записи на странице «Деньги» с Назначением «' + (who === 'nik' ? 'Никита' : 'Подрядчик') + '»')}</summary>
           <ul class="wk-list">${a.pays.map(p => `<li><span class="muted">${dshort(p.date)}</span><span>${esc(p.type === 'безнал' ? 'безнал' : 'касса')}</span><span>${esc(p.note)}</span><b>${rub(p.sum)}</b></li>`).join('')}</ul></details>`
@@ -6724,7 +6740,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       ${ok && !list.length ? '' : `
       <div class="block-head"><h3>Где искать ошибку <span class="muted small">за прошлый и текущий месяц</span></h3><span class="pill ${list.length ? 'st-debt' : 'st-done'}">${list.length ? 'подозрительных: ' + list.length : 'ничего не нашёл'}</span></div>
       ${Object.entries(groups).map(([g, items]) => `<details class="iss" ${!ok || items.length <= 3 ? 'open' : ''}><summary><b>${esc(g)}</b> <span class="muted">${items.length}</span></summary>
-        <ul class="plain">${items.slice(0, lim).map(i => `<li><span>${dshort(i.date)}</span><span>${esc(i.text)}</span><b class="nowrap">${i.amount != null ? rub(i.amount) : ''}</b><button class="btn small" data-act="${i.act}" data-id="${esc(i.id)}">Открыть</button>${i.review && !isRO() ? `<button class="btn small" data-act="iss-reviewed" data-review="${esc(JSON.stringify(i.review))}">Проверено · скрыть</button>` : ''}</li>`).join('')}</ul>
+        <ul class="plain">${items.slice(0, lim).map(i => `<li><span>${dshort(i.date)}</span><span>${orderRefsHTML(i.text)}</span><b class="nowrap">${i.amount != null ? rub(i.amount) : ''}</b><button class="btn small" data-act="${i.act}" data-id="${esc(i.id)}">Открыть</button>${i.review && !isRO() ? `<button class="btn small" data-act="iss-reviewed" data-review="${esc(JSON.stringify(i.review))}">Проверено · скрыть</button>` : ''}</li>`).join('')}</ul>
         ${items.length > lim ? `<button class="link small" data-act="iss-more">Показать все (${items.length})</button>` : ''}</details>`).join('')}
       `}
     </section>`;
@@ -7007,7 +7023,7 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
     const dn = numTxt(o);
     const ok = Math.abs(C.total - c.target) < 0.005;
     return `<section class="block chk-block">
-      <div class="block-head"><h3 title="Как пробивать на Эвоторе: набираешь код (цифра слева), вписываешь сумму. Номер з/н на терминале вписывать не нужно">Для чека</h3><span class="muted small">з/н ${esc(dn)}</span></div>
+      <div class="block-head"><h3 title="Как пробивать на Эвоторе: набираешь код (цифра слева), вписываешь сумму. Номер з/н на терминале вписывать не нужно">Для чека</h3><span class="muted small">з/н <span class="receipt-num">${esc(dn)}</span></span></div>
       <div class="chk-lines">${C.lines.map((l, li) => `<details class="chk-l"${E.chkOpen === li ? ' open' : ''}><summary><span><span class="chk-code" title="Код на Эвоторе">${l.code != null ? esc(l.code) : '?'}</span>${esc(l.name)}</span><b>${fmt(l.sum, 2)}</b></summary>
         ${l.parts ? `<p class="muted small">Все запчасти наряда одной строкой.</p>` : `<div class="chk-w">${l.works.map(({ w, i }) => `<div><span>${esc(w.name)}</span><span class="muted">${fmt(w.sum, 2)}</span><select data-wnode="${i}" title="Перенести работу в другой узел. Если работа есть в прайсе — запомнится и для следующих нарядов">${nodeOpts(nodeOfW(w))}</select></div>`).join('')}</div>`}
         ${l.adj ? `<p class="muted small">включено округление ${l.adj > 0 ? '+' : '−'}${fmt(Math.abs(l.adj), 2)}</p>` : ''}</details>`).join('')}
@@ -7143,22 +7159,22 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
       const ph = jPhrases(e), all = ui.logAll && ui.logAll.has(e.id), cut = all ? ph : ph.slice(0, 6);
       const delG = jRecs(e).some(x => x.t === '-' && groupOf(x.k, x.old) === g && !x.now && (x.k !== 'parts' || gKind(g) !== 'o' || jRecs(e).some(y => y.k === 'orders' && y.t === '-')));
       const isAsk = A && A.id === e.id && A.g === g;
-      return `<li><span class="lg-t">${hm(e.at)}</span><div class="lg-ph">${cut.length ? `<ul>${cut.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : `<span class="muted">${esc(e.label)}</span>`}${ph.length > cut.length ? `<button class="link small" data-act="log-all" data-id="${esc(e.id)}">ещё ${ph.length - cut.length}</button>` : ''}
+      return `<li><span class="lg-t">${hm(e.at)}</span><div class="lg-ph">${cut.length ? `<ul>${cut.map(p => `<li>${orderRefsHTML(p)}</li>`).join('')}</ul>` : `<span class="muted">${esc(e.label)}</span>`}${ph.length > cut.length ? `<button class="link small" data-act="log-all" data-id="${esc(e.id)}">ещё ${ph.length - cut.length}</button>` : ''}
         ${e.syncAudit ? '' : isAsk ? jAskHTML(g, e) : `<div class="lg-acts">${delG ? `<button class="btn small" data-act="j-ask" data-g="${esc(g)}" data-id="${esc(e.id)}" data-rm="1">Восстановить</button>` : `<button class="link small" data-act="j-ask" data-g="${esc(g)}" data-id="${esc(e.id)}" title="Вернуть только эту запись к тому, как она была до ${hm(e.at)}. Остальное не тронется.">Вернуть как было до ${hm(e.at)}</button>`}</div>`}</div></li>`;
     };
     const jLockedFor = (g, e) => { const { steps } = jSteps(g, e.id, A.rm), rel = A.rel === false ? [] : jRelated(g, steps); return jClosedMonths([g].concat(rel), steps).some(isLockedM); };
     const relHTML = (g, e) => {
       const { steps } = jSteps(g, e.id, A.rm), rel = jRelated(g, steps), cm = jClosedMonths([g].concat(A.rel === false ? [] : rel), steps);
-      return (rel.length ? `<div class="lg-rel"><span>Эти действия задели ещё:</span><ul>${rel.slice(0, 10).map(h => `<li>${esc(gTitle(h, e))}</li>`).join('')}${rel.length > 10 ? `<li class="muted">и ещё ${rel.length - 10}</li>` : ''}</ul>
+      return (rel.length ? `<div class="lg-rel"><span>Эти действия задели ещё:</span><ul>${rel.slice(0, 10).map(h => `<li>${orderRefsHTML(gTitle(h, e))}</li>`).join('')}${rel.length > 10 ? `<li class="muted">и ещё ${rel.length - 10}</li>` : ''}</ul>
           <label class="f chk"><input type="checkbox" data-jrel="1" ${A.rel === false ? '' : 'checked'}> Вернуть и их тоже — только то, что поменяли эти действия</label></div>` : '')
         + (cm.some(isLockedM) ? `<div class="lg-warn">🔒 <b>${cm.filter(isLockedM).map(m => esc(S.monthLabel(m).toLowerCase())).join(', ')}</b> — ${cm.filter(isLockedM).length > 1 ? 'закрыты' : 'закрыт'}. Вернуть нельзя, пока не откроешь месяц: «Отчёт» → «Открыть для правки».</div>` : '')
         + (cm.some(m => !isLockedM(m)) ? `<div class="lg-warn">⚠ ${cm.filter(m => !isLockedM(m)).map(m => esc(S.monthLabel(m).toLowerCase())).join(', ')} открыт для правки. После возврата проверь сверку и закрой месяц снова.</div>` : '');
     };
     const jAskHTML = (g, e) => {
-      if (A.rm) return `<div class="lg-ask"><span>Восстановить <b>${esc(gTitle(g, e))}</b> — как было до удаления?</span>${relHTML(g, e)}<div class="actions">${jLockedFor(g, e) ? '' : '<button class="btn small primary" data-act="j-yes">Да, восстановить</button>'}<button class="btn small ghost" data-act="j-no">Нет</button></div></div>`;
+      if (A.rm) return `<div class="lg-ask"><span>Восстановить <b>${orderRefsHTML(gTitle(g, e))}</b> — как было до удаления?</span>${relHTML(g, e)}<div class="actions">${jLockedFor(g, e) ? '' : '<button class="btn small primary" data-act="j-yes">Да, восстановить</button>'}<button class="btn small ghost" data-act="j-no">Нет</button></div></div>`;
       const pv = jPreview(g, e.id);
-      return `<div class="lg-ask"><span><b>${esc(gTitle(g, e))}</b> станет как было до ${hm(e.at)}${dayName(e.at) !== 'Сегодня' ? ' (' + esc(dayName(e.at)) + ')' : ''}. Отменятся только её изменения:</span>
-        <ul>${pv.slice(0, 12).map(p => `<li><span class="muted">${esc(new Date(p.at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}</span> ${esc(p.ph.join('; ') || '—')}</li>`).join('')}${pv.length > 12 ? `<li class="muted">и ещё ${pv.length - 12}</li>` : ''}</ul>
+      return `<div class="lg-ask"><span><b>${orderRefsHTML(gTitle(g, e))}</b> станет как было до ${hm(e.at)}${dayName(e.at) !== 'Сегодня' ? ' (' + esc(dayName(e.at)) + ')' : ''}. Отменятся только её изменения:</span>
+        <ul>${pv.slice(0, 12).map(p => `<li><span class="muted">${esc(new Date(p.at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}</span> ${orderRefsHTML(p.ph.join('; ') || '—')}</li>`).join('')}${pv.length > 12 ? `<li class="muted">и ещё ${pv.length - 12}</li>` : ''}</ul>
         ${relHTML(g, e)}<span class="muted small">Остальные наряды, оплаты и записи не изменятся. Если передумаешь — ↶.</span>
         <div class="actions">${jLockedFor(g, e) ? '' : '<button class="btn small primary" data-act="j-yes">Да, вернуть</button>'}<button class="btn small ghost" data-act="j-no">Нет</button></div></div>`;
     };
@@ -7173,7 +7189,7 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
         const key = d.k + '|' + g, open = (ui.logOpen && ui.logOpen.has(key)) || (A && A.g === g && es.some(e => e.id === A.id));
         const last = es[0], ph = jPhrases(last, g);
         const sum = gKind(g) === '?' ? '' : es.length > 1 ? `${es.length} ${es.length < 5 ? 'изменения' : 'изменений'}` : (ph[0] || last.label) + (ph.length > 1 ? ` и ещё ${ph.length - 1}` : '');
-        out += `<li class="${open ? 'is-open' : ''}"><div class="lg-row" role="button" tabindex="0" data-act="log-toggle" data-id="${esc(key)}"><span class="arr" aria-hidden="true">${open ? '▾' : '▸'}</span><span class="lg-t">${hm(last.at)}</span><span class="lg-l"><b>${esc(gTitle(g, last))}</b><span class="lg-sum">${esc(sum)}</span></span></div>
+        out += `<li class="${open ? 'is-open' : ''}"><div class="lg-row" role="button" tabindex="0" data-act="log-toggle" data-id="${esc(key)}"><span class="arr" aria-hidden="true">${open ? '▾' : '▸'}</span><span class="lg-t">${hm(last.at)}</span><span class="lg-l"><b>${orderRefsHTML(gTitle(g, last))}</b><span class="lg-sum">${orderRefsHTML(sum)}</span></span></div>
           ${open ? `<ul class="lg-ents">${es.map(e => entryHTML(g, e)).join('')}</ul>` : ''}</li>`;
       });
       out += '</ul>';
@@ -7407,6 +7423,7 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
       }
       case 'theme': ui.theme = b.dataset.k; applyTheme(ui.theme); try { localStorage.setItem('sto.theme', ui.theme); } catch (er) {} render(); break;
       case 'tab': ui.tab = b.dataset.k; try { localStorage.setItem('sto.tab', ui.tab); } catch (er) {} render(); window.scrollTo(0, 0); break;
+      case 'search-all-orders': ui.orderMonth = ''; ui.filter = 'all'; ui.limit = 40; render(); break;
       case 'filter': ui.filter = b.dataset.k; ui.limit = 40; render(); break;
       case 'more': ui.limit += 60; render(); break;
       case 'continue': continueLast(); break;
@@ -8074,6 +8091,7 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
   document.addEventListener('change', e => {
     const el = e.target, a = el.dataset.act;
     if (el.dataset.rkq != null) { ui.rkQty = ui.rkQty || {}; ui.rkQty[el.dataset.rkq] = +el.value; rkSelSet().add(el.dataset.rkq); rkRepaintAll(); return; }
+    if (a === 'order-month') { ui.orderMonth = el.value; ui.limit = 40; render(); return; }
     if (el.dataset.rksel != null) { const S2 = rkSelSet(); if (el.checked) S2.add(el.dataset.rksel); else S2.delete(el.dataset.rksel); rkRepaintAll(); return; }
     if (el.dataset.rkselall != null) { const S2 = rkSelSet(); rkLines().forEach(L => { if (el.checked) S2.add(L.key); else S2.delete(L.key); }); rkRepaintAll(); return; }
     if (el.dataset.rkhow != null) { ui.rkHow = el.value; render(); return; }
