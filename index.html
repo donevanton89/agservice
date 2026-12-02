@@ -1475,12 +1475,16 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     D.pays.forEach(p => { if (p.order != null) (paysByOrder[p.order] = paysByOrder[p.order] || []).push(p); });
     D.stock.forEach(s => { stockByArt[s.art] = s; });
     const lastPay = D.pays.reduce((m, p) => (p.date > m ? p.date : m), '');
-    const settledCredit = {}, saleCredits = {};
+    const settledCredit = {}, saleCredits = {}, transferred = {};
+    for (const row of D.creditTransfers || []) {
+      transferred[row.from] = r2((transferred[row.from] || 0) - row.amount);
+      transferred[row.to] = r2((transferred[row.to] || 0) + row.amount);
+    }
     for (const entry of D.creditSettlements || []) {
       if (entry.saleId) { saleCredits[entry.saleId] = r2((saleCredits[entry.saleId] || 0) + entry.amount); continue; }
       settledCredit[entry.oid] = r2((settledCredit[entry.oid] || 0) + entry.amount);
     }
-    return { settledCredit, saleCredits, ordersByNum, ordersById, partsByOrder, paysByOrder, stockByArt, blocks, lastPay, fixed: new Set((D.cfg.fixedNames || DEFAULT_FIXED).map(low)) };
+    return { transferred, settledCredit, saleCredits, ordersByNum, ordersById, partsByOrder, paysByOrder, stockByArt, blocks, lastPay, fixed: new Set((D.cfg.fixedNames || DEFAULT_FIXED).map(low)) };
   }
   STO.index = index;
 
@@ -1523,7 +1527,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   function appPaid(o, X) { return o.num != null ? (X.paysByOrder[o.num] || []).reduce((s, p) => (p.app ? s + p.amount : s), 0) : 0; }
   function worksDebt(o, X) {
     const late = (X.paysByOrder[o.num] || []).filter(p => p.lateOrderPayment);
-    const rounding = (X.settledCredit[o.id] || 0) + late.reduce((sum, p) => sum + (p.paymentRounding || 0), 0);
+    const rounding = (X.settledCredit[o.id] || 0) - (X.transferred[o.id] || 0) + late.reduce((sum, p) => sum + (p.paymentRounding || 0), 0);
     if ('R' in o && !o.edited) return -(o.R || 0) + rounding - late.reduce((sum, p) => sum + p.amount, 0);
     return o.works.reduce((s, w) => s + (w.done ? w.sum || 0 : 0), 0) - (o.paid || 0) - appPaid(o, X) + (o.adj || 0) + rounding;
   }
@@ -1546,7 +1550,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     parts.filter(p => !p.blk).forEach(p => { if (!p.ret) debt += p.sum || 0; });
     const total = r2(works + partsSum + (X.settledCredit[o.id] || 0) + pays.reduce((sum, p) => sum + (p.paymentRounding || 0), 0));
     const waiting = parts.filter(p => p.no && !p.ret).length;
-    return { works: r2(works), parts: r2(partsSum), partsWait: r2(partsWait), total, paid: r2((o.paid || 0) + partsPaid + appPaid(o, X)), debt: r2(debt), waiting, partsList: parts, paysList: pays };
+    return { works: r2(works), parts: r2(partsSum), partsWait: r2(partsWait), total, paid: r2((o.paid || 0) + partsPaid + appPaid(o, X) + (X.transferred[o.id] || 0)), debt: r2(debt), waiting, partsList: parts, paysList: pays };
   }
   STO.orderTotals = orderTotals;
   STO.blockDebt = blockDebt;
@@ -2350,6 +2354,8 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       let bad = [];
       try {
         const previous = JSON.parse(hist.cur);
+        const issue = lockedOrderChange(previous,D) || invalidOrderBalance(D);
+        if (issue) { D = normalize(previous); reindex(); ui.editor = null; render(); paintEditor(); toast(issue); return false; }
         const issueMonth = S.monthOf(S.todayISO());
         const previousParts = new Map(previous.parts.map(p => [p.id, p]));
         for (const p of D.parts) {
@@ -2405,13 +2411,13 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   const isLockedM = m => { const c = D.cfg.closed && D.cfg.closed[m]; return !!(c && !c.unlocked); };
   function lockMonthOf(k, r) {
     if (!r) return null;
-    if (k === 'creditSettlements') return S.monthOf(r.date);
+    if (k === 'creditSettlements' || k === 'creditTransfers') return S.monthOf(r.date);
     if (k === 'orders') return r.doneDate ? S.monthOf(r.doneDate) : null;
     if (k === 'parts') { const m = S.partPeriod(r, X); return m && m !== 'work' ? m : null; }
     if (k === 'pays') return r.date ? S.monthOf(r.date) : null;
     return null;
   }
-  const LOCK_F = { creditSettlements: ['oid', 'saleId', 'date', 'amount', 'rounding', 'tip'], orders: ['works', 'doneDate', 'num', 'adj', 'paid'], parts: ['sum', 'price', 'cost', 'qty', 'no', 'ret', 'order', 'month', 'keepMonth', 'paid', 'sup'], pays: ['amount', 'type', 'receipt', 'date', 'order'] };
+  const LOCK_F = { creditTransfers: ['from', 'to', 'cid', 'date', 'amount'], creditSettlements: ['oid', 'saleId', 'date', 'amount', 'rounding', 'tip'], orders: ['works', 'doneDate', 'num', 'adj', 'paid'], parts: ['sum', 'price', 'cost', 'qty', 'no', 'ret', 'order', 'month', 'keepMonth', 'paid', 'sup'], pays: ['amount', 'type', 'receipt', 'date', 'order'] };
   function lockSpecial(n) { n = low((n || '').trim()); return ['антон', 'глеб', 'копилка', 'масло/антифриз', 'ип карта (антон)', 'личные расходы', 'никита', 'подрядчик', 'сто'].includes(n) || (D.cfg.fixedNames || []).some(x => low(x) === n) || (D.cfg.balanceSuppliers || []).some(x => low(x) === n); }
   /* поменялось ли что-то, что влияет на деньги месяца */
   function lockMoneyDiff(k, a, b) {
@@ -2427,7 +2433,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   function lockCheck(prev) {
     const out = [];
     if (lockSkip) return out;
-    ['orders', 'parts', 'pays', 'creditSettlements'].forEach(k => {
+    ['orders', 'parts', 'pays', 'creditSettlements', 'creditTransfers'].forEach(k => {
       const am = new Map((prev[k] || []).map(x => [x.id, x])), bm = new Map((D[k] || []).map(x => [x.id, x]));
       new Set([...am.keys(), ...bm.keys()]).forEach(id => {
         const a = am.get(id), b = bm.get(id);
@@ -2455,10 +2461,10 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
 
   /* ---------- Журнал: каждое действие хранится в базе как «что было до него» ---------- */
   const LOG_DAYS = 7, LOG_MAX = 3000, LOG_BIG = 1500000;
-  const LOG_COLL = { creditSettlements: 'Зачёт переплаты', orders: 'Наряд', parts: 'Запчасть', pays: 'Оплата', clients: 'Клиент', stock: 'Склад', schedule: 'Запись', workTypes: 'Прайс работ', cfg: 'Настройки', reviewedDuplicates: 'Проверенные совпадения', checkRounding: 'Округление сверки' };
+  const LOG_COLL = { creditTransfers: 'Перенос аванса', creditSettlements: 'Зачёт переплаты', orders: 'Наряд', parts: 'Запчасть', pays: 'Оплата', clients: 'Клиент', stock: 'Склад', schedule: 'Запись', workTypes: 'Прайс работ', cfg: 'Настройки', reviewedDuplicates: 'Проверенные совпадения', checkRounding: 'Округление сверки' };
   const LOG_F = { oilAdd: 'надбавка к бочке', retNo: 'возврат не приняли', retNoDate: 'дата отказа', name: 'название', client: 'клиент', note: 'прозвище', nick: 'прозвище', phone: 'телефон', car: 'машина', plate: 'гос. номер', vin: 'VIN', mileage: 'пробег', start: 'дата', doneDate: 'дата закрытия', date: 'дата', sum: 'сумма', price: 'цена', cost: 'закупка', qty: 'кол-во', amount: 'сумма', paid: 'оплачено', no: 'не получено', ret: 'возврат', receipt: 'чек', order: 'наряд', memo: 'примечание', advice: 'рекомендации', reason: 'причина', sup: 'поставщик', art: 'артикул', brand: 'бренд', who: 'кто', how: 'как', type: 'тип', cars: 'машины', works: 'работы', cid: 'клиент (связь)', qtyBase: 'остаток (поправка)', oilCost: 'закупка масла', oilReserve: 'запас масла, %', carId: 'машина (связь)', num: 'номер', what: 'что' };
   Object.assign(LOG_F, {
-    receivedDate: 'дата приёмки', lateOrderPayment: 'оплата закрытого наряда', paymentRounding: 'округление при оплате',
+    completedDate: 'дата выполнения', finalized: 'наряд заблокирован', from: 'источник', receivedDate: 'дата приёмки', lateOrderPayment: 'оплата закрытого наряда', paymentRounding: 'округление при оплате',
     archived: 'в архиве', edited: 'запись исправлена', docNum: 'номер наряда с чеком', rc: 'оплата с чеком',
     oid: 'связанный наряд', retDone: 'возврат завершён', keepMonth: 'сохранение месяца покупки',
     displayGroup: 'группа на складе', grp: 'группа', node: 'узел автомобиля', nodes: 'список узлов',
@@ -3273,16 +3279,17 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   function viewOrders() {
     const q = ui.q.trim().toLowerCase();
     const rows = D.orders.map(o => ({ o, t: S.orderTotals(o, X) }));
-    const counts = { open: 0, debt: 0, wait: 0, ip: 0 };
+    const counts = { open: 0, completed: 0, debt: 0, wait: 0, ip: 0 };
     /* «ИП» — наряды с оплатой по чеку (у новых есть официальный номер 26/…) */
     const rcNums = new Set(D.pays.filter(p => p.receipt === true && (+p.amount || 0) > 0 && p.order != null).map(p => p.order));
     const isIP = o => !!o.docNum || (o.num != null && rcNums.has(o.num));
-    rows.forEach(({ o, t }) => { if (!o.doneDate) counts.open++; if (o.doneDate && t.debt > 5) counts.debt++; if (t.waiting) counts.wait++; if (isIP(o)) counts.ip++; });
+    rows.forEach(({ o, t }) => { if (!o.doneDate) { if (o.completedDate) counts.completed++; else counts.open++; } if ((o.completedDate || o.doneDate) && t.debt > 0) counts.debt++; if (t.waiting) counts.wait++; if (isIP(o)) counts.ip++; });
     const hits = {};
     const list = rows.filter(({ o, t }) => {
-      if (ui.filter === 'open' && o.doneDate) return false;
+      if (ui.filter === 'completed' && (!o.completedDate || o.doneDate)) return false;
+      if (ui.filter === 'open' && (o.doneDate || o.completedDate)) return false;
       if (ui.filter === 'done' && !o.doneDate) return false;
-      if (ui.filter === 'debt' && !(o.doneDate && t.debt > 5)) return false;
+      if (ui.filter === 'debt' && !((o.completedDate || o.doneDate) && t.debt > 0)) return false;
       if (ui.filter === 'wait' && !t.waiting) return false;
       if (ui.filter === 'ip' && !isIP(o)) return false;
       if (!q) return true;
@@ -3308,12 +3315,12 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
         <input id="q" class="search" type="search" placeholder="Поиск: клиент, авто, номер наряда, госномер, запчасть, артикул, бренд" value="${esc(ui.q)}" data-act="search" autocomplete="off">
         <button class="btn primary" data-act="new-order">+ Новый наряд</button>
       </div>
-      <div class="chips">${chip('open', 'В работе', counts.open)}${chip('debt', 'С долгом', counts.debt)}${chip('wait', 'Ждут запчасти', counts.wait)}${chip('ip', 'ИП', counts.ip)}${chip('done', 'Сдан', rows.length - counts.open)}${chip('all', 'Все', null)}</div>
+      <div class="chips">${chip('open', 'В работе', counts.open)}${chip('completed', 'Выполнен', counts.completed)}${chip('debt', 'С долгом', counts.debt)}${chip('wait', 'Ждут запчасти', counts.wait)}${chip('ip', 'ИП', counts.ip)}${chip('done', 'Сдан', rows.length - counts.open - counts.completed)}${chip('all', 'Все', null)}</div>
       ${shown.length ? `<ul class="orders">${shown.map(({ o, t }) => orderCard(o, t, hits[o.id])).join('')}</ul>` : `<p class="muted pad">${ui.filter === 'open' && !q ? 'Сейчас машин в работе нет.' : 'Ничего не нашлось.'}${q && ui.filter !== 'all' ? ' <button class="link small" data-act="filter" data-k="all">Искать во всех нарядах</button>' : ''}</p>`}
       ${list.length > shown.length ? `<button class="btn wide" data-act="more">Показать ещё (${list.length - shown.length})</button>` : ''}`;
   }
   function orderCard(o, t, hp) {
-    const st = !o.doneDate ? (inSched(o) ? ['st-sched', 'Запись'] : ['st-work', 'В работе']) : t.debt > 5 ? ['st-debt', 'Долг'] : ['st-done', 'Сдан'];
+    const st = !o.doneDate ? (o.completedDate ? ['st-done', 'Выполнен'] : inSched(o) ? ['st-sched', 'Запись'] : ['st-work', 'В работе']) : t.debt > 5 ? ['st-debt', 'Долг'] : ['st-done', 'Сдан'];
     const date = o.doneDate ? 'сдан ' + dshort(o.doneDate) : o.start ? 'с ' + dshort(o.start) : '';
     const open = ui.openRows.has(o.id);
     return `<li class="${open ? 'is-open' : ''}"><div class="order" role="button" tabindex="0" aria-expanded="${open}" data-act="toggle-row" data-id="${esc(o.id)}">
@@ -3322,7 +3329,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       <span class="o-main"><b>${clientLink(X.clientById[o.cid] || personOf(o.client,o.note), orderWho(o) || 'Без имени')}</b><span class="muted">${esc(o.car)}</span>${hp && hp.length ? `<span class="hit small">${hp.slice(0, 3).map(p => esc([p.art, p.name, p.brand].filter(Boolean).join(' · '))).join('; ')}${hp.length > 3 ? ' и ещё ' + (hp.length - 3) : ''}</span>` : ''}</span>
       <span class="o-plate">${plate(o.plate)}</span>
       <span class="o-meta"><span class="order-statuses"><span class="pill ${st[0]}">${st[1]}</span>${t.waiting ? `<span class="pill st-wait">нет запчастей: ${t.waiting}</span>` : ''}</span><span class="muted small o-date">${date || ''}</span></span>
-      <span class="o-sum"><b>${rub(t.total)}</b>${Math.abs(t.debt) > 5 ? `<span class="${t.debt > 0 ? 'neg' : 'pos'} small">${t.debt > 0 ? 'долг ' + rub(t.debt) : 'переплата ' + rub(-t.debt)}</span>` : ''}</span>
+      <span class="o-sum"><b>${rub(t.total)}</b>${Math.abs(t.debt) > 0 ? `<span class="${t.debt > 0 ? 'neg' : 'pos'} small">${t.debt > 0 ? 'долг ' + rub(t.debt) : 'переплата ' + rub(-t.debt)}</span>` : ''}</span>
     </div>${open ? orderDetail(o, t) : ''}</li>`;
   }
   function orderDetail(o, t) {
@@ -3449,13 +3456,13 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   function paintEditor(top) {
     const host = $('#editor');
     const E = ui.editor;
-    if (E && !isLockedM(S.monthOf(E.orig.doneDate))) try { edRndSync(); } catch (er) { console.warn(er); }
+    if (E && !E.orig.finalized && !isLockedM(S.monthOf(E.orig.doneDate))) try { edRndSync(); } catch (er) { console.warn(er); }
     if (!E) { host.hidden = true; host.innerHTML = ''; if (!ui.sale) { document.body.classList.remove('locked'); if (draftLast) draftClear(); } return; }
     const a = document.activeElement;
     const keep = a && a.id && host.contains(a) ? { id: a.id, s: a.selectionStart, e: a.selectionEnd, v: a.value } : null;
     const body0 = host.querySelector('.sheet-body');
     const scroll = body0 ? body0.scrollTop : 0;
-    const o = E.order, t = isLockedM(S.monthOf(E.orig.doneDate)) ? S.orderTotals(E.orig, X) : edTotals();
+    const o = E.order, t = E.orig.finalized || isLockedM(S.monthOf(E.orig.doneDate)) ? S.orderTotals(E.orig, X) : edTotals();
     const sups = [...new Set([...(D.cfg.suppliers || []), 'Склад'])];
     host.hidden = false; document.body.classList.add('locked');
     setHTML(host, `
@@ -3471,7 +3478,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       <div class="sheet-body">
         ${E.err ? `<div class="note bad">${esc(E.err)}</div>` : ''}${(() => { const sv = D.orders.find(x => x.id === o.id), m = sv && sv.doneDate ? S.monthOf(sv.doneDate) : null; return m && isLockedM(m) ? `<div class="note">🔒 <span><b>${esc(S.monthLabel(m))} закрыт</b> — наряд только для просмотра. Принять оплату долга сегодняшним днём можно. Исправить сам наряд: «Отчёт» → «Открыть для правки».</span></div>` : ''; })()}
         <section class="block">
-          <div class="block-head"><h3>Клиент и машина</h3><span class="pill ${o.doneDate ? 'st-done' : inSched(o) ? 'st-sched' : 'st-work'}">${o.doneDate ? 'Сдан ' + dshort(o.doneDate) : inSched(o) ? 'Запись' : 'В работе'}</span></div>
+          <div class="block-head"><h3>Клиент и машина</h3><span class="pill ${o.doneDate ? 'st-done' : inSched(o) ? 'st-sched' : 'st-work'}">${o.doneDate ? 'Сдан ' + dshort(o.doneDate) : o.completedDate ? 'Выполнен ' + dshort(o.completedDate) : inSched(o) ? 'Запись' : 'В работе'}</span></div>
           ${clientBlock(E, o)}
         </section>
 
@@ -3565,16 +3572,20 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
           ${totBar(t)}
           <div><span>Работы</span><b>${rub(r2(t.works - o.works.filter(w => w.kind).reduce((a, w) => a + (w.sum || 0), 0)))}</b></div>
           <div><span>Запчасти</span><b>${rub(t.parts)}</b>${t.partsWait > 0 ? `<small class="muted" title="Запчасти с отметкой «НЕТ» — заказаны, но ещё не пришли. Они уже входят в сумму.">ещё не пришло: ${rub(t.partsWait)}</small>` : ''}</div>
-          ${(() => { const c = X.settledCredit[o.id] ? {target: t.total, rem: t.debt} : payCalc('ed'); return `<div class="big"><span>Всего</span><b>${rub(c.target)}</b>${c.rounded ? `<small class="muted">${fmt(c.base, 2)} → округлено</small>` : ''}</div>
+          ${(() => { const c = X.settledCredit[o.id] || X.transferred[o.id] || o.finalized ? {target: t.total, rem: t.debt} : payCalc('ed'); return `<div class="big"><span>Всего</span><b>${rub(c.target)}</b>${c.rounded ? `<small class="muted">${fmt(c.base, 2)} → округлено</small>` : ''}</div>
           <div><span>Оплачено</span><b>${rub(t.paid)}</b></div>
           <div class="big ${c.rem > 0.004 ? 'neg' : c.rem < -0.004 ? 'pos' : ''}"><span>${c.rem < -0.004 ? 'Переплата' : 'Осталось'}</span><b>${rub(Math.abs(c.rem))}</b></div>`; })()}
           ${rndRowsHTML(o.works, 'ed')}
+          ${(D.creditTransfers || []).filter(row => row.from === o.id || row.to === o.id).map(row => {
+            const incoming = row.to === o.id, other = X.ordersById[incoming ? row.from : row.to];
+            return `<small class="muted">${dshort(row.date)} · ${incoming ? 'Зачтено из' : 'Перенесено в'} наряд${incoming ? 'а' : ''} № ${esc(numTxt(other))} · ${rub(row.amount)}</small>`;
+          }).join('')}
           ${roundBtns(t, 'ed')}
         </section>
 
         <div class="actions">
           ${o.doneDate ? `<button class="btn" data-act="reopen">Вернуть в работу</button>`
-            : `<label class="f inline">Дата сдачи<input id="e-done" type="date" value="${esc(E.doneInput || S.todayISO())}" data-ed-done="1"></label><button class="btn ok" data-act="close-order">Закрыть наряд</button>`}
+            : `${clientCreditAction(o,t)}<button class="btn ok" data-act="close-order" ${o.completedDate && (t.debt > 0 || isLockedM(NOW_M())) ? 'disabled' : ''}>${o.completedDate ? 'Закрыть наряд' : 'Выполнен'}</button>`}
           <span class="grow"></span>
           ${E.isNew ? '' : E.confirmDelete
             ? `<span class="small">Удалить наряд со всеми запчастями и оплатами?</span><button class="btn danger" data-act="delete-order">Да, удалить</button><button class="btn ghost" data-act="cancel-delete">Нет</button>`
@@ -3582,6 +3593,10 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         </div>
       </div>
     </div>`);
+    if (E.orig.finalized) {
+      host.querySelectorAll('.sheet-body button, .sheet-body input, .sheet-body select, .sheet-body textarea, [data-act="save-order"]').forEach(el => el.disabled = true);
+      host.querySelector('.sheet-body').insertAdjacentHTML('afterbegin', '<div class="note">🔒 Наряд закрыт. Доступны просмотр и печать.</div>');
+    }
     restoreFocus(keep);
     const body = host.querySelector('.sheet-body');
     if (body) body.scrollTop = top ? 0 : scroll;
@@ -4303,8 +4318,16 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (X0.rc == null && !kk.sup) { toast('Вписано «Клиент дал» — отметь: чек пробит или нет'); return false; }
     calcCommit(where, 'all'); return true;
   }
+  function creditSource(o) {
+    return o.cid && D.orders.find(src => src.cid === o.cid && src.id !== o.id && src.doneDate && S.orderTotals(src,X).debt < 0);
+  }
+  function clientCreditAction(o,t) {
+    const src = t.debt > 0 && !ui.editor.isNew && creditSource(o);
+    return src ? `<button class="btn" data-act="apply-client-credit">Зачесть из наряда № ${esc(numTxt(src))} · ${rub(Math.min(t.debt,-S.orderTotals(src,X).debt))}</button>` : '';
+  }
   function saveOrder(clientToOpen, closeAfterSave = false) {
-    if (ui.editor && !calcAutoCommit('ed')) return;
+    if (!ui.editor || D.orders.find(row => row.id === ui.editor.order.id)?.finalized) return;
+    if (!calcAutoCommit('ed')) return;
     if (ui.editor) ui.editor.parts.forEach(p => { delete p.qtyNew; });
     ui.stash = { editor: ui.editor };
     const E = ui.editor, o = E.order;
@@ -4340,7 +4363,16 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (E.pays.some(p => p.app && p.receipt == null)) { E.err = 'У каждой оплаты отметь, пробит ли чек (Да или Нет). Без отметки оплата не попадёт в выручку.'; paintEditor(); return; }
     o.works = o.works.filter(w => (w.name || '').trim() || w.sum);
     E.parts = E.parts.filter(p => (p.name || '').trim() || p.art || p.sum);
-    if (o.num == null && (E.parts.length || E.pays.length)) o.num = nextNum();
+    if (o.num == null && (E.parts.length || E.pays.length || o.completedDate)) o.num = nextNum();
+    if (o.completedDate && !o.doneDate && !isLockedM(NOW_M()) && edTotals().debt <= 0) {
+      const credit = -edTotals().debt;
+      if (confirm('Закрыть наряд № ' + numTxt(o) + '?' + (credit ? ' На балансе клиента останется ' + rub(credit) + '.' : ''))) {
+        o.doneDate = S.todayISO(); o.finalized = true;
+      }
+    }
+    if (!E.orig.doneDate && o.doneDate && edTotals().debt > 0) {
+      E.err = 'Сначала погаси долг по наряду.'; o.doneDate = null; delete o.finalized; paintEditor(); return;
+    }
     if (o.doneDate) o.works.forEach(w => { if (!w.done) w.done = o.doneDate; });
     const touched = markEdited(o, E.parts);
     const old = D.orders.find(x => x.id === o.id);
@@ -5083,6 +5115,10 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
           ${own ? '' : roundBtns(t, 'sa')}</section>
         <div class="actions"><span class="grow"></span>${Sx.id ? (Sx.confirmDelete ? '<span class="small">Удалить продажу со всеми строками и оплатами?</span><button class="btn danger" data-act="sale-del">Да, удалить</button><button class="btn ghost" data-act="sale-del-no">Нет</button>' : '<button class="btn ghost danger-t" data-act="sale-del-ask">Удалить продажу</button>') : ''}</div>
       </div></div>`);
+    if (E.orig.finalized) {
+      host.querySelectorAll('.sheet-body button, .sheet-body input, .sheet-body select, .sheet-body textarea, [data-act="save-order"]').forEach(el => el.disabled = true);
+      host.querySelector('.sheet-body').insertAdjacentHTML('afterbegin', '<div class="note">🔒 Наряд закрыт. Доступны просмотр и печать.</div>');
+    }
     restoreFocus(keep);
     const body = host.querySelector('.sheet-body'); if (body) body.scrollTop = top ? 0 : scroll;
   }
@@ -5189,13 +5225,13 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const list = D.clients.map(p => {
       const st = X.cstat[p.id];
       const hay = low([p.name, p.nick, p.phone, String(p.phone || '').replace(/\D/g, ''), ...p.cars.map(c => c.car + ' ' + c.plate + ' ' + c.vin)].join(' '));
-      let od = 0, credit = 0; st.orders.forEach(o => { const t = S.orderTotals(o, X); if (o.doneDate && t.debt > 5) od += t.debt; if (t.debt < 0) credit -= t.debt; });
+      let od = 0, credit = 0; st.orders.forEach(o => { const t = S.orderTotals(o, X); if ((o.completedDate || o.doneDate) && t.debt > 0) od += t.debt; if (t.debt < 0) credit -= t.debt; });
       const sd = (X.salesByPerson[p.id] || []).reduce((a, g) => a + (g.debt > 5 ? g.debt : 0), 0);
       for (const sale of X.salesByPerson[p.id] || []) if (sale.debt < 0) credit -= sale.debt;
       return { p, st, hay, credit: r2(credit), od: r2(od), sd: r2(sd), debt: r2(od + sd) };
     }).filter(r => qVars(q).some(qq => qq.split(' ').filter(Boolean).every(t => r.hay.includes(t))));
-    const nDebt = list.filter(r => r.debt > 5).length;
-    const shown = ui.clCredit ? list.filter(r => r.credit > 0).sort((a,b) => b.credit - a.credit) : ui.clDebt ? list.filter(r => r.debt > 5).sort((a, b) => b.debt - a.debt) : list.sort((a, b) => (b.st.last || '').localeCompare(a.st.last || ''));
+    const nDebt = list.filter(r => r.debt > 0).length;
+    const shown = ui.clCredit ? list.filter(r => r.credit > 0).sort((a,b) => b.credit - a.credit) : ui.clDebt ? list.filter(r => r.debt > 0).sort((a, b) => b.debt - a.debt) : list.sort((a, b) => (b.st.last || '').localeCompare(a.st.last || ''));
     const lim = ui.climit || 60;
     return `<div class="toolbar"><input id="cq" class="search" type="search" placeholder="Поиск: имя, прозвище, машина, номер, VIN, телефон" value="${esc(ui.cq || '')}" data-act="cl-search" autocomplete="off"><button class="btn primary" data-act="cl-new">+ Клиент</button></div>
       <div class="toolbar"><label class="chk-line"><input type="checkbox" data-cldebt="1" ${ui.clDebt ? 'checked' : ''}> С долгом <span class="muted">(${nDebt})</span></label><label class="chk-line"><input type="checkbox" data-clcredit="1" ${ui.clCredit ? 'checked' : ''}> С переплатой <span class="muted">(${list.filter(r => r.credit > 0).length})</span></label>${ui.clDebt ? `<span class="muted small">всего должны: <b class="neg">${rub(shown.reduce((a, r) => a + r.debt, 0))}</b></span>` : ''}</div>
@@ -5218,7 +5254,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       <div class="d-col"><h4>Машины</h4>${p.cars.length ? `<table class="dt"><tbody>${p.cars.map(c => `<tr><td>${esc(c.car || 'без названия')}</td><td>${c.plate ? plate(c.plate) : ''}</td><td class="mono small">${esc(c.vin)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small">Машин нет.</p>'}
         ${p.phone ? `<p class="small">Телефон: <b>${esc(p.phone)}</b></p>` : ''}</div>
       <div class="d-col"><h4>Последние наряды${st.count > 6 ? ` <span class="muted">(6 из ${st.count})</span>` : ''}</h4>${orders.length ? `<table class="dt"><tbody>${orders.map(o => { const t = S.orderTotals(o, X); const car = p.cars.find(c => c.id === o.carId);
-        return `<tr><td class="nowrap">${esc(numTxt(o))}</td><td class="nowrap">${dshort(o.start || o.doneDate)}</td><td>${esc(car ? car.car : o.car)}</td><td class="r nowrap muted">${o.mileage ? fmt(o.mileage) + '\u00a0км' : ''}</td><td class="r nowrap"><b>${rub(t.total)}</b>${o.doneDate && t.debt > 5 ? ` <span class="neg small">долг ${rub(t.debt)}</span>` : !o.doneDate ? ' ' + (inSched(o) ? '<span class="pill st-sched">запись</span>' : '<span class="pill st-work">в работе</span>') : ''}</td></tr>`; }).join('')}</tbody></table>` : '<p class="muted small">Нарядов нет.</p>'}</div>
+        return `<tr><td class="nowrap">${esc(numTxt(o))}</td><td class="nowrap">${dshort(o.start || o.doneDate)}</td><td>${esc(car ? car.car : o.car)}</td><td class="r nowrap muted">${o.mileage ? fmt(o.mileage) + '\u00a0км' : ''}</td><td class="r nowrap"><b>${rub(t.total)}</b>${(o.completedDate || o.doneDate) && t.debt > 0 ? ` <span class="neg small">долг ${rub(t.debt)}</span>` : !o.doneDate ? ' ' + (o.completedDate ? '<span class="pill st-done">Выполнен</span>' : inSched(o) ? '<span class="pill st-sched">запись</span>' : '<span class="pill st-work">в работе</span>') : ''}</td></tr>`; }).join('')}</tbody></table>` : '<p class="muted small">Нарядов нет.</p>'}</div>
       <div class="d-actions"><button class="btn small primary" data-act="cl-open" data-id="${esc(p.id)}">Открыть карточку</button></div>
     </div>`;
   }
@@ -5298,9 +5334,9 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const orders = !mq ? ordersAll : ordersAll.filter(o => { const ps = (o.num != null ? X.partsByOrder[o.num] || [] : []).filter(mq), ws = (o.works || []).filter(w => !w.kind && mq({ name: w.name })); if (ps.length || ws.length) { hits[o.id] = { ps, ws }; return true; } return false; });
     const salesAll = (!isNew && X.salesByPerson[d.id]) || [], sales = !mq ? salesAll : salesAll.filter(g => { const ps = g.rows.filter(p => !p.kind && mq(p)); if (ps.length) { hits[g.id] = { ps, ws: [] }; return true; } return false; });
     let total = 0, debt = 0;
-    const rows = orders.map(o => { const t = S.orderTotals(o, X); total += t.total; if (o.doneDate && t.debt > 5) debt += t.debt; const car = d.cars.find(c => c.id === o.carId);
+    const rows = orders.map(o => { const t = S.orderTotals(o, X); total += t.total; if ((o.completedDate || o.doneDate) && t.debt > 0) debt += t.debt; const car = d.cars.find(c => c.id === o.carId);
       const open = ui.openRows.has(o.id), hh = hits[o.id];
-      return `<li class="${open ? 'is-open' : ''}${hh ? ' clq-hit' : ''}"><div class="hist" role="button" tabindex="0" aria-expanded="${open}" data-act="toggle-row" data-id="${esc(o.id)}"><span class="arr" aria-hidden="true">${open ? '▾' : '▸'}</span><span class="o-num">${esc(numTxt(o))}</span><span>${dshort(o.start || o.doneDate)}</span><span>${esc(car ? car.car : o.car)}</span><span class="mil">${o.mileage ? fmt(o.mileage) + '\u00a0км' : ''}</span><span class="r"><b>${rub(t.total)}</b>${o.doneDate && t.debt > 5 ? ` <span class="neg small">долг ${rub(t.debt)}</span>` : !o.doneDate ? ' ' + (inSched(o) ? '<span class="pill st-sched">запись</span>' : '<span class="pill st-work">в работе</span>') : ''}${t.debt < 0 ? `<span class="pos small">переплата ${rub(-t.debt)}</span>` : ''}</span></div>${hh ? `<ul class="clq-found">${hh.ps.map(p => clqLine(p)).join('')}${hh.ws.map(w => clqLine(w, true)).join('')}</ul>` : ''}${open ? orderDetail(o, t) : ''}</li>`; }).join('');
+      return `<li class="${open ? 'is-open' : ''}${hh ? ' clq-hit' : ''}"><div class="hist" role="button" tabindex="0" aria-expanded="${open}" data-act="toggle-row" data-id="${esc(o.id)}"><span class="arr" aria-hidden="true">${open ? '▾' : '▸'}</span><span class="o-num">${esc(numTxt(o))}</span><span>${dshort(o.start || o.doneDate)}</span><span>${esc(car ? car.car : o.car)}</span><span class="mil">${o.mileage ? fmt(o.mileage) + '\u00a0км' : ''}</span><span class="r"><b>${rub(t.total)}</b>${(o.completedDate || o.doneDate) && t.debt > 0 ? ` <span class="neg small">долг ${rub(t.debt)}</span>` : !o.doneDate ? ' ' + (o.completedDate ? '<span class="pill st-done">Выполнен</span>' : inSched(o) ? '<span class="pill st-sched">запись</span>' : '<span class="pill st-work">в работе</span>') : ''}${t.debt < 0 ? `<span class="pos small">переплата ${rub(-t.debt)}</span>` : ''}</span></div>${hh ? `<ul class="clq-found">${hh.ps.map(p => clqLine(p)).join('')}${hh.ws.map(w => clqLine(w, true)).join('')}</ul>` : ''}${open ? orderDetail(o, t) : ''}</li>`; }).join('');
     const used = new Set(orders.map(o => o.carId));
     return `<div class="toolbar">${ui.returnSale ? '<button class="btn ghost" data-act="resume-client-sale">‹ Вернуться в продажу</button>' : '<button class="btn ghost" data-act="cl-back">‹ Все клиенты</button>'}</div>
       ${ui.cerr ? `<div class="note bad">${esc(ui.cerr)}</div>` : ''}
@@ -5334,7 +5370,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       ${isNew || (!salesAll.length && !st.count) ? '' : `<div class="toolbar"><input id="clq" class="search" type="search" placeholder="Поиск по запчастям и работам клиента: артикул, название, бренд" value="${esc(ui.clQ || '')}" data-act="clq-search" autocomplete="off">${mq ? `<span class="muted small">найдено: нарядов ${orders.length}, покупок ${sales.length}</span>` : ''}</div>`}
       ${isNew || !sales.length ? '' : `<section class="block"><div class="block-head"><h3>Покупки без наряда (${mq ? sales.length + ' из ' + salesAll.length : salesAll.length})</h3><span class="muted">на ${rub(sales.reduce((a, g) => a + g.sum, 0))}</span></div>
         <ul class="orders">${sales.map(g => saleRow(g, 0) + (hits[g.id] ? `<li class="clq-pre"><ul class="clq-found">${hits[g.id].ps.map(p => clqLine(p)).join('')}</ul></li>` : '')).join('')}</ul></section>`}
-      ${isNew ? '' : `<section class="block"><div class="block-head"><h3>Наряды (${mq ? orders.length + ' из ' + st.count : st.count})</h3><span class="muted">на ${rub(total)}${debt ? ` · <span class="neg">долг ${rub(debt)}</span>` : ''}</span></div>
+      ${isNew ? '' : `<section class="block"><div class="block-head"><h3>Наряды (${mq ? orders.length + ' из ' + st.count : st.count})</h3><span class="muted">на ${rub(total)}${(() => { const balance = r2(st.orders.filter(o => o.doneDate).reduce((sum,o) => sum + Math.max(0,-S.orderTotals(o,X).debt),0)); return balance ? ` · <span class="pos">аванс ${rub(balance)}</span>` : ''; })()}${debt ? ` · <span class="neg">долг ${rub(debt)}</span>` : ''}</span></div>
         ${rows ? `<ul class="hist-list">${rows}</ul>` : `<p class="muted">${mq ? 'В нарядах не нашёл.' : 'Нарядов пока нет.'}</p>`}</section>`}
       ${mq && !orders.length && !sales.length ? '<p class="muted">Ничего не нашёл — проверь артикул или попробуй часть названия.</p>' : ''}`;
   }
@@ -7638,7 +7674,23 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
       case 'cl-more': ui.climit = (ui.climit || 60) + 100; render(); break;
       case 'del-pay': E.pays.splice(+b.dataset.i, 1); paintEditor(); break;
       case 'pay-receipt': { E.pays[+b.dataset.i].receipt = b.dataset.v === '1'; E.err = ''; const W = E.order.works, old = W.filter(w => w.kind === 'rnd' && w.auto).reduce((a, w) => a + (w.sum || 0), 0); rndPayAmount(E.pays, +b.dataset.i, r2(edTotals().total - old)); paintEditor(); break; }
-      case 'close-order': E.order.doneDate = E.doneInput || S.todayISO(); E.order.works.forEach(w => { if (!w.done) w.done = E.order.doneDate; }); paintEditor(); break;
+      case 'apply-client-credit': {
+        if (E.orig.finalized || E.order.doneDate || E.isNew) break;
+        if (editorDirty(E)) { toast('Сначала сохрани изменения в наряде.'); break; }
+        const target = X.ordersById[E.order.id], source = target && creditSource(target);
+        if (!source) break;
+        const amount = Math.min(S.orderTotals(target,X).debt, -S.orderTotals(source,X).debt);
+        if (amount <= 0 || !confirm('Зачесть ' + rub(amount) + ' из наряда № ' + numTxt(source) + ' в наряд № ' + numTxt(target) + '?')) break;
+        (D.creditTransfers ||= []).push({id:uid('ct'),date:S.todayISO(),cid:target.cid,from:source.id,to:target.id,amount});
+        if (changed('Перенос аванса клиента') !== false) {
+          openOrder(target.id);
+          if (target.completedDate && edTotals().debt <= 0) saveOrder();
+        }
+        break;
+      }
+      case 'close-order':
+        if (!E.order.completedDate) E.order.completedDate = S.todayISO();
+        saveOrder(); break;
       case 'reopen': { const dd = E.order.doneDate; E.order.works.forEach(w => { if (w.done === dd) w.done = null; }); E.order.doneDate = null; paintEditor(); break; }
       case 'ask-delete': E.confirmDelete = true; paintEditor(); break;
       case 'cancel-delete': E.confirmDelete = false; paintEditor(); break;
@@ -8346,6 +8398,33 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
     }
     return mergeList(base, local, remote, LOG_COLL[collection]);
   }
+  function lockedOrderChange(previous, next) {
+    const locked = previous.orders.filter(o => o.finalized);
+    if (!locked.length) return '';
+    const nums = new Set(locked.map(o => o.num)), rows = new Map(next.orders.map(o => [o.id,o]));
+    const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+    if (locked.some(o => !same(o,rows.get(o.id)))) return 'Закрытый наряд заблокирован.';
+    for (const key of ['parts','pays']) {
+      const byId = new Map(next[key].filter(r => nums.has(r.order)).map(r => [r.id,r]));
+      for (const old of previous[key]) if (nums.has(old.order)) {
+        if (!same(old,byId.get(old.id))) return 'Позиции и оплаты закрытого наряда заблокированы.';
+        byId.delete(old.id);
+      }
+      if (byId.size) return 'Закрытый наряд заблокирован.';
+    }
+    return '';
+  }
+  function invalidOrderBalance(data) {
+    const idx = S.index(data);
+    for (const row of data.creditTransfers || []) {
+      const src = idx.ordersById[row.from], dst = idx.ordersById[row.to];
+      if (!src?.doneDate || !dst || src.cid !== dst.cid || !src.cid || src.id === dst.id || !(row.amount > 0) || S.orderTotals(src,idx).debt > 0)
+        return 'Проверь перенос аванса: клиент, наряды или доступная сумма изменились.';
+    }
+    for (const order of data.orders) if (order.finalized && (!order.doneDate || S.orderTotals(order,idx).debt > 0))
+      return 'У закрытого наряда № ' + numTxt(order) + ' появился долг.';
+    return '';
+  }
   function merge3(base, mine, theirs) {
     let disputes = 0;
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -8388,6 +8467,7 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
       }
       disputes++; out[k] = M;
     });
+    const issue = lockedOrderChange(mine,out) || lockedOrderChange(theirs,out) || invalidOrderBalance(out); if (issue) throw new Error(issue);
     return { data: out, disputes };
   }
 
