@@ -1475,16 +1475,17 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     D.pays.forEach(p => { if (p.order != null) (paysByOrder[p.order] = paysByOrder[p.order] || []).push(p); });
     D.stock.forEach(s => { stockByArt[s.art] = s; });
     const lastPay = D.pays.reduce((m, p) => (p.date > m ? p.date : m), '');
-    const settledCredit = {}, saleCredits = {}, transferred = {};
+    const settledCredit = {}, debtWriteoffs = {}, saleCredits = {}, transferred = {};
     for (const row of D.creditTransfers || []) {
       transferred[row.from] = r2((transferred[row.from] || 0) - row.amount);
       transferred[row.to] = r2((transferred[row.to] || 0) + row.amount);
     }
     for (const entry of D.creditSettlements || []) {
+      if (entry.writeoff) debtWriteoffs[entry.oid] = r2((debtWriteoffs[entry.oid] || 0) + entry.amount);
       if (entry.saleId) { saleCredits[entry.saleId] = r2((saleCredits[entry.saleId] || 0) + entry.amount); continue; }
       settledCredit[entry.oid] = r2((settledCredit[entry.oid] || 0) + entry.amount);
     }
-    return { transferred, settledCredit, saleCredits, ordersByNum, ordersById, partsByOrder, paysByOrder, stockByArt, blocks, lastPay, fixed: new Set((D.cfg.fixedNames || DEFAULT_FIXED).map(low)) };
+    return { transferred, debtWriteoffs, settledCredit, saleCredits, ordersByNum, ordersById, partsByOrder, paysByOrder, stockByArt, blocks, lastPay, fixed: new Set((D.cfg.fixedNames || DEFAULT_FIXED).map(low)) };
   }
   STO.index = index;
 
@@ -1548,7 +1549,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       rows.forEach(p => { if (p.paid != null && !p.stockIn) partsPaid += p.paid; });
     });
     parts.filter(p => !p.blk).forEach(p => { if (!p.ret) debt += p.sum || 0; });
-    const total = r2(works + partsSum + (X.settledCredit[o.id] || 0) + pays.reduce((sum, p) => sum + (p.paymentRounding || 0), 0));
+    const total = r2(works + partsSum + (X.settledCredit[o.id] || 0) - (X.debtWriteoffs[o.id] || 0) + pays.reduce((sum, p) => sum + (p.paymentRounding || 0), 0));
     const waiting = parts.filter(p => p.no && !p.ret).length;
     return { works: r2(works), parts: r2(partsSum), partsWait: r2(partsWait), total, paid: r2((o.paid || 0) + partsPaid + appPaid(o, X) + (X.transferred[o.id] || 0)), debt: r2(debt), waiting, partsList: parts, paysList: pays };
   }
@@ -3279,15 +3280,15 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   function viewOrders() {
     const q = ui.q.trim().toLowerCase();
     const rows = D.orders.map(o => ({ o, t: S.orderTotals(o, X) }));
-    const counts = { open: 0, completed: 0, debt: 0, wait: 0, ip: 0 };
+    const counts = { open: 0, done: 0, debt: 0, wait: 0, ip: 0 };
     /* «ИП» — наряды с оплатой по чеку (у новых есть официальный номер 26/…) */
     const rcNums = new Set(D.pays.filter(p => p.receipt === true && (+p.amount || 0) > 0 && p.order != null).map(p => p.order));
     const isIP = o => !!o.docNum || (o.num != null && rcNums.has(o.num));
-    rows.forEach(({ o, t }) => { if (!o.doneDate) { if (o.completedDate) counts.completed++; else counts.open++; } if ((o.completedDate || o.doneDate) && t.debt > 0) counts.debt++; if (t.waiting) counts.wait++; if (isIP(o)) counts.ip++; });
+    rows.forEach(({ o, t }) => { if (o.doneDate) counts.done++; else if (!o.completedDate || t.debt <= 0) counts.open++; if ((o.completedDate || o.doneDate) && t.debt > 0) counts.debt++; if (t.waiting) counts.wait++; if (isIP(o)) counts.ip++; });
     const hits = {};
     const list = rows.filter(({ o, t }) => {
-      if (ui.filter === 'completed' && (!o.completedDate || o.doneDate)) return false;
-      if (ui.filter === 'open' && (o.doneDate || o.completedDate)) return false;
+
+      if (ui.filter === 'open' && (o.doneDate || (o.completedDate && t.debt > 0))) return false;
       if (ui.filter === 'done' && !o.doneDate) return false;
       if (ui.filter === 'debt' && !((o.completedDate || o.doneDate) && t.debt > 0)) return false;
       if (ui.filter === 'wait' && !t.waiting) return false;
@@ -3315,12 +3316,12 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
         <input id="q" class="search" type="search" placeholder="Поиск: клиент, авто, номер наряда, госномер, запчасть, артикул, бренд" value="${esc(ui.q)}" data-act="search" autocomplete="off">
         <button class="btn primary" data-act="new-order">+ Новый наряд</button>
       </div>
-      <div class="chips">${chip('open', 'В работе', counts.open)}${chip('completed', 'Выполнен', counts.completed)}${chip('debt', 'С долгом', counts.debt)}${chip('wait', 'Ждут запчасти', counts.wait)}${chip('ip', 'ИП', counts.ip)}${chip('done', 'Сдан', rows.length - counts.open - counts.completed)}${chip('all', 'Все', null)}</div>
+      <div class="chips">${chip('open', 'В работе', counts.open)}${chip('debt', 'Выполнен (ожидает оплаты)', counts.debt)}${chip('wait', 'Ждут запчасти', counts.wait)}${chip('ip', 'ИП', counts.ip)}${chip('done', 'Сдан', counts.done)}${chip('all', 'Все', null)}</div>
       ${shown.length ? `<ul class="orders">${shown.map(({ o, t }) => orderCard(o, t, hits[o.id])).join('')}</ul>` : `<p class="muted pad">${ui.filter === 'open' && !q ? 'Сейчас машин в работе нет.' : 'Ничего не нашлось.'}${q && ui.filter !== 'all' ? ' <button class="link small" data-act="filter" data-k="all">Искать во всех нарядах</button>' : ''}</p>`}
       ${list.length > shown.length ? `<button class="btn wide" data-act="more">Показать ещё (${list.length - shown.length})</button>` : ''}`;
   }
   function orderCard(o, t, hp) {
-    const st = !o.doneDate ? (o.completedDate ? ['st-done', 'Выполнен'] : inSched(o) ? ['st-sched', 'Запись'] : ['st-work', 'В работе']) : t.debt > 5 ? ['st-debt', 'Долг'] : ['st-done', 'Сдан'];
+    const st = !o.doneDate ? (o.completedDate ? ['st-done', t.debt <= 0 ? 'Оплачен · можно закрыть' : 'Выполнен'] : inSched(o) ? ['st-sched', 'Запись'] : ['st-work', 'В работе']) : t.debt > 5 ? ['st-debt', 'Долг'] : ['st-done', 'Сдан'];
     const date = o.doneDate ? 'сдан ' + dshort(o.doneDate) : o.start ? 'с ' + dshort(o.start) : '';
     const open = ui.openRows.has(o.id);
     return `<li class="${open ? 'is-open' : ''}"><div class="order" role="button" tabindex="0" aria-expanded="${open}" data-act="toggle-row" data-id="${esc(o.id)}">
@@ -3543,7 +3544,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         </section>
 
         <section class="block">
-          <div class="block-head"><h3>Оплаты</h3><span class="muted">оплачено ${rub(t.paid)}</span></div>
+          <div class="block-head"><h3 id="order-payments">Оплаты</h3><span class="muted">оплачено ${rub(t.paid)}</span></div>
           ${isLockedM(S.monthOf(E.orig.doneDate)) && o.num != null ? `<div class="lines">${E.pays.map(p => `<div class="line pay ro-line"><span>${dshort(p.date)}</span><b>${rub(p.amount)}</b><span>${esc(p.type)}</span><span>Чек: ${p.receipt == null ? "—" : p.receipt ? "Да" : "Нет"}</span>${p.paymentRounding ? `<span>Округление ${rub(p.paymentRounding)}</span>` : ""}</div>`).join("")}</div><p>Остаток по наряду: ${rub(t.debt)}</p><button class="btn primary" data-act="late-pay">Принять оплату</button>` : `${rcSegHTML('ed')}
           <div class="lines">
           ${E.pays.map((p, i) => p.app && p.refund ? `
@@ -3581,11 +3582,13 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
             return `<small class="muted">${dshort(row.date)} · ${incoming ? 'Зачтено из' : 'Перенесено в'} наряд${incoming ? 'а' : ''} № ${esc(numTxt(other))} · ${rub(row.amount)}</small>`;
           }).join('')}
           ${roundBtns(t, 'ed')}
+          ${o.doneDate && t.debt > 0 && t.paid >= t.total && !isLockedM(NOW_M()) ? `<button class="btn small" data-act="writeoff-residual">Списать остаток ${rub(t.debt)}</button>` : ''}
+          ${X.debtWriteoffs[o.id] ? `<small>Списан остаток ${rub(-X.debtWriteoffs[o.id])}</small>` : ''}
         </section>
 
         <div class="actions">
           ${o.doneDate ? `<button class="btn" data-act="reopen">Вернуть в работу</button>`
-            : `${clientCreditAction(o,t)}<button class="btn ok" data-act="close-order" ${o.completedDate && (t.debt > 0 || isLockedM(NOW_M())) ? 'disabled' : ''}>${o.completedDate ? 'Закрыть наряд' : 'Выполнен'}</button>`}
+            : `${o.completedDate ? '<button class="btn" data-act="reopen">Вернуть в работу</button>' : ''}${clientCreditAction(o,t)}<button class="btn ok" data-act="close-order" ${o.completedDate && isLockedM(NOW_M()) ? 'disabled' : ''}>${o.completedDate ? 'Закрыть наряд' : 'Выполнен'}</button>`}
           <span class="grow"></span>
           ${E.isNew ? '' : E.confirmDelete
             ? `<span class="small">Удалить наряд со всеми запчастями и оплатами?</span><button class="btn danger" data-act="delete-order">Да, удалить</button><button class="btn ghost" data-act="cancel-delete">Нет</button>`
@@ -3595,7 +3598,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     </div>`);
     if (E.orig.finalized) {
       host.querySelectorAll('.sheet-body button, .sheet-body input, .sheet-body select, .sheet-body textarea, [data-act="save-order"]').forEach(el => el.disabled = true);
-      host.querySelector('.sheet-body').insertAdjacentHTML('afterbegin', '<div class="note">🔒 Наряд закрыт. Доступны просмотр и печать.</div>');
+      host.querySelector('[data-act="reopen"]').disabled = false;
+      host.querySelector('.sheet-body').insertAdjacentHTML('afterbegin', '<div class="note">🔒 Наряд закрыт для редактирования.</div>');
     }
     restoreFocus(keep);
     const body = host.querySelector('.sheet-body');
@@ -5117,7 +5121,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       </div></div>`);
     if (E.orig.finalized) {
       host.querySelectorAll('.sheet-body button, .sheet-body input, .sheet-body select, .sheet-body textarea, [data-act="save-order"]').forEach(el => el.disabled = true);
-      host.querySelector('.sheet-body').insertAdjacentHTML('afterbegin', '<div class="note">🔒 Наряд закрыт. Доступны просмотр и печать.</div>');
+      host.querySelector('[data-act="reopen"]').disabled = false;
+      host.querySelector('.sheet-body').insertAdjacentHTML('afterbegin', '<div class="note">🔒 Наряд закрыт для редактирования.</div>');
     }
     restoreFocus(keep);
     const body = host.querySelector('.sheet-body'); if (body) body.scrollTop = top ? 0 : scroll;
@@ -7688,10 +7693,39 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
         }
         break;
       }
+      case 'writeoff-residual': {
+        const o = X.ordersById[E.order.id];
+        if (!o?.doneDate || isLockedM(NOW_M())) break;
+        const t = S.orderTotals(o,X);
+        if (t.debt <= 0 || t.paid < t.total || !confirm('Списать остаток ' + rub(t.debt) + ' сегодняшней датой? Касса не изменится.')) break;
+        const entries = D.creditSettlements ||= [];
+        entries.push({id:'writeoff:' + o.id + ':' + entries.filter(x => x.writeoff && x.oid === o.id).length,oid:o.id,date:S.todayISO(),amount:-t.debt,rounding:-t.debt,tip:0,writeoff:true});
+        if (changed('Списан остаток по наряду № ' + numTxt(o)) !== false) openOrder(o.id);
+        break;
+      }
       case 'close-order':
+        if (E.order.completedDate && edTotals().debt > 0) {
+          toast('Наряд нельзя закрыть. Осталось оплатить ' + rub(edTotals().debt));
+          document.getElementById('order-payments')?.scrollIntoView({block:'center'}); break;
+        }
         if (!E.order.completedDate) E.order.completedDate = S.todayISO();
         saveOrder(); break;
-      case 'reopen': { const dd = E.order.doneDate; E.order.works.forEach(w => { if (w.done === dd) w.done = null; }); E.order.doneDate = null; paintEditor(); break; }
+      case 'reopen': {
+        const stored = X.ordersById[E.order.id];
+        if (!stored) break;
+        if (stored.doneDate) {
+          if (isLockedM(S.monthOf(stored.doneDate))) { toast('Месяц закрытия наряда на замке.'); break; }
+          const transfer = (D.creditTransfers || []).find(x => x.from === stored.id);
+          if (transfer) { toast('Аванс уже зачтён в наряде ' + numTxt(X.ordersById[transfer.to])); break; }
+          if (!confirm('Вернуть наряд ' + numTxt(stored) + ' в работу? Оплаты сохранятся, прибыль будет пересчитана.')) break;
+          reopenOrderState(stored);
+          if (changed('Наряд возвращён в работу') !== false) openOrder(stored.id);
+        } else {
+          delete E.order.completedDate;
+          saveOrder();
+        }
+        break;
+      }
       case 'ask-delete': E.confirmDelete = true; paintEditor(); break;
       case 'cancel-delete': E.confirmDelete = false; paintEditor(); break;
       case 'delete-order': deleteOrder(); break;
@@ -8398,12 +8432,21 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
     }
     return mergeList(base, local, remote, LOG_COLL[collection]);
   }
+  function reopenOrderState(o) {
+    for (const w of o.works) if (w.done === o.doneDate) w.done = null;
+    o.doneDate = null; delete o.completedDate; delete o.finalized;
+  }
   function lockedOrderChange(previous, next) {
     const locked = previous.orders.filter(o => o.finalized);
     if (!locked.length) return '';
     const nums = new Set(locked.map(o => o.num)), rows = new Map(next.orders.map(o => [o.id,o]));
     const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
-    if (locked.some(o => !same(o,rows.get(o.id)))) return 'Закрытый наряд заблокирован.';
+    if (locked.some(o => {
+      if (same(o,rows.get(o.id))) return false;
+      if (previous.cfg.closed?.[S.monthOf(o.doneDate)] && !previous.cfg.closed[S.monthOf(o.doneDate)].unlocked || (next.creditTransfers || []).some(row => row.from === o.id)) return true;
+      const reopened = clone(o); reopenOrderState(reopened);
+      return !same(reopened,rows.get(o.id));
+    })) return 'Закрытый наряд заблокирован.';
     for (const key of ['parts','pays']) {
       const byId = new Map(next[key].filter(r => nums.has(r.order)).map(r => [r.id,r]));
       for (const old of previous[key]) if (nums.has(old.order)) {
