@@ -1474,7 +1474,11 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     D.pays.forEach(p => { if (p.order != null) (paysByOrder[p.order] = paysByOrder[p.order] || []).push(p); });
     D.stock.forEach(s => { stockByArt[s.art] = s; });
     const lastPay = D.pays.reduce((m, p) => (p.date > m ? p.date : m), '');
-    return { ordersByNum, ordersById, partsByOrder, paysByOrder, stockByArt, blocks, lastPay, fixed: new Set((D.cfg.fixedNames || DEFAULT_FIXED).map(low)) };
+    const settledCredit = {};
+    for (const entry of D.creditSettlements || []) {
+      settledCredit[entry.oid] = r2((settledCredit[entry.oid] || 0) + entry.amount);
+    }
+    return { settledCredit, ordersByNum, ordersById, partsByOrder, paysByOrder, stockByArt, blocks, lastPay, fixed: new Set((D.cfg.fixedNames || DEFAULT_FIXED).map(low)) };
   }
   STO.index = index;
 
@@ -1517,7 +1521,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   function appPaid(o, X) { return o.num != null ? (X.paysByOrder[o.num] || []).reduce((s, p) => (p.app ? s + p.amount : s), 0) : 0; }
   function worksDebt(o, X) {
     const late = (X.paysByOrder[o.num] || []).filter(p => p.lateOrderPayment);
-    const rounding = late.reduce((sum, p) => sum + (p.paymentRounding || 0), 0);
+    const rounding = (X.settledCredit[o.id] || 0) + late.reduce((sum, p) => sum + (p.paymentRounding || 0), 0);
     if ('R' in o && !o.edited) return -(o.R || 0) + rounding - late.reduce((sum, p) => sum + p.amount, 0);
     return o.works.reduce((s, w) => s + (w.done ? w.sum || 0 : 0), 0) - (o.paid || 0) - appPaid(o, X) + (o.adj || 0) + rounding;
   }
@@ -1538,7 +1542,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       rows.forEach(p => { if (p.paid != null && !p.stockIn) partsPaid += p.paid; });
     });
     parts.filter(p => !p.blk).forEach(p => { if (!p.ret) debt += p.sum || 0; });
-    const total = r2(works + partsSum + pays.reduce((sum, p) => sum + (p.paymentRounding || 0), 0));
+    const total = r2(works + partsSum + (X.settledCredit[o.id] || 0) + pays.reduce((sum, p) => sum + (p.paymentRounding || 0), 0));
     const waiting = parts.filter(p => p.no && !p.ret).length;
     return { works: r2(works), parts: r2(partsSum), partsWait: r2(partsWait), total, paid: r2((o.paid || 0) + partsPaid + appPaid(o, X)), debt: r2(debt), waiting, partsList: parts, paysList: pays };
   }
@@ -1566,6 +1570,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     D.orders.forEach(o => o.works.forEach(w => {
       if (w.done && monthOf(w.done) === month) { if (w.kind) { rnd += w.sum || 0; return; } works += w.sum || 0; sub += w.sub || 0; nik += w.nik || 0; }
     }));
+    for (const entry of D.creditSettlements || []) if (monthOf(entry.date) === month) rnd += entry.amount;
     for (const p of D.pays) if (p.paymentRounding && monthOf(p.date) === month) rnd += p.paymentRounding;
     let partsSale = 0, partsCost = 0, oilCost = 0, stoExp = 0, piggy = 0, oilBuy = 0, salesForRevenue = 0, oilSoldCost = 0;
     D.parts.forEach(p => {
@@ -2388,12 +2393,13 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   const isLockedM = m => { const c = D.cfg.closed && D.cfg.closed[m]; return !!(c && !c.unlocked); };
   function lockMonthOf(k, r) {
     if (!r) return null;
+    if (k === 'creditSettlements') return S.monthOf(r.date);
     if (k === 'orders') return r.doneDate ? S.monthOf(r.doneDate) : null;
     if (k === 'parts') { const m = S.partPeriod(r, X); return m && m !== 'work' ? m : null; }
     if (k === 'pays') return r.date ? S.monthOf(r.date) : null;
     return null;
   }
-  const LOCK_F = { orders: ['works', 'doneDate', 'num', 'adj', 'paid'], parts: ['sum', 'price', 'cost', 'qty', 'no', 'ret', 'order', 'month', 'keepMonth', 'paid', 'sup'], pays: ['amount', 'type', 'receipt', 'date', 'order'] };
+  const LOCK_F = { creditSettlements: ['oid', 'date', 'amount', 'rounding', 'tip'], orders: ['works', 'doneDate', 'num', 'adj', 'paid'], parts: ['sum', 'price', 'cost', 'qty', 'no', 'ret', 'order', 'month', 'keepMonth', 'paid', 'sup'], pays: ['amount', 'type', 'receipt', 'date', 'order'] };
   function lockSpecial(n) { n = low((n || '').trim()); return ['антон', 'глеб', 'копилка', 'масло/антифриз', 'ип карта (антон)', 'личные расходы', 'никита', 'подрядчик', 'сто'].includes(n) || (D.cfg.fixedNames || []).some(x => low(x) === n) || (D.cfg.balanceSuppliers || []).some(x => low(x) === n); }
   /* поменялось ли что-то, что влияет на деньги месяца */
   function lockMoneyDiff(k, a, b) {
@@ -2409,7 +2415,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   function lockCheck(prev) {
     const out = [];
     if (lockSkip) return out;
-    ['orders', 'parts', 'pays'].forEach(k => {
+    ['orders', 'parts', 'pays', 'creditSettlements'].forEach(k => {
       const am = new Map((prev[k] || []).map(x => [x.id, x])), bm = new Map((D[k] || []).map(x => [x.id, x]));
       new Set([...am.keys(), ...bm.keys()]).forEach(id => {
         const a = am.get(id), b = bm.get(id);
@@ -2424,7 +2430,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
 
   /* ---------- Журнал: каждое действие хранится в базе как «что было до него» ---------- */
   const LOG_DAYS = 7, LOG_MAX = 3000, LOG_BIG = 1500000;
-  const LOG_COLL = { orders: 'Наряд', parts: 'Запчасть', pays: 'Оплата', clients: 'Клиент', stock: 'Склад', schedule: 'Запись', workTypes: 'Прайс работ', cfg: 'Настройки', reviewedDuplicates: 'Проверенные совпадения', checkRounding: 'Округление сверки' };
+  const LOG_COLL = { creditSettlements: 'Зачёт переплаты', orders: 'Наряд', parts: 'Запчасть', pays: 'Оплата', clients: 'Клиент', stock: 'Склад', schedule: 'Запись', workTypes: 'Прайс работ', cfg: 'Настройки', reviewedDuplicates: 'Проверенные совпадения', checkRounding: 'Округление сверки' };
   const LOG_F = { oilAdd: 'надбавка к бочке', retNo: 'возврат не приняли', retNoDate: 'дата отказа', name: 'название', client: 'клиент', note: 'прозвище', nick: 'прозвище', phone: 'телефон', car: 'машина', plate: 'гос. номер', vin: 'VIN', mileage: 'пробег', start: 'дата', doneDate: 'дата закрытия', date: 'дата', sum: 'сумма', price: 'цена', cost: 'закупка', qty: 'кол-во', amount: 'сумма', paid: 'оплачено', no: 'не получено', ret: 'возврат', receipt: 'чек', order: 'наряд', memo: 'примечание', advice: 'рекомендации', reason: 'причина', sup: 'поставщик', art: 'артикул', brand: 'бренд', who: 'кто', how: 'как', type: 'тип', cars: 'машины', works: 'работы', cid: 'клиент (связь)', qtyBase: 'остаток (поправка)', oilCost: 'закупка масла', oilReserve: 'запас масла, %', carId: 'машина (связь)', num: 'номер', what: 'что' };
   Object.assign(LOG_F, {
     lateOrderPayment: 'оплата закрытого наряда', paymentRounding: 'округление при оплате',
@@ -2827,6 +2833,13 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   /* ---------- Ежедневные копии базы в выбранную папку ---------- */
   const COPY_KEEP = 30, COPY_RE = /^(AGservice|СТО)-база \d{4}-\d{2}-\d{2}\.json$/;
   let copyDir = null, copyDoneDay = '';
+  function pcBackupStatus() {
+    const day = lsGet('copy.dailyDay'), error = lsGet('copy.lastFailure');
+    return `<p class="muted small">Последняя ежедневная копия на ПК: ${day ? dshort(day) : 'дата пока неизвестна'}${error ? `<br>Последняя ошибка записи на ПК: ${esc(error)}` : ''}</p>`;
+  }
+  function pcBackupError(message) {
+    lsSet('copy.lastFailure', new Date().toLocaleString('ru-RU') + ' · ' + message);
+  }
   async function copyInit() { try { copyDir = (await idb.get('copyDir')) || null; } catch (e) { copyDir = null; } ui.copyInfo = copyDir ? { name: copyDir.name } : null; }
   async function copyPerm(ask) {
     if (!copyDir) return false;
@@ -2835,18 +2848,18 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   async function copyDaily(force) {
     if (!copyDir || !D) return;
     const day = S.todayISO(); if (!force && copyDoneDay === day) return;
-    if (!(await copyPerm(!!force))) { ui.copyInfo = { name: copyDir.name, needPerm: true }; paintCopyNote(); return; }
+    if (!(await copyPerm(!!force))) { pcBackupError('Браузер не предоставил доступ к папке для записи'); ui.copyInfo = { name: copyDir.name, needPerm: true }; paintCopyNote(); return; }
     const name = 'AGservice-база ' + day + '.json';
     try {
       let exists = false; try { await copyDir.getFileHandle(name); exists = true; } catch (e) {}
       if (!exists || force) { const fh = await copyDir.getFileHandle(name, { create: true }); const w = await fh.createWritable(); await w.write(JSON.stringify(D)); await w.close(); }
-      copyDoneDay = day;
+      copyDoneDay = day; lsSet('copy.dailyDay', day);
       const names = []; for await (const [n, h] of copyDir.entries()) if (h.kind === 'file' && COPY_RE.test(n)) names.push(n);
       names.sort((a, b) => a.slice(-15).localeCompare(b.slice(-15))); while (names.length > COPY_KEEP) { const n = names.shift(); try { await copyDir.removeEntry(n); } catch (e) {} }
       ui.copyInfo = Object.assign({}, ui.copyInfo, { name: copyDir.name, last: names[names.length - 1] || name, count: names.length, needPerm: false, err: '' });
       if (force) toast('Копия за сегодня сохранена в папку «' + copyDir.name + '»');
       paintCopyNote();
-    } catch (e) { ui.copyInfo = { name: copyDir.name, err: e.message || e.name }; paintCopyNote(); }
+    } catch (e) { pcBackupError(e.message || e.name); ui.copyInfo = { name: copyDir.name, err: e.message || e.name }; paintCopyNote(); }
   }
   /* В режиме Яндекс Диска: «страховочная» копия базы файлом в выбранной папке этого компьютера
      (например, в папке облака Mail.ru) — переписывается через пару минут после изменений */
@@ -2855,13 +2868,13 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   function mirrorQueue(fast) { if (!cloud || !copyDir) return; clearTimeout(mirrorTimer); mirrorTimer = setTimeout(mirrorWrite, fast ? 1500 : 120000); }
   async function mirrorWrite(ask) {
     if (!cloud || !copyDir || !D) return;
-    if (!(await copyPerm(!!ask))) { ui.copyInfo = Object.assign({}, ui.copyInfo, { name: copyDir.name, needPerm: true }); paintCopyNote(); return; }
+    if (!(await copyPerm(!!ask))) { pcBackupError('Браузер не предоставил доступ к папке для записи'); ui.copyInfo = Object.assign({}, ui.copyInfo, { name: copyDir.name, needPerm: true }); paintCopyNote(); return; }
     try {
       const fh = await copyDir.getFileHandle(MIRROR_NAME, { create: true }); const w = await fh.createWritable(); await w.write(JSON.stringify(D)); await w.close();
       ui.copyInfo = Object.assign({}, ui.copyInfo, { name: copyDir.name, needPerm: false, mirrorAt: new Date() });
       if (copyDoneDay !== S.todayISO()) await copyDaily(false);
       paintCopyNote();
-    } catch (e) { ui.copyInfo = Object.assign({}, ui.copyInfo, { name: copyDir.name, err: e.message || e.name }); paintCopyNote(); }
+    } catch (e) { pcBackupError(e.message || e.name); ui.copyInfo = Object.assign({}, ui.copyInfo, { name: copyDir.name, err: e.message || e.name }); paintCopyNote(); }
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden && mirrorTimer) { clearTimeout(mirrorTimer); mirrorTimer = 0; mirrorWrite(false); } });
   function paintCopyNote() { if (ui.tab === 'settings' || ui.tab === 'log') render(); }
@@ -3110,6 +3123,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     return `<section class="block base-box"><div class="block-head"><h3>База и копии</h3></div>
       <div class="bb-line"><span><b>База: Яндекс Диск</b> <span class="muted">· ${st}</span></span><button class="btn small" data-act="cloud-sync">Отправить сейчас</button></div>
       <div class="bb-line"><span><b>Копии</b> <span class="muted">· ${dsk} · ${pc}</span></span></div>
+      ${C ? pcBackupStatus() : ''}
       ${C && C.needPerm ? `<div class="note"><span>Браузер просит разрешение записывать копии в папку «${esc(C.name)}».</span><div class="actions"><button class="btn small primary" data-act="copy-perm">Разрешить</button></div></div>` : ''}
       ${C && C.err ? `<p class="neg small">Не получилось сделать копию на компьютере: ${esc(C.err)}</p>` : ''}
       <div class="actions"><button class="btn" data-act="copy-both">Сделать копию сейчас</button><button class="btn" data-act="restore-open">Восстановить из копии…</button><button class="btn" data-act="download">Скачать базу файлом</button></div>
@@ -3242,6 +3256,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     const hits = {};
     const list = rows.filter(({ o, t }) => {
       if (ui.filter === 'open' && o.doneDate) return false;
+      if (ui.filter === 'done' && !o.doneDate) return false;
       if (ui.filter === 'debt' && !(o.doneDate && t.debt > 5)) return false;
       if (ui.filter === 'wait' && !t.waiting) return false;
       if (ui.filter === 'ip' && !isIP(o)) return false;
@@ -3268,7 +3283,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
         <input id="q" class="search" type="search" placeholder="Поиск: клиент, авто, номер наряда, госномер, запчасть, артикул, бренд" value="${esc(ui.q)}" data-act="search" autocomplete="off">
         <button class="btn primary" data-act="new-order">+ Новый наряд</button>
       </div>
-      <div class="chips">${chip('open', 'В работе', counts.open)}${chip('debt', 'С долгом', counts.debt)}${chip('wait', 'Ждут запчасти', counts.wait)}${chip('ip', 'ИП', counts.ip)}${chip('all', 'Все', null)}</div>
+      <div class="chips">${chip('open', 'В работе', counts.open)}${chip('done', 'Сдан', rows.length - counts.open)}${chip('debt', 'С долгом', counts.debt)}${chip('wait', 'Ждут запчасти', counts.wait)}${chip('ip', 'ИП', counts.ip)}${chip('all', 'Все', null)}</div>
       ${shown.length ? `<ul class="orders">${shown.map(({ o, t }) => orderCard(o, t, hits[o.id])).join('')}</ul>` : `<p class="muted pad">${ui.filter === 'open' && !q ? 'Сейчас машин в работе нет.' : 'Ничего не нашлось.'}${q && ui.filter !== 'all' ? ' <button class="link small" data-act="filter" data-k="all">Искать во всех нарядах</button>' : ''}</p>`}
       ${list.length > shown.length ? `<button class="btn wide" data-act="more">Показать ещё (${list.length - shown.length})</button>` : ''}`;
   }
@@ -3525,7 +3540,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
           ${totBar(t)}
           <div><span>Работы</span><b>${rub(r2(t.works - o.works.filter(w => w.kind).reduce((a, w) => a + (w.sum || 0), 0)))}</b></div>
           <div><span>Запчасти</span><b>${rub(t.parts)}</b>${t.partsWait > 0 ? `<small class="muted" title="Запчасти с отметкой «НЕТ» — заказаны, но ещё не пришли. Они уже входят в сумму.">ещё не пришло: ${rub(t.partsWait)}</small>` : ''}</div>
-          ${(() => { const c = payCalc('ed'); return `<div class="big"><span>Всего</span><b>${rub(c.target)}</b>${c.rounded ? `<small class="muted">${fmt(c.base, 2)} → округлено</small>` : ''}</div>
+          ${(() => { const c = X.settledCredit[o.id] ? {target: t.total, rem: t.debt} : payCalc('ed'); return `<div class="big"><span>Всего</span><b>${rub(c.target)}</b>${c.rounded ? `<small class="muted">${fmt(c.base, 2)} → округлено</small>` : ''}</div>
           <div><span>Оплачено</span><b>${rub(t.paid)}</b></div>
           <div class="big ${c.rem > 0.004 ? 'neg' : c.rem < -0.004 ? 'pos' : ''}"><span>${c.rem < -0.004 ? 'Переплата' : 'Осталось'}</span><b>${rub(Math.abs(c.rem))}</b></div>`; })()}
           ${rndRowsHTML(o.works, 'ed')}
@@ -4927,8 +4942,27 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   }
   function roundBtns(t, where) {
     if (!(t.paid > 0) || t.debt > -0.01) return '';
+    if (where === 'ed' && isLockedM(S.monthOf(ui.editor.orig.doneDate))) {
+      return isRO() ? '' : '<div class="round-btns"><button class="btn small" data-act="settle-credit">Зачесть переплату без сдачи</button></div>';
+    }
     const n = nochAmount(where); if (!(n > 0.004)) return '';
     return `<div class="round-btns"><button class="btn small" data-act="rnd-tip" data-w="${where}" title="Клиент не взял сдачу — это доход СТО, в бланк не печатается">Без сдачи ${rub(n)}</button><span class="muted small">или «Вернуть клиенту» в оплатах</span></div>`;
+  }
+  function settleCredit(E) {
+    if (!E || isRO()) return;
+    if (editorDirty(E)) { toast('Сначала сохрани или отмени изменения наряда'); return; }
+    const o = D.orders.find(row => row.id === E.orig.id), date = S.todayISO();
+    if (!o || !isLockedM(S.monthOf(o.doneDate)) || isLockedM(S.monthOf(date))) { toast('Для зачёта нужен открытый текущий месяц'); return; }
+    const t = S.orderTotals(o, X), amount = r2(-t.debt);
+    if (amount <= 0) return;
+    const target = rndTarget(t.total);
+    const rounding = target != null && !X.settledCredit[o.id] && !o.works.some(w => w.kind) && !t.paysList.some(p => p.paymentRounding) ? Math.min(amount, r2(target - t.total)) : 0;
+    const tip = r2(amount - rounding);
+    if (!confirm(`Зачесть переплату по наряду ${numTxt(o)} на ${dshort(date)}?\nОкругление: ${rub(rounding)}\nБез сдачи: ${rub(tip)}\nВсего в «Наше»: ${rub(amount)}\nОстаток клиента: 0 ₽. Деньги уже получены.`)) return;
+    const entries = D.creditSettlements ||= [];
+    const sequence = entries.filter(row => row.oid === o.id).length + 1;
+    entries.push({ id: o.id + ':' + sequence, oid: o.id, date, rounding, tip, amount });
+    if (changed('Зачтена переплата по наряду ' + numTxt(o)) !== false) openOrder(o.id);
   }
   function roundApply(kind, where) {
     if (where === 'ed') {
@@ -5125,24 +5159,25 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const list = D.clients.map(p => {
       const st = X.cstat[p.id];
       const hay = low([p.name, p.nick, p.phone, String(p.phone || '').replace(/\D/g, ''), ...p.cars.map(c => c.car + ' ' + c.plate + ' ' + c.vin)].join(' '));
-      let od = 0; st.orders.forEach(o => { const t = S.orderTotals(o, X); if (o.doneDate && t.debt > 5) od += t.debt; });
+      let od = 0, credit = 0; st.orders.forEach(o => { const t = S.orderTotals(o, X); if (o.doneDate && t.debt > 5) od += t.debt; if (t.debt < 0) credit -= t.debt; });
       const sd = (X.salesByPerson[p.id] || []).reduce((a, g) => a + (g.debt > 5 ? g.debt : 0), 0);
-      return { p, st, hay, od: r2(od), sd: r2(sd), debt: r2(od + sd) };
+      for (const sale of X.salesByPerson[p.id] || []) if (sale.debt < 0) credit -= sale.debt;
+      return { p, st, hay, credit: r2(credit), od: r2(od), sd: r2(sd), debt: r2(od + sd) };
     }).filter(r => qVars(q).some(qq => qq.split(' ').filter(Boolean).every(t => r.hay.includes(t))));
     const nDebt = list.filter(r => r.debt > 5).length;
-    const shown = ui.clDebt ? list.filter(r => r.debt > 5).sort((a, b) => b.debt - a.debt) : list.sort((a, b) => (b.st.last || '').localeCompare(a.st.last || ''));
+    const shown = ui.clCredit ? list.filter(r => r.credit > 0).sort((a,b) => b.credit - a.credit) : ui.clDebt ? list.filter(r => r.debt > 5).sort((a, b) => b.debt - a.debt) : list.sort((a, b) => (b.st.last || '').localeCompare(a.st.last || ''));
     const lim = ui.climit || 60;
     return `<div class="toolbar"><input id="cq" class="search" type="search" placeholder="Поиск: имя, прозвище, машина, номер, VIN, телефон" value="${esc(ui.cq || '')}" data-act="cl-search" autocomplete="off"><button class="btn primary" data-act="cl-new">+ Клиент</button></div>
-      <div class="toolbar"><label class="chk-line"><input type="checkbox" data-cldebt="1" ${ui.clDebt ? 'checked' : ''}> Только с долгом <span class="muted">(${nDebt})</span></label>${ui.clDebt ? `<span class="muted small">всего должны: <b class="neg">${rub(shown.reduce((a, r) => a + r.debt, 0))}</b></span>` : ''}</div>
+      <div class="toolbar"><label class="chk-line"><input type="checkbox" data-cldebt="1" ${ui.clDebt ? 'checked' : ''}> С долгом <span class="muted">(${nDebt})</span></label><label class="chk-line"><input type="checkbox" data-clcredit="1" ${ui.clCredit ? 'checked' : ''}> С переплатой <span class="muted">(${list.filter(r => r.credit > 0).length})</span></label>${ui.clDebt ? `<span class="muted small">всего должны: <b class="neg">${rub(shown.reduce((a, r) => a + r.debt, 0))}</b></span>` : ''}</div>
       <p class="muted small">Клиентов: ${fmt(shown.length)}. Клиент — это человек (имя + прозвище), у него может быть несколько машин.</p>
-      <ul class="clients">${shown.slice(0, lim).map(({ p, st, od, sd }) => {
+      <ul class="clients">${shown.slice(0, lim).map(({ p, st, od, sd, credit }) => {
         const debt = od + sd, dtip = [od > 5 ? 'наряды ' + rub(od) : '', sd > 5 ? 'покупки без наряда ' + rub(sd) : ''].filter(Boolean).join(', ');
         const open = ui.openRows.has(p.id);
         return `<li class="${open ? 'is-open' : ''}"><div class="client" role="button" tabindex="0" aria-expanded="${open}" data-act="toggle-row" data-id="${esc(p.id)}">
           <span class="arr" aria-hidden="true">${open ? '▾' : '▸'}</span>
           <span class="c-name"><b>${esc(p.name)}</b>${p.nick ? ' <span class="nick">' + esc(p.nick) + '</span>' : ''}${p.phone ? '<span class="muted small">' + esc(p.phone) + '</span>' : ''}</span>
           <span class="c-cars">${p.cars.map(c => `<span class="car-chip">${esc(c.car || 'без названия')}${c.plate ? ' ' + plate(c.plate) : ''}</span>`).join('') || '<span class="muted small">машин нет</span>'}</span>
-          <span class="c-meta muted small">нарядов ${st.count}${st.last ? ' · был ' + dshort(st.last) : ''}${debt > 5 ? ` · <span class="neg" title="${esc(dtip)}">долг ${rub(debt)}</span>${ui.clDebt ? ` <span class="muted">(${esc(dtip)})</span>` : ''}` : ''}</span>
+          <span class="c-meta muted small">нарядов ${st.count}${credit ? ` · переплата ${rub(credit)}` : ''}${st.last ? ' · был ' + dshort(st.last) : ''}${debt > 5 ? ` · <span class="neg" title="${esc(dtip)}">долг ${rub(debt)}</span>${ui.clDebt ? ` <span class="muted">(${esc(dtip)})</span>` : ''}` : ''}</span>
         </div>${open ? clientDetail(p, st) : ''}</li>`;
       }).join('')}</ul>
       ${shown.length > lim ? `<button class="btn wide" data-act="cl-more">Показать ещё (${shown.length - lim})</button>` : ''}`;
@@ -6389,6 +6424,10 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       const person = p.cid && X.clientById[p.cid];
       add((order ? orderWho(order) : person ? label(person) : [p.client, p.note].filter(Boolean).join(' ')) || 'Без имени', p.sum);
     });
+    for (const entry of D.creditSettlements || []) if (S.monthOf(entry.date) === month) {
+      const name = orderWho(X.ordersById[entry.oid] || {}) || 'Без имени';
+      add(name, entry.rounding); add(name, entry.tip);
+    }
     const rows = [...clients].sort((a,b) => b[1] - a[1]).map(([name, amount]) =>
       `<div class="rl"><span>${esc(name)}</span><b>${rub(amount)}</b></div>`).join('');
     const sum = [...clients.values()].reduce((a,b) => a+b, deductions);
@@ -6930,6 +6969,7 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
     if (typeof window.showDirectoryPicker !== 'function') return `<p class="muted small">Ежедневные копии работают в Chrome или Edge. Здесь можно делать копию вручную: Настройки → «Сделать копию базы».</p>`;
     if (!C) return `<p class="small">${cloud ? 'Страховка на случай проблем с браузером или Яндексом: программа будет держать копию базы обычным файлом в выбранной папке этого компьютера (переписывает через пару минут после изменений) и раз в день класть туда копию с датой, хранит последние ' + COPY_KEEP + '. Удобно выбрать папку в облаке Mail.ru — тогда будет ещё одна копия в облаке. ' : compact ? 'Ежедневные копии не настроены. ' : 'Раз в день программа кладёт полную копию базы в выбранную папку и хранит последние ' + COPY_KEEP + '. Удобно сделать папку «Копии» рядом с файлом базы. '}</p><div class="actions"><button class="btn small primary" data-act="copy-pick">Выбрать папку для копий…</button></div>`;
     return `${cloud ? `<p class="small">Страховочная копия базы на этом компьютере: <b>«${esc(C.name)}/${MIRROR_NAME}»</b> · ${C.mirrorAt ? 'обновлена ' + C.mirrorAt.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : 'ещё не записана'}. Переписывается через пару минут после изменений.</p>` : ''}<p class="small">Папка копий: <b>«${esc(C.name)}»</b>${C.last ? ` · последняя: ${esc(C.last.replace(/^(AGservice|СТО)-база |\.json$/g, ''))}` : ''}${C.count ? ` · всего ${C.count} (хранятся последние ${COPY_KEEP})` : ''}</p>
+      ${pcBackupStatus()}
       ${C.needPerm ? `<div class="note"><span>Браузер просит разрешение записывать копии в папку «${esc(C.name)}».</span><div class="actions"><button class="btn small primary" data-act="copy-perm">Разрешить</button></div></div>` : ''}
       ${C.err ? `<p class="neg small">Не получилось сделать копию: ${esc(C.err)}</p>` : ''}
       <div class="actions">${compact ? '' : '<button class="btn small" data-act="copy-now">Сделать копию сейчас</button><button class="btn small ghost" data-act="copy-pick">Другая папка…</button>'}<button class="btn small" data-act="copy-restore">Восстановить из копии…</button></div>`;
@@ -6957,7 +6997,7 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
       const delG = jRecs(e).some(x => x.t === '-' && groupOf(x.k, x.old) === g && !x.now && (x.k !== 'parts' || gKind(g) !== 'o' || jRecs(e).some(y => y.k === 'orders' && y.t === '-')));
       const isAsk = A && A.id === e.id && A.g === g;
       return `<li><span class="lg-t">${hm(e.at)}</span><div class="lg-ph">${cut.length ? `<ul>${cut.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : `<span class="muted">${esc(e.label)}</span>`}${ph.length > cut.length ? `<button class="link small" data-act="log-all" data-id="${esc(e.id)}">ещё ${ph.length - cut.length}</button>` : ''}
-        ${isAsk ? jAskHTML(g, e) : `<div class="lg-acts">${delG ? `<button class="btn small" data-act="j-ask" data-g="${esc(g)}" data-id="${esc(e.id)}" data-rm="1">Восстановить</button>` : `<button class="link small" data-act="j-ask" data-g="${esc(g)}" data-id="${esc(e.id)}" title="Вернуть только эту запись к тому, как она была до ${hm(e.at)}. Остальное не тронется.">Вернуть как было до ${hm(e.at)}</button>`}</div>`}</div></li>`;
+        ${e.syncAudit ? '' : isAsk ? jAskHTML(g, e) : `<div class="lg-acts">${delG ? `<button class="btn small" data-act="j-ask" data-g="${esc(g)}" data-id="${esc(e.id)}" data-rm="1">Восстановить</button>` : `<button class="link small" data-act="j-ask" data-g="${esc(g)}" data-id="${esc(e.id)}" title="Вернуть только эту запись к тому, как она была до ${hm(e.at)}. Остальное не тронется.">Вернуть как было до ${hm(e.at)}</button>`}</div>`}</div></li>`;
     };
     const jLockedFor = (g, e) => { const { steps } = jSteps(g, e.id, A.rm), rel = A.rel === false ? [] : jRelated(g, steps); return jClosedMonths([g].concat(rel), steps).some(isLockedM); };
     const relHTML = (g, e) => {
@@ -7485,6 +7525,7 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
       case 'late-pay': if (E) latePaymentDialog(E); break;
       case 'save-order': saveOrder(); break;
       case 'rnd-disc': roundApply('disc', b.dataset.w); break;
+      case 'settle-credit': settleCredit(E); break;
       case 'rnd-tip': roundApply('tip', b.dataset.w); break;
       case 'add-work': addWork(); E.edRow = { t: 'w', i: E.order.works.length - 1 }; paintEditor(); focusLast('[data-w][data-k="name"]'); break;
       case 'del-work': E.order.works.splice(+b.dataset.i, 1); E.edRow = null; paintEditor(); break;
@@ -7796,7 +7837,8 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
     if (el.dataset.ccdate) { ui.cashChkDate = el.value; return; }
     if (el.dataset.cctime) { ui.cashChkTime = el.value; return; }
     if (el.dataset.fxname) { ui.fxName = el.value; return; }
-    if (el.dataset.cldebt) { ui.clDebt = el.checked; render(); return; }
+    if (el.dataset.clcredit) { ui.clCredit = el.checked; ui.clDebt = false; ui.climit = 60; render(); return; }
+    if (el.dataset.cldebt) { ui.clDebt = el.checked; ui.clCredit = false; ui.climit = 60; render(); return; }
     if (el.dataset.wsel) { ui.waitSel = ui.waitSel || new Set(); if (el.checked) ui.waitSel.add(el.dataset.wsel); else ui.waitSel.delete(el.dataset.wsel); render(); return; }
     if (el.dataset.wday) { ui.waitSel = ui.waitSel || new Set(); el.dataset.wday.split(',').forEach(id => el.checked ? ui.waitSel.add(id) : ui.waitSel.delete(id)); render(); return; }
     if (el.dataset.ssel) { ui.stockSel = ui.stockSel || new Set(); if (el.checked) ui.stockSel.add(el.dataset.ssel); else ui.stockSel.delete(el.dataset.ssel); render(); return; }
@@ -8214,6 +8256,49 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
     return JSON.parse(JSON.stringify(mine, (k,v) =>
       ['id','blk','link','partId','orderId','payId'].includes(k) && aliases.has(v) ? aliases.get(v) : v));
   }
+  function chooseSyncValue(label, local, remote) {
+    const describe = value => {
+      if (value === undefined) return 'удалено';
+      if (value === null || value === '') return 'не заполнено';
+      if (typeof value !== 'object') return String(value);
+      return JSON.stringify(value);
+    };
+    const choice = prompt(`Одновременно изменено: ${label}\n1 — на этом устройстве: ${describe(local)}\n2 — на Яндекс Диске: ${describe(remote)}\nВведи 1 или 2. Отмена отложит синхронизацию.`);
+    if (choice === '1') return local;
+    if (choice === '2') return remote;
+    throw new Error('Синхронизация отложена: нужно выбрать версию записи.');
+  }
+  function mergeFinancialRows(base, local, remote, collection) {
+    const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+    const keyed = rows => new Map(rows.map(row => [row.id, row]));
+    function mergeValue(before, mine, theirs, label, field) {
+      if (same(mine, theirs) || same(before, theirs)) return mine;
+      if (same(before, mine)) return theirs;
+      if (field === 'works' && [before || [], mine, theirs].every(rows => Array.isArray(rows) && rows.every(r => r?.id) && keyed(rows).size === rows.length)) {
+        return mergeList(before || [], mine, theirs, label);
+      }
+      if ([before, mine, theirs].every(v => v && typeof v === 'object' && !Array.isArray(v))) {
+        const result = {};
+        for (const key of new Set([...Object.keys(mine), ...Object.keys(theirs), ...Object.keys(before)])) {
+          const value = mergeValue(before[key], mine[key], theirs[key], label + ' · ' + (LOG_F[key] || key), key);
+          if (value !== undefined) result[key] = value;
+        }
+        return result;
+      }
+      return chooseSyncValue(label, mine, theirs);
+    }
+    function mergeList(b,m,t,label) {
+      const B = keyed(b), M = keyed(m), T = keyed(t), result = [];
+      for (const id of new Set([...T.keys(), ...M.keys()])) {
+        const row = M.get(id) || T.get(id);
+        const title = row.num ?? row.name ?? id;
+        const value = mergeValue(B.get(id), M.get(id), T.get(id), label + ' ' + title);
+        if (value !== undefined) result.push(value);
+      }
+      return result;
+    }
+    return mergeList(base, local, remote, LOG_COLL[collection]);
+  }
   function merge3(base, mine, theirs) {
     let disputes = 0;
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -8223,6 +8308,9 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
       const B = base[k], M = mine[k], T = theirs[k];
       if (same(M, B)) { out[k] = T === undefined ? M : T; return; }
       if (same(T, B)) { out[k] = M; return; }
+      if (['orders', 'pays', 'parts'].includes(k) && idArr(M) && idArr(T)) {
+        out[k] = mergeFinancialRows(B || [], M, T, k); return;
+      }
       if (idArr(M) && idArr(T)) {
         const bm = new Map((idArr(B) ? B : []).map(r => [r.id, r])), mm = new Map(M.map(r => [r.id, r]));
         const res = T.slice(), pos = new Map(res.map((r, i) => [r.id, i]));
@@ -8256,6 +8344,45 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
     return { data: out, disputes };
   }
 
+  function syncMoneyRows(data) {
+    const rows = new Map(), orders = new Map((data.orders || []).map(o => [o.id, o.num]));
+    function add(key, name, amount, num) {
+      rows.set(key, {name, amount, order: num == null ? '' : ' · наряд № ' + num});
+    }
+    for (const p of data.pays || []) {
+      add('pay:' + p.id, 'Оплата', p.amount, p.order);
+      if (p.paymentRounding) add('pay-round:' + p.id, 'Округление', p.paymentRounding, p.order);
+    }
+    for (const o of data.orders || []) for (const w of o.works || []) {
+      if (RND_LBL[w.kind]) add('work:' + o.id + ':' + w.id, RND_LBL[w.kind], w.sum, o.num);
+    }
+    for (const p of data.parts || []) {
+      if (RND_LBL[p.kind]) add('part:' + p.id, RND_LBL[p.kind], p.sum, p.order);
+    }
+    for (const row of data.creditSettlements || []) {
+      for (const [field, label] of [['rounding','Округление'], ['tip','Без сдачи']]) {
+        if (row[field]) add(field + ':' + row.id, label, row[field], orders.get(row.oid));
+      }
+    }
+    return rows;
+  }
+  function auditMoneySync(result, sources) {
+    const after = syncMoneyRows(result), info = [];
+    for (const [source, data] of sources) {
+      if (!data) continue;
+      const before = syncMoneyRows(data);
+      for (const [key, prev] of before) {
+        const next = after.get(key);
+        if (next && next.amount === prev.amount && next.name === prev.name && next.order === prev.order) continue;
+        const old = prev.name + prev.order + ' ' + rub(prev.amount);
+        const value = next ? next.name + next.order + ' ' + rub(next.amount) : 'запись удалена';
+        info.push({k: 'pays', p: 'Синхронизация (' + source + '): ' + old + ' → ' + value});
+      }
+    }
+    if (!info.length) return false;
+    (result.log ||= []).push({id: uid('l'), at: new Date().toISOString(), label: 'Синхронизация денежных записей', syncAudit: true, info});
+    return true;
+  }
   function cloudStateSave(base) {
     const entries = [
       ['cl.cur', JSON.stringify(D)],
@@ -8303,23 +8430,27 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
         else {
           cl.busy = 'Скачиваю базу с Диска…'; paintStatus();
           const theirsJson = await yaGet(CLOUD_FILE), theirs = JSON.parse(theirsJson);
+          if (ui.editor || ui.sale) { cl.deferred = true; return; }
           if (cl.pending && D) {
             const baseJson = cl.baseJson || await idb.get('cl.base');
+            if (ui.editor || ui.sale) { cl.deferred = true; return; }
             const baseObj = baseJson ? JSON.parse(baseJson) : {}, mineObj = reconcileRepeats(baseObj, clone(D), theirs);
             const { data, disputes } = merge3(baseObj, mineObj, theirs);
             const renum = mergeRenum(baseObj, mineObj, theirs, data);
-            D = normalize(data); reindex(); histReset();
+            auditMoneySync(data, [['на устройстве', D], ['на Диске', theirs]]);
+            D = normalize(data); logTrim(); reindex(); histReset();
             if (renum.length) ui.renumNote = renum;
             cl.baseMd5 = meta.md5; cl.baseJson = theirsJson;
             await cloudStateSave(theirsJson);
             await cloudUpload(meta?.md5 || null);
             toast('Объединил с изменениями с другого устройства' + (disputes ? ` (спорных записей: ${disputes} — оставил вариант с этого устройства)` : '') + (renum.length ? '. Номера нарядов: ' + renum.map(r => '№ ' + r[0] + ' → № ' + r[1]).join(', ') : ''), 9000);
-            if (renum.length) render();
+            render();
           } else if (ui.editor || ui.sale) { cl.deferred = true; }
           else {
             const first = !D;
-            D = normalize(theirs); reindex(); histReset();
-            cl.baseMd5 = meta.md5; cl.baseJson = theirsJson; cl.pending = false; cl.last = new Date(); dirty = false;
+            const audited = auditMoneySync(theirs, [['на устройстве', D]]);
+            D = normalize(theirs); logTrim(); reindex(); histReset();
+            cl.baseMd5 = meta.md5; cl.baseJson = theirsJson; cl.pending = audited; cl.last = new Date(); dirty = audited; if (audited) cl.again = true;
             cl.busy = 'Сохраняю копию на устройстве…'; paintStatus();
             await cloudStateSave(theirsJson);
             if (ui.cdraft) { const c = ui.cdraft.id && D.clients.find(x => x.id === ui.cdraft.id); ui.cdraft = c ? clone(c) : null; }
@@ -8334,8 +8465,8 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
       clearTimeout(cl.timer); cl.timer = setTimeout(cloudSync, 30000);
     } finally {
       cl.busy = false;
+      paintStatus();
     }
-    paintStatus();
     if (cl.needLogin) render();
     if (cl.again) { cl.again = false; setTimeout(cloudSync, 300); }
   }
