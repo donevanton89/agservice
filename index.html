@@ -286,11 +286,17 @@ ul.plain.ret-rows > li.sel { background: var(--accent-soft); }
 }
 
 .order-head { display: grid; grid-template-columns: 1fr auto 1fr; }
+.order-head h2 { align-items: center; white-space: nowrap; }
+.order-head h2 .o-num { align-self: center; padding-top: 0; }
 .order-head > button { justify-self: start; }
 .order-tools { display: flex; justify-self: end; align-items: center; gap: 6px; }
 @media (max-width: 860px) {
   .order-head { grid-template-columns: auto 1fr; }
   .order-head h2 { grid-column: 1 / -1; grid-row: 1; font-size: 16px; }
+}
+
+@media (max-width: 360px) {
+  .order-head h2, .order-head h2 .o-num { font-size: 14px; }
 }
 
 .scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
@@ -3530,7 +3536,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     <div class="sheet" role="dialog" aria-modal="true" aria-label="Заказ-наряд">
       <header class="sheet-head order-head">
         <button class="btn ghost hb" data-act="close-editor" aria-label="Закрыть"><span class="hl">Закрыть</span><span class="hi" aria-hidden="true">✕</span></button>
-        <h2>Заказ-наряд <span class="o-num big">${orderNumberHTML(o)}</span></h2>
+        <h2>Заказ-наряд <span class="o-num big">${esc(prelimLabel(o) ? 'Предварительный ' + prelimLabel(o) : numTxt(o))}</span></h2>
         <div class="order-tools">
         <button class="btn ghost small dens-t" data-act="dense-toggle" title="Вид строк работ и запчастей">${ui.dense ? 'Подробно' : 'Компактно'}</button>
         ${eyeBtn()}
@@ -3659,7 +3665,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       </div>
     </div>`);
     if (E.orig.finalized) {
-      host.querySelectorAll('.sheet-body button, .sheet-body input, .sheet-body select, .sheet-body textarea, [data-act="save-order"]').forEach(el => el.disabled = true);
+      host.querySelectorAll('.sheet-body button:not([data-act="go-client"]), .sheet-body input, .sheet-body select, .sheet-body textarea, [data-act="save-order"]').forEach(el => el.disabled = true);
       host.querySelector('[data-act="reopen"]').disabled = false;
       host.querySelector('.sheet-body').insertAdjacentHTML('afterbegin', '<div class="note">🔒 Наряд закрыт для редактирования.</div>');
     }
@@ -7659,7 +7665,7 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
       case 's-more': ui.slimit = (ui.slimit || 40) + 60; render(); break;
       case 'toggle-row': { const id = b.dataset.id; if (ui.openRows.has(id)) ui.openRows.delete(id); else ui.openRows.add(id); render(); break; }
       case 'close-editor': requestFormClose('editor'); break;
-      case 'go-client': { const E = ui.editor; if (!E) break; if (editorDirty(E)) { E.goClient = b.dataset.id; paintEditor(); break; } goClient(b.dataset.id); break; }
+      case 'go-client': { const E = ui.editor; if (!E) break; if (!E.orig.finalized && editorDirty(E)) { E.goClient = b.dataset.id; paintEditor(); break; } goClient(b.dataset.id); break; }
       case 'go-client-cancel': if (ui.editor) { ui.editor.goClient = null; paintEditor(); } break;
       case 'go-client-nosave': { const id = ui.editor && ui.editor.goClient; if (id) goClient(id); break; }
       case 'go-client-save': { const id = ui.editor && ui.editor.goClient; if (!id) break; ui.editor.goClient = null; saveOrder(id); break; }
