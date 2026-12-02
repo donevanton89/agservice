@@ -2536,7 +2536,15 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     try {
       const prev = JSON.parse(prevJson), rev = {}, info = [], cnt = {};
       const M = jgBuild(); (prev.orders || []).forEach(o => { if (o && o.num != null && !M.num[o.num]) M.num[o.num] = o.id; }); (prev.parts || []).forEach(p => { if (p && p.link && p.order == null && !M.link[p.link]) M.link[p.link] = low(p.client || '').startsWith('сто') ? 'x:' + p.link : 's:' + (p.blk || p.id); });
-      const add = (k, t, r, f) => { cnt[k] = cnt[k] || { '+': 0, '-': 0, '~': 0 }; cnt[k][t]++; if (t === '~' && Array.isArray(f) && !f.length && (k === 'orders' || k === 'parts' || k === 'pays')) return; if (info.length < 40) { let g = null, p = null; try { g = Array.isArray(D[k]) || Array.isArray(prev[k]) ? groupOf(k, r) : 'cfg:' + k; p = jPhrase(k, t, r, f); } catch (er) {} info.push({ k, t, n: logName(k, r), f, g, p }); } };
+      const add = (k, t, r, f) => { cnt[k] = cnt[k] || { '+': 0, '-': 0, '~': 0 }; cnt[k][t]++; if (t === '~' && Array.isArray(f) && !f.length && (k === 'orders' || k === 'parts' || k === 'pays')) return; if (info.length < 40) { let g = null, p = null; try { g = Array.isArray(D[k]) || Array.isArray(prev[k]) ? groupOf(k, r) : 'cfg:' + k; p = jPhrase(k, t, r, f);
+        if (k === 'orders' && t === '~' && f?.some(field => field[0] === 'работы')) {
+          const old = prev.orders.find(o => o.id === r.id);
+          const details = workChanges(old.works || [],r.works || []);
+          if (details.length) {
+            const rest = f.filter(field => field[0] !== 'работы');
+            p = details.concat(rest.length ? [jPhrase(k,t,r,rest)] : []).join('; ');
+          }
+        } } catch (er) {} info.push({ k, t, n: logName(k, r), f, g, p }); } };
       const KO = ['clients', 'orders', 'parts', 'pays'];
       [...new Set([...Object.keys(prev), ...Object.keys(D)])].sort((a, b) => (KO.indexOf(a) + 1 || 9) - (KO.indexOf(b) + 1 || 9)).forEach(k => {
         if (k === 'log') return;
@@ -2736,6 +2744,41 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     return logCollection(k) + (fx || ': изменено');
   }
   /* фразы правки — по группе g (или все) */
+  function workChanges(before, after) {
+    const title = w => w.kind === 'rnd' ? 'Округление' : w.kind === 'noch' ? 'Без сдачи' : w.name || 'Работа без названия';
+    const desc = w => '«' + title(w) + '» (' + rub(w.sum || 0) + ')';
+    const key = w => w.id || JSON.stringify(w);
+    const remaining = after.slice(), phrases = [];
+    for (const old of before) {
+      const n = remaining.findIndex(w => key(w) === key(old));
+      if (n < 0) { phrases.push('Удалена строка ' + desc(old)); continue; }
+      const [row] = remaining.splice(n,1);
+      const fields = logFields(old,row,'works');
+      if (fields.length) phrases.push('«' + title(old) + '»: ' + fields.map(([field,a,b]) =>
+        field + ' ' + a + ' → ' + b).join(', '));
+    }
+    for (const row of remaining) phrases.push('Добавлена строка ' + desc(row));
+    if (!phrases.length && before.map(key).join('|') !== after.map(key).join('|')) phrases.push('Изменён порядок работ');
+    return phrases;
+  }
+  function historicWorkChanges(e, item) {
+    const id = item.g?.slice(2);
+    const old = e.rev?.orders?.ch?.find(o => o.id === id);
+    if (!old || !Array.isArray(old.works)) return [];
+    const pos = D.log.indexOf(e);
+    if (pos < 0) return [];
+    for (let n = pos + 1; n < D.log.length; n++) {
+      const next = D.log[n];
+      if (!next.rev) return [];
+      const rev = next.rev.orders;
+      if (!rev) continue;
+      const row = rev.ch?.find(o => o.id === id) || rev.rm?.find(x => x.r.id === id)?.r;
+      if (row) return workChanges(old.works,row.works || []);
+      if (!rev.ch || rev.ad?.includes(id)) return [];
+    }
+    const row = X.ordersById[id];
+    return row ? workChanges(old.works,row.works || []) : [];
+  }
   function jPhrases(e, g) {
     const items = e.info || [];
     const out = [];
@@ -2749,6 +2792,10 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       } else if (i.p) {
         // В старых фразах значения и названия самих записей оставляем как ввёл пользователь.
         let phrase = i.p;
+        if (i.k === 'orders' && i.f?.some(field => field[0] === 'работы') && /работы изменены|работы: \d+ шт\./.test(phrase)) {
+          const details = historicWorkChanges(e,i);
+          if (details.length) phrase = phrase.replace(/работы изменены|работы: \d+ шт\. → \d+ шт\./, () => details.join('; '));
+        }
         (i.f || []).forEach(([name], index) => {
           if (name === fields[index][0]) return;
           for (const sep of [': ', '; ']) phrase = phrase.replace(sep + name + ': ', () => sep + fields[index][0] + ': ');
