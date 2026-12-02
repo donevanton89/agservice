@@ -285,6 +285,14 @@ ul.plain.ret-rows > li.sel { background: var(--accent-soft); }
   .cr-w:not(.editing) { grid-template-columns: 18px minmax(0, 1fr) auto 28px; }
 }
 
+.order-head { display: grid; grid-template-columns: 1fr auto 1fr; }
+.order-head > button { justify-self: start; }
+.order-tools { display: flex; justify-self: end; align-items: center; gap: 6px; }
+@media (max-width: 860px) {
+  .order-head { grid-template-columns: auto 1fr; }
+  .order-head h2 { grid-column: 1 / -1; grid-row: 1; font-size: 16px; }
+}
+
 .scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
 .tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 .tbl th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 9px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; background: var(--surface-2); }
@@ -3288,7 +3296,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     const counts = { open: 0, done: 0, debt: 0, wait: 0, ip: 0 };
     /* «ИП» — наряды с оплатой по чеку (у новых есть официальный номер 26/…) */
     const rcNums = new Set(D.pays.filter(p => p.receipt === true && (+p.amount || 0) > 0 && p.order != null).map(p => p.order));
-    const isIP = o => !!o.docNum || (o.num != null && rcNums.has(o.num));
+    const isIP = o => !!o.docNum || !!prelimLabel(o) || (o.num != null && rcNums.has(o.num));
     rows.forEach(({ o, t }) => { if (o.doneDate) counts.done++; else if (!o.completedDate || t.debt <= 0) counts.open++; if ((o.completedDate || o.doneDate) && t.debt > 0) counts.debt++; if (t.waiting) counts.wait++; if (isIP(o)) counts.ip++; });
     const hits = {};
     const list = rows.filter(({ o, t }) => {
@@ -3300,7 +3308,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       if (ui.filter === 'ip' && !isIP(o)) return false;
       if (!q) return true;
       /* поиск внутри выбранного фильтра: клиент, машина, номер, а также запчасти (артикул, название, бренд) */
-      const head = [o.num, o.docNum, o.preliminaryNum, o.client, o.car, o.plate, o.vin, o.phone, o.note].join(' ').toLowerCase();
+      const head = [o.num, o.docNum, o.preliminaryNum, prelimLabel(o), o.client, o.car, o.plate, o.vin, o.phone, o.note].join(' ').toLowerCase();
       const parts = o.num != null ? X.partsByOrder[o.num] || [] : [];
       for (const qq of qVars(q)) {
         const words = qq.split(/\s+/);
@@ -3331,7 +3339,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     const open = ui.openRows.has(o.id);
     return `<li class="${open ? 'is-open' : ''}"><div class="order" role="button" tabindex="0" aria-expanded="${open}" data-act="toggle-row" data-id="${esc(o.id)}">
       <span class="arr" aria-hidden="true">${open ? '▾' : '▸'}</span>
-      <span class="o-num">${esc(numTxt(o))}</span>
+      <span class="o-num">${orderNumberHTML(o)}</span>
       <span class="o-main"><b>${clientLink(X.clientById[o.cid] || personOf(o.client,o.note), orderWho(o) || 'Без имени')}</b><span class="muted">${esc(o.car)}</span>${hp && hp.length ? `<span class="hit small">${hp.slice(0, 3).map(p => esc([p.art, p.name, p.brand].filter(Boolean).join(' · '))).join('; ')}${hp.length > 3 ? ' и ещё ' + (hp.length - 3) : ''}</span>` : ''}</span>
       <span class="o-plate">${plate(o.plate)}</span>
       <span class="o-meta"><span class="order-statuses"><span class="pill ${st[0]}">${st[1]}</span>${t.waiting ? `<span class="pill st-wait">нет запчастей: ${t.waiting}</span>` : ''}</span><span class="muted small o-date">${date || ''}</span></span>
@@ -3473,13 +3481,15 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     host.hidden = false; document.body.classList.add('locked');
     setHTML(host, `
     <div class="sheet" role="dialog" aria-modal="true" aria-label="Заказ-наряд">
-      <header class="sheet-head">
+      <header class="sheet-head order-head">
         <button class="btn ghost hb" data-act="close-editor" aria-label="Закрыть"><span class="hl">Закрыть</span><span class="hi" aria-hidden="true">✕</span></button>
-        <h2>Заказ-наряд <span class="o-num big">${esc(numTxt(o))}</span></h2>
+        <h2>Заказ-наряд <span class="o-num big">${orderNumberHTML(o)}</span></h2>
+        <div class="order-tools">
         <button class="btn ghost small dens-t" data-act="dense-toggle" title="Вид строк работ и запчастей">${ui.dense ? 'Подробно' : 'Компактно'}</button>
         ${eyeBtn()}
         <button class="btn hb" data-act="print-draft" title="Печать заказ-наряда" aria-label="Печать"><span class="hl">Печать</span><svg class="hi" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M7 9V3h10v6M7 17H4v-7h16v7h-3M7 14h10v7H7z"/></svg></button>
         <button class="btn primary" data-act="save-order">Сохранить</button>
+        </div>
       </header>
       <div class="sheet-body">
         ${E.err ? `<div class="note bad">${esc(E.err)}</div>` : ''}${(() => { const sv = D.orders.find(x => x.id === o.id), m = sv && sv.doneDate ? S.monthOf(sv.doneDate) : null; return m && isLockedM(m) ? `<div class="note">🔒 <span><b>${esc(S.monthLabel(m))} закрыт</b> — наряд только для просмотра. Принять оплату долга сегодняшним днём можно. Исправить сам наряд: «Отчёт» → «Открыть для правки».</span></div>` : ''; })()}
@@ -3593,7 +3603,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
 
         <div class="actions">
           ${o.doneDate ? `<button class="btn" data-act="reopen">Вернуть в работу</button>`
-            : `${o.completedDate ? '<button class="btn" data-act="reopen">Вернуть в работу</button>' : ''}${clientCreditAction(o,t)}<button class="btn ok" data-act="close-order" ${o.completedDate && isLockedM(NOW_M()) ? 'disabled' : ''}>${o.completedDate ? 'Закрыть наряд' : 'Выполнен'}</button>`}
+            : `${o.completedDate ? '<button class="btn" data-act="reopen">Вернуть в работу</button>' : ''}${clientCreditAction(o,t)}<button class="btn ok" data-act="close-order">${o.completedDate ? 'Закрыть наряд' : 'Выполнен'}</button>`}
           <span class="grow"></span>
           ${E.isNew ? '' : E.confirmDelete
             ? `<span class="small">Удалить наряд со всеми запчастями и оплатами?</span><button class="btn danger" data-act="delete-order">Да, удалить</button><button class="btn ghost" data-act="cancel-delete">Нет</button>`
@@ -4328,7 +4338,12 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     o.num = o.docNum;
     return o.docNum;
   }
-  const numTxt = o => o.docNum || (!o.doneDate && o.preliminaryNum && 'Предварительный ' + o.preliminaryNum) || (o.num != null ? '№ ' + o.num : 'б/н');
+  const prelimLabel = o => !o.doneDate && !o.docNum && o.preliminaryNum ? o.preliminaryNum.replace(/\/0+(?=\d{2,}$)/, '/') : '';
+  const numTxt = o => o.docNum || (prelimLabel(o) && 'Предв. ' + prelimLabel(o)) || (o.num != null ? '№ ' + o.num : 'б/н');
+  function orderNumberHTML(o) {
+    const number = prelimLabel(o);
+    return number ? 'Предв.<br>' + esc(number) : esc(numTxt(o));
+  }
   /* «Клиент дал» вписано, но кнопку не нажали — при сохранении записываем всю сумму (переплата остаётся за клиентом) */
   function calcAutoCommit(where) {
     const X0 = where === 'ed' ? ui.editor : ui.sale, C = X0 && X0.calc;
@@ -4344,7 +4359,27 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const src = t.debt > 0 && !ui.editor.isNew && creditSource(o);
     return src ? `<button class="btn" data-act="apply-client-credit">Зачесть из наряда № ${esc(numTxt(src))} · ${rub(Math.min(t.debt,-S.orderTotals(src,X).debt))}</button>` : '';
   }
-  function saveOrder(clientToOpen, closeAfterSave = false) {
+  function chooseOrderClosingDate(o, credit, finish) {
+    const dlg = document.createElement('dialog');
+    dlg.className = 'close-draft';
+    dlg.setAttribute('aria-labelledby','close-order-title');
+    dlg.innerHTML = `<form><h3 id="close-order-title">Закрыть наряд</h3>
+      <label class="f">Дата закрытия<input type="date" required min="${esc(o.start || '')}" value="${S.todayISO()}"></label>
+      ${credit > 0 ? `<p>На балансе клиента останется ${rub(credit)}.</p>` : ''}
+      <div class="actions"><button class="btn primary">Закрыть наряд</button><button type="button" class="btn ghost">Отмена</button></div></form>`;
+    const date = dlg.querySelector('input');
+    date.oninput = () => date.setCustomValidity('');
+    dlg.querySelector('form').onsubmit = e => {
+      e.preventDefault();
+      if (isLockedM(S.monthOf(date.value))) { date.setCustomValidity('Этот месяц закрыт для правки.'); date.reportValidity(); return; }
+      dlg.close(date.value);
+    };
+    dlg.querySelector('[type=button]').onclick = () => dlg.close();
+    dlg.addEventListener('keydown', e => e.stopPropagation());
+    dlg.onclose = () => { dlg.remove(); finish(dlg.returnValue); };
+    document.body.append(dlg); dlg.showModal();
+  }
+  function saveOrder(clientToOpen, closeAfterSave = false, closingDate) {
     if (!ui.editor || D.orders.find(row => row.id === ui.editor.order.id)?.finalized) return;
     if (!calcAutoCommit('ed')) return;
     if (ui.editor) ui.editor.parts.forEach(p => { delete p.qtyNew; });
@@ -4353,6 +4388,12 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     o.client = (o.client || '').trim(); o.note = (o.note || '').trim();
     if (E.picking && !o.cid) { E.err = 'Выбери клиента из списка или нажми «+ Новый клиент».'; paintEditor(true); return; }
     if (!o.client) { E.err = 'Впиши имя клиента.'; paintEditor(true); return; }
+    if (closingDate === undefined && o.completedDate && !o.doneDate && edTotals().debt <= 0) {
+      chooseOrderClosingDate(o, -edTotals().debt, date => {
+        if (ui.editor === E) saveOrder(clientToOpen, closeAfterSave, date || '');
+      });
+      return;
+    }
     let person = o.cid ? D.clients.find(x => x.id === o.cid) : null;
     if (!person) {
       const key = S.clientKey(o.client, o.note);
@@ -4383,11 +4424,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     o.works = o.works.filter(w => (w.name || '').trim() || w.sum);
     E.parts = E.parts.filter(p => (p.name || '').trim() || p.art || p.sum);
     if (o.num == null && (E.parts.length || E.pays.length || o.completedDate)) o.num = nextNum();
-    if (o.completedDate && !o.doneDate && !isLockedM(NOW_M()) && edTotals().debt <= 0) {
-      const credit = -edTotals().debt;
-      if (confirm('Закрыть наряд № ' + numTxt(o) + '?' + (credit ? ' На балансе клиента останется ' + rub(credit) + '.' : ''))) {
-        o.doneDate = S.todayISO(); o.finalized = true;
-      }
+    if (closingDate && edTotals().debt <= 0 && !isLockedM(S.monthOf(closingDate))) {
+      o.doneDate = closingDate; o.finalized = true;
     }
     if (!E.orig.doneDate && o.doneDate && edTotals().debt > 0) {
       E.err = 'Сначала погаси долг по наряду.'; o.doneDate = null; delete o.finalized; paintEditor(); return;
@@ -4580,7 +4618,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       ${withReceipt ? `<div class="zn-band"><div class="zn-org">${withReceipt ? `Исполнитель: ${esc(P.org)}${P.inn || P.ogrn ? '<br>' + (P.inn ? 'ИНН: ' + esc(P.inn) : '') + (P.inn && P.ogrn ? '&nbsp;&nbsp;&nbsp;' : '') + (P.ogrn ? 'ОГРНИП: ' + esc(P.ogrn) : '') : ''}` : 'Станция технического обслуживания'}<br>Адрес: ${esc(P.addr)}<br>Тел.: ${esc(P.phone)}</div>
         <div class="zn-circle"><img class="zn-logo" src="${logo}" alt="Логотип"></div></div>` : ''}
       <div class="zn-head">
-        <h1>${preliminary ? `Предварительный заказ-наряд № на ремонт` : `Заказ-наряд на ремонт<br>${docN ? '№ ' + esc(docN) + ' ' : ''}`} от ${esc(dateNum)}</h1>
+        <h1>${preliminary ? `Предварительный заказ-наряд<br>на ремонт` : `Заказ-наряд на ремонт<br>${docN ? '№ ' + esc(docN) + ' ' : ''}`} от ${esc(dateNum)}</h1>
         <div class="zn-car c3">
           <div><small>Заказчик</small><b>${esc(who || '—')}</b></div>
           <div><small>Автомобиль</small><b>${esc(o.car || '—')}</b></div>
@@ -5344,7 +5382,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     let total = 0, debt = 0;
     const rows = orders.map(o => { const t = S.orderTotals(o, X); total += t.total; if ((o.completedDate || o.doneDate) && t.debt > 0) debt += t.debt; const car = d.cars.find(c => c.id === o.carId);
       const open = ui.openRows.has(o.id), hh = hits[o.id];
-      return `<li class="${open ? 'is-open' : ''}${hh ? ' clq-hit' : ''}"><div class="hist" role="button" tabindex="0" aria-expanded="${open}" data-act="toggle-row" data-id="${esc(o.id)}"><span class="arr" aria-hidden="true">${open ? '▾' : '▸'}</span><span class="o-num">${esc(numTxt(o))}</span><span>${dshort(o.start || o.doneDate)}</span><span>${esc(car ? car.car : o.car)}</span><span class="mil">${o.mileage ? fmt(o.mileage) + '\u00a0км' : ''}</span><span class="r"><b>${rub(t.total)}</b>${(o.completedDate || o.doneDate) && t.debt > 0 ? ` <span class="neg small">долг ${rub(t.debt)}</span>` : !o.doneDate ? ' ' + (o.completedDate ? '<span class="pill st-done">Выполнен</span>' : inSched(o) ? '<span class="pill st-sched">запись</span>' : '<span class="pill st-work">в работе</span>') : ''}${t.debt < 0 ? `<span class="pos small">переплата ${rub(-t.debt)}</span>` : ''}</span></div>${hh ? `<ul class="clq-found">${hh.ps.map(p => clqLine(p)).join('')}${hh.ws.map(w => clqLine(w, true)).join('')}</ul>` : ''}${open ? orderDetail(o, t) : ''}</li>`; }).join('');
+      return `<li class="${open ? 'is-open' : ''}${hh ? ' clq-hit' : ''}"><div class="hist" role="button" tabindex="0" aria-expanded="${open}" data-act="toggle-row" data-id="${esc(o.id)}"><span class="arr" aria-hidden="true">${open ? '▾' : '▸'}</span><span class="o-num">${orderNumberHTML(o)}</span><span>${dshort(o.start || o.doneDate)}</span><span>${esc(car ? car.car : o.car)}</span><span class="mil">${o.mileage ? fmt(o.mileage) + '\u00a0км' : ''}</span><span class="r"><b>${rub(t.total)}</b>${(o.completedDate || o.doneDate) && t.debt > 0 ? ` <span class="neg small">долг ${rub(t.debt)}</span>` : !o.doneDate ? ' ' + (o.completedDate ? '<span class="pill st-done">Выполнен</span>' : inSched(o) ? '<span class="pill st-sched">запись</span>' : '<span class="pill st-work">в работе</span>') : ''}${t.debt < 0 ? `<span class="pos small">переплата ${rub(-t.debt)}</span>` : ''}</span></div>${hh ? `<ul class="clq-found">${hh.ps.map(p => clqLine(p)).join('')}${hh.ws.map(w => clqLine(w, true)).join('')}</ul>` : ''}${open ? orderDetail(o, t) : ''}</li>`; }).join('');
     const used = new Set(orders.map(o => o.carId));
     return `<div class="toolbar">${ui.returnSale ? '<button class="btn ghost" data-act="resume-client-sale">‹ Вернуться в продажу</button>' : '<button class="btn ghost" data-act="cl-back">‹ Все клиенты</button>'}</div>
       ${ui.cerr ? `<div class="note bad">${esc(ui.cerr)}</div>` : ''}
