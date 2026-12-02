@@ -1516,8 +1516,10 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   /* Долг по работам, как столбец R: сумма сделанных работ − оплачено */
   function appPaid(o, X) { return o.num != null ? (X.paysByOrder[o.num] || []).reduce((s, p) => (p.app ? s + p.amount : s), 0) : 0; }
   function worksDebt(o, X) {
-    if ('R' in o && !o.edited) return -(o.R || 0);
-    return o.works.reduce((s, w) => s + (w.done ? w.sum || 0 : 0), 0) - (o.paid || 0) - appPaid(o, X) + (o.adj || 0);
+    const late = (X.paysByOrder[o.num] || []).filter(p => p.lateOrderPayment);
+    const rounding = late.reduce((sum, p) => sum + (p.paymentRounding || 0), 0);
+    if ('R' in o && !o.edited) return -(o.R || 0) + rounding - late.reduce((sum, p) => sum + p.amount, 0);
+    return o.works.reduce((s, w) => s + (w.done ? w.sum || 0 : 0), 0) - (o.paid || 0) - appPaid(o, X) + (o.adj || 0) + rounding;
   }
 
   function orderTotals(o, X) {
@@ -1536,7 +1538,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       rows.forEach(p => { if (p.paid != null && !p.stockIn) partsPaid += p.paid; });
     });
     parts.filter(p => !p.blk).forEach(p => { if (!p.ret) debt += p.sum || 0; });
-    const total = r2(works + partsSum);
+    const total = r2(works + partsSum + pays.reduce((sum, p) => sum + (p.paymentRounding || 0), 0));
     const waiting = parts.filter(p => p.no && !p.ret).length;
     return { works: r2(works), parts: r2(partsSum), partsWait: r2(partsWait), total, paid: r2((o.paid || 0) + partsPaid + appPaid(o, X)), debt: r2(debt), waiting, partsList: parts, paysList: pays };
   }
@@ -1564,6 +1566,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     D.orders.forEach(o => o.works.forEach(w => {
       if (w.done && monthOf(w.done) === month) { if (w.kind) { rnd += w.sum || 0; return; } works += w.sum || 0; sub += w.sub || 0; nik += w.nik || 0; }
     }));
+    for (const p of D.pays) if (p.paymentRounding && monthOf(p.date) === month) rnd += p.paymentRounding;
     let partsSale = 0, partsCost = 0, oilCost = 0, stoExp = 0, piggy = 0, oilBuy = 0, salesForRevenue = 0, oilSoldCost = 0;
     D.parts.forEach(p => {
       const per = partPeriod(p, X);
@@ -2337,7 +2340,20 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     /* замок: правки в закрытом месяце не принимаем */
     if (hist.cur != null) {
       let bad = [];
-      try { reindex(); bad = lockCheck(JSON.parse(hist.cur)); } catch (er) { bad = []; }
+      try {
+        const previous = JSON.parse(hist.cur);
+        reindex(); bad = lockCheck(previous);
+        if (!bad.length) {
+          const known = new Map(previous.pays.map(p => [p.id, p]));
+          const now = Date.now();
+          for (const p of D.pays) {
+            const old = known.get(p.id);
+            if (!p.createdAt && !old && !isLockedM(S.monthOf(p.date))) {
+              p.createdAt = now;
+            } else if (!p.createdAt && old?.createdAt) p.createdAt = old.createdAt;
+          }
+        }
+      } catch (er) { bad = []; }
       if (bad.length) {
         const L = D.log; D = normalize(JSON.parse(hist.cur)); D.log = L; reindex();
         const ms = [...new Set(bad.map(v => v.m))].sort().map(m => S.monthLabel(m).toLowerCase());
@@ -2411,6 +2427,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   const LOG_COLL = { orders: 'Наряд', parts: 'Запчасть', pays: 'Оплата', clients: 'Клиент', stock: 'Склад', schedule: 'Запись', workTypes: 'Прайс работ', cfg: 'Настройки', reviewedDuplicates: 'Проверенные совпадения', checkRounding: 'Округление сверки' };
   const LOG_F = { oilAdd: 'надбавка к бочке', retNo: 'возврат не приняли', retNoDate: 'дата отказа', name: 'название', client: 'клиент', note: 'прозвище', nick: 'прозвище', phone: 'телефон', car: 'машина', plate: 'гос. номер', vin: 'VIN', mileage: 'пробег', start: 'дата', doneDate: 'дата закрытия', date: 'дата', sum: 'сумма', price: 'цена', cost: 'закупка', qty: 'кол-во', amount: 'сумма', paid: 'оплачено', no: 'не получено', ret: 'возврат', receipt: 'чек', order: 'наряд', memo: 'примечание', advice: 'рекомендации', reason: 'причина', sup: 'поставщик', art: 'артикул', brand: 'бренд', who: 'кто', how: 'как', type: 'тип', cars: 'машины', works: 'работы', cid: 'клиент (связь)', qtyBase: 'остаток (поправка)', oilCost: 'закупка масла', oilReserve: 'запас масла, %', carId: 'машина (связь)', num: 'номер', what: 'что' };
   Object.assign(LOG_F, {
+    lateOrderPayment: 'оплата закрытого наряда', paymentRounding: 'округление при оплате',
     archived: 'в архиве', edited: 'запись исправлена', docNum: 'номер наряда с чеком', rc: 'оплата с чеком',
     oid: 'связанный наряд', retDone: 'возврат завершён', keepMonth: 'сохранение месяца покупки',
     displayGroup: 'группа на складе', grp: 'группа', node: 'узел автомобиля', nodes: 'список узлов',
@@ -3296,6 +3313,47 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     if (p.type === 'безнал') { const n = low(p.to || p.name); const s = supKinds().find(k => low(k.name) === n); if (s) return s.k; }
     return (PAY_KINDS.find(k => k.type === p.type) || PAY_KINDS[0]).k;
   }
+  function latePaymentDialog(E) {
+    const o = D.orders.find(row => row.id === E.orig.id);
+    if (!o || isRO() || !isLockedM(S.monthOf(o.doneDate)) || o.num == null) return;
+    if (editorDirty(E)) { toast('Сначала сохрани или отмени изменения в наряде'); return; }
+    const debt = S.orderTotals(o, X).debt, today = S.todayISO();
+    const dlg = document.createElement('dialog');
+    dlg.className = 'block';
+    dlg.innerHTML = `<form><h3>Принять оплату · ${esc(numTxt(o))}</h3><p>Остаток ${rub(debt)}</p>
+      <label class="f">Дата получения<input name="day" type="date" required value="${today}" max="${today}"></label>
+      <label class="f">Клиент дал, ₽<input name="given" type="number" step="0.01" min="0.01" required value="${debt > 0 ? debt : ''}"></label>
+      <label class="f">Как платил<select name="method">${payKinds(false).filter(k => !k.sup).map(k => `<option value="${k.k}">${esc(k.label)}</option>`).join('')}</select></label>
+      <label class="f">Чек пробит<select name="receipt" required><option value="">Выбери</option><option value="yes">Да</option><option value="no">Нет</option></select></label>
+      <label class="f">Разница<select name="mode"><option value="balance">Оставить долг или переплату</option><option value="change">Выдать сдачу</option><option value="round">Закрыть с округлением</option></select></label>
+      <p class="muted" aria-live="polite"></p><div class="actions"><button class="btn primary">Записать оплату</button><button type="button" class="btn">Отмена</button></div></form>`;
+    document.body.append(dlg);
+    const form = dlg.querySelector('form'), f = form.elements;
+    function preview() {
+      const given = f.given.valueAsNumber, diff = r2(given - debt);
+      const change = f.mode.value === 'change', round = f.mode.value === 'round';
+      const valid = given > 0 && (!change || (debt > 0 && diff >= 0)) && (!round || (debt > 0 && rndTarget(debt) === given));
+      const amount = change ? debt : given, adjustment = round ? diff : 0;
+      dlg.querySelector('p[aria-live]').textContent = valid ? `Оплата ${rub(amount)} · ${change ? 'сдача ' + rub(diff) : round ? 'округление ' + rub(diff) : diff > 0 ? 'переплата ' + rub(diff) : 'остаток ' + rub(-diff)}` : 'Проверь сумму и способ учёта разницы';
+      return {valid, amount, adjustment};
+    }
+    form.oninput = preview;
+    form.onsubmit = ev => {
+      ev.preventDefault();
+      if (!dlg.open) return;
+      const {valid, amount, adjustment} = preview(), date = f.day.value;
+      if (!valid || date < o.doneDate || isLockedM(S.monthOf(date))) { toast('Проверь сумму и дату открытого месяца'); return; }
+      const current = D.orders.find(row => row.id === o.id);
+      if (!current || current.num !== o.num || S.orderTotals(current, X).debt !== debt || !isLockedM(S.monthOf(current.doneDate))) { dlg.close(); toast('Наряд изменился. Открой его заново'); return; }
+      const method = PAY_KINDS.find(k => k.k === f.method.value);
+      D.pays.push({id: uid('y'), app: true, lateOrderPayment: true, paymentRounding: adjustment, date, order: o.num, amount, receipt: f.receipt.value === 'yes', type: method.type, name: (o.client + ' ' + o.car).trim()});
+      dlg.close();
+      if (changed('Принята оплата по закрытому наряду') !== false) openOrder(o.id);
+    };
+    dlg.querySelector('[type=button]').onclick = () => dlg.close();
+    dlg.onclose = () => dlg.remove();
+    preview(); dlg.showModal();
+  }
   function openOrder(id, preset) {
     let o = D.orders.find(x => x.id === id);
     const isNew = !o;
@@ -3351,13 +3409,13 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   function paintEditor(top) {
     const host = $('#editor');
     const E = ui.editor;
-    if (E) try { edRndSync(); } catch (er) { console.warn(er); }
+    if (E && !isLockedM(S.monthOf(E.orig.doneDate))) try { edRndSync(); } catch (er) { console.warn(er); }
     if (!E) { host.hidden = true; host.innerHTML = ''; if (!ui.sale) { document.body.classList.remove('locked'); if (draftLast) draftClear(); } return; }
     const a = document.activeElement;
     const keep = a && a.id && host.contains(a) ? { id: a.id, s: a.selectionStart, e: a.selectionEnd, v: a.value } : null;
     const body0 = host.querySelector('.sheet-body');
     const scroll = body0 ? body0.scrollTop : 0;
-    const o = E.order, t = edTotals();
+    const o = E.order, t = isLockedM(S.monthOf(E.orig.doneDate)) ? S.orderTotals(E.orig, X) : edTotals();
     const sups = [...new Set([...(D.cfg.suppliers || []), 'Склад'])];
     host.hidden = false; document.body.classList.add('locked');
     setHTML(host, `
@@ -3439,7 +3497,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
 
         <section class="block">
           <div class="block-head"><h3>Оплаты</h3><span class="muted">оплачено ${rub(t.paid)}</span></div>
-          ${rcSegHTML('ed')}
+          ${isLockedM(S.monthOf(E.orig.doneDate)) && o.num != null ? `<div class="lines">${E.pays.map(p => `<div class="line pay ro-line"><span>${dshort(p.date)}</span><b>${rub(p.amount)}</b><span>${esc(p.type)}</span><span>Чек: ${p.receipt == null ? "—" : p.receipt ? "Да" : "Нет"}</span>${p.paymentRounding ? `<span>Округление ${rub(p.paymentRounding)}</span>` : ""}</div>`).join("")}</div><p>Остаток по наряду: ${rub(t.debt)}</p><button class="btn primary" data-act="late-pay">Принять оплату</button>` : `${rcSegHTML('ed')}
           <div class="lines">
           ${E.pays.map((p, i) => p.app && p.refund ? `
             <div class="line pay refund">
@@ -3459,7 +3517,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
           </div>
           ${calcHTML('ed')}
           <div class="actions"><button class="btn small ghost" data-act="add-refund">− Вернуть клиенту</button></div>
-          <p class="muted small">Оплаты и возвраты сразу попадают в «Деньги» (как строка в листе «Платежи»). Возврат с чеком уменьшает выручку для налога. Если исходная оплата была с чеком, при возврате пробей чек возврата.</p>
+          <p class="muted small">Оплаты и возвраты сразу попадают в «Деньги» (как строка в листе «Платежи»). Возврат с чеком уменьшает выручку для налога. Если исходная оплата была с чеком, при возврате пробей чек возврата.</p>`}
         </section>
 
         ${checkBlockHTML()}
@@ -4384,7 +4442,9 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const withReceipt = hasReceipt(pays) || o.rc === true || !!o.docNum;
     let rndSum = r2(works.filter(w => w.kind === 'rnd').reduce((a, w) => a + (w.sum || 0), 0) + pr.filter(p => p.kind === 'rnd').reduce((a, p) => a + (p.sum || 0), 0));
     /* итог в бланке = сколько программа попросит с клиента: округлённый до сотни, даже если оплат ещё нет */
-    if (!(tip > 0.004)) {
+    if (pays.some(p => p.lateOrderPayment)) {
+      rndSum = r2(rndSum + pays.reduce((sum, p) => sum + (p.paymentRounding || 0), 0));
+    } else if (!(tip > 0.004)) {
       const items = r2(prP.reduce((a, p) => a + (p.sum || 0), 0) + wk.reduce((a, w) => a + (w.sum || 0), 0));
       const autoR = r2(works.filter(w => w.kind === 'rnd' && w.auto).reduce((a, w) => a + (w.sum || 0), 0) + pr.filter(p => p.kind === 'rnd' && p.auto).reduce((a, p) => a + (p.sum || 0), 0));
       const R = rndTarget(r2(items + rndSum - autoR)); if (R != null) rndSum = r2(R - items);
@@ -5623,14 +5683,21 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (p.receipt != null) return 'Оплата клиента — правится в наряде или продаже.';
     return 'Назначения нет в списке (старая запись из Excel) — только для справки.';
   }
+  function paymentTime(p, times) {
+    if (p.createdAt) return p.createdAt;
+    const logged = Date.parse(times[p.id]?.c);
+    if (Number.isFinite(logged)) return logged;
+    const match = /^y([a-z0-9]{8})[a-z0-9]{4}$/.exec(p.id);
+    return match ? parseInt(match[1], 36) : 0;
+  }
   function viewMoney() {
     const T = S.today(D, X);
     const m = ui.payMonth;
     const q = ui.payQ.trim().toLowerCase();
-    const seenTr = new Set();
+    const seenTr = new Set(), times = logTimes('pays');
     const list = D.pays.filter(p => S.monthOf(p.date) === m && (!q || [(p.name + ' ' + p.note + ' ' + p.type + ' ' + (TYPE_S[p.type] || '') + ' ' + (p.order ?? '') + (p.trFrom ? ' перевод ' + p.trFrom + ' ' + p.trTo : '')).toLowerCase()].some(h => qVars(q).some(v => h.includes(v)))))
       .filter(p => { if (!p.trFrom) return true; if (seenTr.has(p.tr)) return false; seenTr.add(p.tr); return true; })
-      .sort((a, b) => b.date.localeCompare(a.date) || (b.id > a.id ? 1 : -1));
+      .sort((a, b) => b.date.localeCompare(a.date) || paymentTime(b, times) - paymentTime(a, times) || String(b.id).localeCompare(String(a.id)));
     const money = list.filter(p => !isTrRow(p));
     const inSum = money.filter(p => p.amount > 0).reduce((s, p) => s + p.amount, 0), outSum = money.filter(p => p.amount < 0).reduce((s, p) => s + p.amount, 0);
     if (!ui.payForm || !ui.payForm.adv) ui.payForm = payFormNew();
@@ -7399,6 +7466,7 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
       case 'go-client-cancel': if (ui.editor) { ui.editor.goClient = null; paintEditor(); } break;
       case 'go-client-nosave': { const id = ui.editor && ui.editor.goClient; if (id) goClient(id); break; }
       case 'go-client-save': { const id = ui.editor && ui.editor.goClient; if (!id) break; ui.editor.goClient = null; saveOrder(id); break; }
+      case 'late-pay': if (E) latePaymentDialog(E); break;
       case 'save-order': saveOrder(); break;
       case 'rnd-disc': roundApply('disc', b.dataset.w); break;
       case 'rnd-tip': roundApply('tip', b.dataset.w); break;
