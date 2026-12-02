@@ -82,6 +82,11 @@ main.wrap { padding-block: 16px 64px; display: grid; gap: 14px; grid-template-co
 .search { flex: 1 1 240px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip { border: 1px solid var(--line); background: var(--surface); padding: 6px 12px; border-radius: 99px; cursor: pointer; font-weight: 500; font-size: 14px; }
+.month-filter {
+  appearance: none; field-sizing: content; padding-left: 31px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23594f43' stroke-width='1.4' stroke-linecap='round'%3E%3Crect x='2' y='3.5' width='12' height='10.5' rx='2'/%3E%3Cpath d='M5 2v3M11 2v3M2 7h12'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: left 12px center; background-size: 15px;
+}
 .chip b { font-weight: 700; color: var(--muted); margin-left: 2px; }
 .chip.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .chip.on b { color: inherit; opacity: .7; }
@@ -104,6 +109,7 @@ li.is-open > .order, li.is-open > .client { border-color: var(--accent); border-
 .dt tr.off td { opacity: .5; text-decoration: line-through; }
 .order:hover { border-color: var(--accent); }
 .o-num { grid-area: num; font-family: var(--f-display); font-size: 17px; color: var(--accent); align-self: start; padding-top: 1px; white-space: nowrap; }
+.order > .o-num { text-align: center; line-height: 1.15; }
 .o-num.big { font-size: inherit; }
 .o-main { grid-area: main; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; min-width: 0; }
 .o-main b { font-weight: 600; }
@@ -119,7 +125,7 @@ li.is-open > .order, li.is-open > .client { border-color: var(--accent); border-
     overflow-wrap: anywhere;
   }
   .order > :is(.o-main, .o-sum, .o-meta) { display: contents; }
-  .order > .o-num { font-size: 14px; }
+  .order > .o-num { font-size: 14px; justify-self: start; min-width: 7ch; }
   .order .o-main > b { grid-area: client; }
   .order .o-main > .muted { grid-area: car; }
   .order .o-main > .hit { grid-column: 1 / -1; grid-row: 6; }
@@ -3385,7 +3391,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
         <button class="btn primary" data-act="new-order">+ Новый наряд</button>
       </div>
       <div class="chips">${chip('open', 'В работе', counts.open)}${chip('debt', 'Выполнен (ожидает оплаты)', counts.debt)}${chip('wait', 'Ждут запчасти', counts.wait)}${chip('ip', 'ИП', counts.ip)}${chip('all', 'Все', null)}
-        <select class="chip" data-act="order-month" aria-label="Месяц наряда"><option value="">Все месяцы</option>${months.map(m => `<option value="${esc(m)}"${ui.orderMonth === m ? ' selected' : ''}>${esc(S.monthLabel(m))}</option>`).join('')}</select>
+        <select class="chip month-filter" data-act="order-month" aria-label="Месяц наряда"><option value="">Все месяцы</option>${months.map(m => `<option value="${esc(m)}"${ui.orderMonth === m ? ' selected' : ''}>${esc(S.monthLabel(m))}</option>`).join('')}</select>
       </div>
       ${shown.length ? `<ul class="orders">${shown.map(({ o, t }) => orderCard(o, t, hits[o.id])).join('')}</ul>` : `<p class="muted pad">${ui.filter === 'open' && !q && !ui.orderMonth ? 'Сейчас машин в работе нет.' : 'Ничего не нашлось.'}${q && (ui.filter !== 'all' || ui.orderMonth) ? ' <button class="link small" data-act="search-all-orders">Искать во всех нарядах</button>' : ''}</p>`}
       ${list.length > shown.length ? `<button class="btn wide" data-act="more">Показать ещё (${list.length - shown.length})</button>` : ''}`;
@@ -5903,8 +5909,18 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const T = S.today(D, X);
     const m = ui.payMonth;
     const q = ui.payQ.trim().toLowerCase();
+    const receiptQuery = /^(?:с\s+чеком|чек)(?:\s+|$)/.exec(q);
+    const search = receiptQuery ? q.slice(receiptQuery[0].length) : q;
+    const variants = qVars(search);
     const seenTr = new Set(), times = logTimes('pays');
-    const list = D.pays.filter(p => S.monthOf(p.date) === m && (!q || [(p.name + ' ' + p.note + ' ' + p.type + ' ' + (TYPE_S[p.type] || '') + ' ' + (p.order ?? '') + (p.trFrom ? ' перевод ' + p.trFrom + ' ' + p.trTo : '')).toLowerCase()].some(h => qVars(q).some(v => h.includes(v)))))
+    const list = D.pays.filter(p => {
+      if (S.monthOf(p.date) !== m || (receiptQuery && p.receipt !== true)) return false;
+      if (!search) return true;
+      const fields = [p.name, p.note, p.type, TYPE_S[p.type], p.order];
+      if (p.trFrom) fields.push('перевод', p.trFrom, p.trTo);
+      const text = fields.join(' ').toLowerCase();
+      return variants.some(v => text.includes(v));
+    })
       .filter(p => { if (!p.trFrom) return true; if (seenTr.has(p.tr)) return false; seenTr.add(p.tr); return true; })
       .sort((a, b) => b.date.localeCompare(a.date) || paymentTime(b, times) - paymentTime(a, times) || String(b.id).localeCompare(String(a.id)));
     const money = list.filter(p => !isTrRow(p));
@@ -5924,7 +5940,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       </div>
       ${cashChkBox()}
       ${payFormHTML()}
-      <div class="toolbar">${monthNav(m, 'pay-month')}<input id="pq" class="search" type="search" placeholder="Фильтр: назначение, примечание, тип" value="${esc(ui.payQ)}" data-act="pay-search" autocomplete="off"></div>
+      <div class="toolbar">${monthNav(m, 'pay-month')}<input id="pq" class="search" type="search" placeholder="Фильтр: назначение, примечание, тип или «с чеком»" value="${esc(ui.payQ)}" data-act="pay-search" autocomplete="off"></div>
       <p class="muted small">За месяц: пришло <b class="pos">${rub(inSum)}</b>, ушло <b class="neg">${rub(-outSum)}</b>, строк ${list.length}. Наведи на строку — покажет, что она изменила.</p>
       <div class="scroll"><table class="tbl pays"><thead><tr><th>Дата</th><th>Назначение</th><th>Примечание</th><th>Тип</th><th>Чек</th><th>Наряд</th><th class="r">Сумма</th><th></th></tr></thead><tbody>
       ${list.map(p => `<tr title="${esc(tipOf(p) + (payEditable(p) ? '' : '\n' + payRefWhy(p)))}"><td><span class="tip-t" title="${esc(timeTip('pays', p.id))}">${dshort(p.date)}</span></td><td>${shareOf(p) ? esc(shLabel(shareOf(p).person, shareOf(p).dir)) : trFromOld(p) ? esc(trFromOld(p).from) + ' → ' + esc(trFromOld(p).to) : esc(p.name)}${p.tr && !p.trFrom ? ' <span class="muted small">перевод</span>' : ''}</td><td class="muted">${esc(p.note)}</td><td>${shareOf(p) ? (shareOf(p).phys === 'Касса' ? 'Касса' : 'ИП карта') : trFromOld(p) ? 'Перевод' : p.type === '₽/безнал' ? 'Касса' : esc(TYPE_S[p.type] || p.type || '—')}</td><td>${p.receipt === true ? 'Да' : p.receipt === false ? 'Нет' : ''}</td><td>${p.order != null ? `<a class="ord-link" role="button" tabindex="0" data-act="pay-go" data-id="${esc(p.id)}">${receiptNumber(X.ordersByNum[p.order], p.order)}</a>` : ''}</td>
