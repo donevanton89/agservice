@@ -3408,10 +3408,18 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       }
       return false;
     });
-    const sk = o => o.start || o.doneDate || '9999';
-    /* по убыванию номера наряда */
-    const nk = o => o.num != null ? String(o.num) : o.doneDate ? '' : '~';   /* б/н в работе — сверху, старые сданные б/н — в конце */
-    list.sort((a, b) => nk(b.o).localeCompare(nk(a.o), 'ru', { numeric: true }) || sk(b.o).localeCompare(sk(a.o)));
+    const nk = o => o.num != null ? String(o.num) : o.doneDate ? '' : '~';
+    const byNumber = (a, b) => nk(b).localeCompare(nk(a), 'ru', { numeric: true });
+    const dateKey = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : '';
+    const byDate = (a, b, field) => dateKey(b[field]).localeCompare(dateKey(a[field]))
+      || byNumber(a, b) || String(a.id ?? '').localeCompare(String(b.id ?? ''), 'ru');
+    list.sort(({ o: a }, { o: b }) => {
+      if (ui.filter !== 'all') return byDate(a, b, 'start');
+      // Выполнение работ (completedDate) ещё не означает закрытие наряда.
+      const aClosed = !!a.doneDate, bClosed = !!b.doneDate;
+      if (aClosed !== bClosed) return Number(aClosed) - Number(bClosed);
+      return byDate(a, b, aClosed ? 'doneDate' : 'start');
+    });
     const shown = list.slice(0, ui.limit);
     const chip = (k, l, n) => `<button class="chip${ui.filter === k ? ' on' : ''}" data-act="filter" data-k="${k}">${l}${n != null ? ` <b>${n}</b>` : ''}</button>`;
     return `
