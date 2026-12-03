@@ -3575,7 +3575,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       <label class="f">Клиент дал, ₽<input name="given" type="number" step="0.01" min="0.01" required value="${debt > 0 ? debt : ''}"></label>
       <label class="f">Как платил<select name="method">${payKinds(false).filter(k => !k.sup).map(k => `<option value="${k.k}">${esc(k.label)}</option>`).join('')}</select></label>
       <label class="f">Чек пробит<select name="receipt" required><option value="">Выбери</option><option value="yes">Да</option><option value="no">Нет</option></select></label>
-      <label class="f">Разница<select name="mode"><option value="balance">Оставить долг или переплату</option><option value="change">Выдать сдачу</option><option value="round">Закрыть с округлением</option></select></label>
+      <label class="f">Разница<select name="mode"><option value="balance">Оставить долг или переплату</option><option value="change">Выдать сдачу</option>${o.completionStep === 50 ? '' : '<option value="round">Закрыть с округлением</option>'}</select></label>
       <p class="muted" aria-live="polite"></p><div class="actions"><button class="btn primary">Записать оплату</button><button type="button" class="btn">Отмена</button></div></form>`;
     document.body.append(dlg);
     const form = dlg.querySelector('form'), f = form.elements;
@@ -3607,7 +3607,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   function openOrder(id, preset) {
     let o = D.orders.find(x => x.id === id);
     const isNew = !o;
-    if (isNew) o = Object.assign({ id: uid('o'), num: nextNum(), client: '', car: '', note: '', vin: '', plate: '', phone: '', mileage: null, start: S.todayISO(), doneDate: null, works: [], paid: 0, app: true }, preset || {});
+    if (isNew) o = Object.assign({ id: uid('o'), completionStep: 50, num: nextNum(), client: '', car: '', note: '', vin: '', plate: '', phone: '', mileage: null, start: S.todayISO(), doneDate: null, works: [], paid: 0, app: true }, preset || {});
     ui.editor = {
       isNew, order: clone(o), orig: clone(o),
       parts: clone(o.num != null ? X.partsByOrder[o.num] || [] : []),
@@ -3684,11 +3684,11 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
         ${E.err ? `<div class="note bad">${esc(E.err)}</div>` : ''}${(() => { const sv = D.orders.find(x => x.id === o.id), m = sv && sv.doneDate ? S.monthOf(sv.doneDate) : null; return m && isLockedM(m) ? `<div class="note">🔒 <span><b>${esc(S.monthLabel(m))} закрыт</b> — наряд только для просмотра. Принять оплату долга сегодняшним днём можно. Исправить сам наряд: «Отчёт» → «Открыть для правки».</span></div>` : ''; })()}
         <section class="block" aria-label="Клиент и машина">
           <div class="block-head visit-head"><div class="visit-controls">
-            <span class="pill ${o.doneDate || o.completedDate ? 'st-done' : awaitsVisit(o) || inSched(o) ? 'st-sched' : 'st-work'}">${o.doneDate ? 'Сдан ' + dshort(o.doneDate) : o.completedDate ? 'Выполнен ' + dshort(o.completedDate) : awaitsVisit(o) ? visitLabel(o, E) : inSched(o) ? 'Запись' : 'В работе'}</span>
+            <span data-visit-status class="pill ${o.doneDate || o.completedDate ? 'st-done' : awaitsVisit(o) || inSched(o) ? 'st-sched' : 'st-work'}">${o.doneDate ? 'Сдан ' + dshort(o.doneDate) : o.completedDate ? 'Выполнен ' + dshort(o.completedDate) : awaitsVisit(o) ? visitLabel(o, E) : inSched(o) ? 'Запись' : 'В работе'}</span>
             ${!o.doneDate && !o.completedDate && !isRO() ? (awaitsVisit(o) ? '<button class="btn small primary" data-act="visit-accept">Принять в работу</button>' : E.isNew && o.awaitingVisit !== false ? '<button class="link small" data-act="visit-wait">Машина ещё не приехала</button>' : '') : ''}
           </div></div>
           ${clientBlock(E, o)}
-          ${(!o.doneDate && !o.completedDate && !isRO() && (awaitsVisit(o) || o.awaitingVisit === false)) ? `<label class="f">Дата визита<input id="e-visit" type="date" data-ed="visitDate" value="${esc(visitDate(o,E))}"></label>` : visitDate(o,E) ? `<p class="muted small">Дата визита · ${dshort(visitDate(o,E))}</p>` : ''}
+          ${(!o.doneDate && !o.completedDate && !isRO() && (awaitsVisit(o) || o.awaitingVisit === false)) ? `<label class="f">Дата визита<input id="e-visit" type="date" min="1000-01-01" max="9999-12-31" data-ed="visitDate" value="${esc(visitDate(o,E))}"></label>` : visitDate(o,E) ? `<p class="muted small">Дата визита · ${dshort(visitDate(o,E))}</p>` : ''}
         </section>
 
         <section class="block">
@@ -3784,6 +3784,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
           ${(() => { const c = X.settledCredit[o.id] || X.transferred[o.id] || o.finalized ? {target: t.total, rem: t.debt} : payCalc('ed'); return `<div class="big"><span>Всего</span><b>${rub(c.target)}</b>${c.rounded ? `<small class="muted">${fmt(c.base, 2)} → округлено</small>` : ''}</div>
           <div><span>Оплачено</span><b>${rub(t.paid)}</b></div>
           <div class="big ${c.rem > 0.004 ? 'neg' : c.rem < -0.004 ? 'pos' : ''}"><span>${c.rem < -0.004 ? 'Переплата' : 'Осталось'}</span><b>${rub(Math.abs(c.rem))}</b></div>`; })()}
+          ${o.completionPrice ? `<small class="muted">При выполнении: ${o.completionPrice.part ? 'запчасть' : 'работа'} ${rub(o.completionPrice.sum)} → ${rub(r2(o.completionPrice.sum + o.completionPrice.delta))}</small>` : ''}
           ${rndRowsHTML(o.works, 'ed')}
           ${(D.creditTransfers || []).filter(row => row.from === o.id || row.to === o.id).map(row => {
             const incoming = row.to === o.id, other = X.ordersById[incoming ? row.from : row.to];
@@ -3806,8 +3807,19 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     </div>`);
     if (E.orig.finalized) {
       host.querySelectorAll('.sheet-body button:not([data-act="go-client"]), .sheet-body input, .sheet-body select, .sheet-body textarea, [data-act="save-order"]').forEach(el => el.disabled = true);
-      host.querySelector('[data-act="reopen"]').disabled = false;
-      host.querySelector('.sheet-body').insertAdjacentHTML('afterbegin', '<div class="note">🔒 Наряд закрыт для редактирования.</div>');
+      const reopen = host.querySelector('[data-act="reopen"]');
+      reopen.disabled = !!E.closedMetadata;
+      if (o.completionStep === 50) reopen.textContent = 'Редактировать сведения';
+      if (E.closedMetadata && !isRO()) {
+        for (const field of closedMetadataFields) {
+          const input = host.querySelector('[data-ed="' + field + '"]');
+          if (input) input.disabled = false;
+        }
+        host.querySelector('[data-act="save-order"]').disabled = false;
+      }
+      host.querySelector('.sheet-body').insertAdjacentHTML('afterbegin', E.closedMetadata
+        ? '<div class="note">Расчёт закрыт. Можно исправить дату начала и текстовые сведения.</div>'
+        : '<div class="note">🔒 Наряд закрыт для редактирования.</div>');
     }
     restoreFocus(keep);
     const body = host.querySelector('.sheet-body');
@@ -3988,7 +4000,23 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       ${only ? '' : '<div class="actions"><button class="btn ghost" data-act="attach-close">Закрыть</button></div>'}</div>`;
   }
   /* ---------- Rossko: файл rossko-заказы.json, который кладёт помощник Rossko.bat ---------- */
-  const RK_ST = { 0: 'заказан', 1: 'в пути', 2: 'получено', 6: 'на складе Rossko', 8: 'отказ' };
+  const RK_ST = {
+    0: 'ждёт подтверждения',
+    1: 'комплектуется',
+    2: 'отгружено',
+    3: 'готово к отгрузке',
+    5: 'ожидаем поступление',
+    6: 'на складе филиала',
+    7: 'нет в наличии',
+    8: 'отменён клиентом',
+    9: 'просрочен',
+    31: 'ожидаем товар на складе',
+    32: 'возврат на согласовании',
+    33: 'товар на экспертизе',
+    34: 'возврат отклонён',
+    35: 'возврат частично отклонён',
+    36: 'товар возвращён'
+  };
   const rkNorm = a => String(a || '').replace(/[^0-9A-Za-zА-Яа-яЁё]/g, '').toUpperCase();
   const rkDays = (a, b) => Math.round((new Date(a) - new Date(b)) / 864e5);
   function rkPill(st) {
@@ -4442,12 +4470,17 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }
     if (el.dataset.ed) {
       const k = el.dataset.ed;
-      if (k === 'visitDate' && linkedVisit(E.order,E)) {
-        E.linkedVisitDraft = el.value;
-        paintEditor(); return;
+      if (k === 'visitDate') {
+        el.dataset.visitEdited = '1';
+        if (visitInputInvalid(el)) return;
+        if (linkedVisit(E.order,E)) E.linkedVisitDraft = el.value;
+        else E.order.visitDate = el.value;
+        // Не заменяем поле даты во время редактирования: браузер потеряет активный сегмент.
+        const status = $('#editor [data-visit-status]');
+        if (status && awaitsVisit(E.order)) status.textContent = visitLabel(E.order,E);
+        return;
       }
       E.order[k] = k === 'mileage' ? numIn(el.value) : el.value;
-      if (k === 'visitDate') paintEditor();
       if (k === 'plate') { clearTimeout(onEditorInput.pt); onEditorInput.pt = setTimeout(paintEditor, 400); }
       return;
     }
@@ -4583,8 +4616,49 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const src = t.debt > 0 && !ui.editor.isNew && creditSource(o);
     return src ? `<button class="btn" data-act="apply-client-credit">Зачесть из наряда ${receiptNumber(src, numTxt(src))} · ${rub(Math.min(t.debt,-S.orderTotals(src,X).debt))}</button>` : '';
   }
-  function saveOrder(clientToOpen, closeAfterSave = false, finalize = false) {
+  const closedMetadataFields = ['start', 'reason', 'advice', 'memo'];
+  function closedMetadataOnly(before, after, data) {
+    if (!after || !before.finalized || before.completionStep !== 50) return false;
+    const projected = { ...before };
+    for (const field of closedMetadataFields) {
+      if (after[field] === before[field]) continue;
+      if (typeof after[field] !== 'string') return false;
+      if (field === 'start') {
+        const month = S.monthOf(after.start);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(after.start) || month !== S.monthOf(before.start)
+            || after.start > (before.completedDate || before.doneDate)
+            || (data.cfg.closed?.[month] && !data.cfg.closed[month].unlocked)) return false;
+      }
+      projected[field] = after[field];
+    }
+    return JSON.stringify(projected) === JSON.stringify(after);
+  }
+  function saveClosedMetadata(E, closeAfterSave) {
+    const stored = X.ordersById[E.orig.id];
+    if (isRO() || !stored || isLockedM(S.monthOf(stored.doneDate)) || D.creditTransfers?.some(x => x.from === stored.id)
+        || JSON.stringify(stored) !== JSON.stringify(E.orig) || !closedMetadataOnly(stored, E.order, D)) {
+      toast('Проверь дату и состояние наряда. Расчёт закрыт, изменения не сохранены.'); return;
+    }
+    for (const field of closedMetadataFields) {
+      if (E.order[field] !== stored[field]) stored[field] = E.order[field];
+    }
+    if (changed('Уточнены сведения закрытого наряда') === false) return;
+    if (closeAfterSave) { ui.editor = null; paintEditor(); } else openOrder(stored.id);
+  }
+  function saveOrder(clientToOpen, closeAfterSave = false, finalize = false, complete = false) {
+    if (ui.editor?.closedMetadata) return saveClosedMetadata(ui.editor, closeAfterSave);
     if (!ui.editor || D.orders.find(row => row.id === ui.editor.order.id)?.finalized) return;
+    if (!visitInputReady()) return;
+    const draft = ui.editor;
+    if (draft.orig.completionStep === 50 && draft.orig.completedDate && draft.order.completedDate &&
+        (JSON.stringify(draft.parts) !== JSON.stringify(draft.origParts) || JSON.stringify(draft.order.works) !== JSON.stringify(draft.orig.works))) {
+      draft.err = 'Для изменения строк верни наряд в работу.'; paintEditor(); return;
+    }
+    if (complete && draft.order.completionStep === 50 && numIn(String(draft.calc?.given || '')) > 0) {
+      draft.err = 'Сначала отдельно запиши оплату или очисти поле «Клиент дал».'; paintEditor(); return;
+    }
+    const plan = complete && draft.order.completionStep === 50 ? planCompletionPrice(draft) : {};
+    if (plan.error) { draft.err = plan.error; paintEditor(); return; }
     if (!calcAutoCommit('ed')) return;
     if (ui.editor) ui.editor.parts.forEach(p => { delete p.qtyNew; });
     ui.stash = { editor: ui.editor };
@@ -4622,6 +4696,13 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (E.pays.some(p => p.app && p.receipt == null)) { E.err = 'У каждой оплаты отметь, пробит ли чек (Да или Нет). Без отметки оплата не попадёт в выручку.'; paintEditor(); return; }
     o.works = o.works.filter(w => (w.name || '').trim() || w.sum);
     E.parts = E.parts.filter(p => (p.name || '').trim() || p.art || p.sum);
+    if (complete) {
+      if (plan.adjustment) {
+        o.completionPrice = plan.adjustment;
+        plan.line.sum = r2(plan.adjustment.sum + plan.adjustment.delta);
+      }
+      o.completedDate = S.todayISO();
+    }
     if (o.num == null && (E.parts.length || E.pays.length || o.completedDate)) o.num = nextNum();
     if (finalize && o.completedDate && edTotals().debt <= 0) {
       o.doneDate = S.todayISO(); o.finalized = true;
@@ -4701,6 +4782,18 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   function linkedVisit(o, E) { return X.visitByOrder.get(o.id) || (E?.schedId && D.schedule.find(s => s.id === E.schedId)); }
   function visitDate(o, E) { return E?.linkedVisitDraft ?? linkedVisit(o,E)?.date ?? o.visitDate ?? ''; }
   function visitLabel(o, E) { return visitDate(o,E) ? 'Записан' : 'Без даты'; }
+  function visitInputInvalid(el) {
+    if (!el || el.dataset.visitEdited !== '1') return false;
+    const v = el.validity;
+    return v.badInput || v.rangeUnderflow || v.rangeOverflow;
+  }
+  function visitInputReady() {
+    const el = $('#e-visit');
+    if (!visitInputInvalid(el)) return true;
+    toast('Введи полную дату визита с четырёхзначным годом или очисти поле.');
+    el.focus();
+    return false;
+  }
   function inSched(o) { const t = S.todayISO(); return !!o && o.awaitingVisit == null && !o.doneDate && ((o.start && o.start > t) || D.schedule.some(x => x.oid === o.id && (x.date || '') > t)); }
   function schedOpenOrder(s, p, c) {
     const used = new Set(D.schedule.filter(x => x.oid && x.id !== s.id).map(x => x.oid));
@@ -4764,7 +4857,13 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const isTip = x => x.kind === 'noch' || (!x.kind && low((x.name || '').trim()) === 'сдача');
     const tip = r2(works.filter(isTip).reduce((a, w) => a + (w.sum || 0), 0) + pr.filter(isTip).reduce((a, p) => a + (p.sum || 0), 0));
     const wk = works.filter(w => ((w.name || '').trim() || w.sum) && !isTip(w) && !w.kind).map(w => Object.assign({}, w));
-    const prP0 = pr.filter(p => !isTip(p) && !p.kind).map(p => Object.assign({}, p));
+    const prP0 = pr.filter(p => !isTip(p) && !p.kind).flatMap(p => {
+      if (o.completionStep === 50 && o.completionPrice?.part === p.id) {
+        const rows = completionUnits(p.qty, p.sum);
+        if (rows) return rows.map(row => ({ ...p, ...row }));
+      }
+      return [{ ...p }];
+    });
     /* одинаковые позиции (тот же артикул/название, цена, получено или нет) печатаем одной строкой; в программе строки остаются как есть */
     const liquidStock = new Map(D.stock.filter(st => st.oil || st.pourByLitre).map(st => [artN(st.art), st]));
     const unit = p => {
@@ -4785,7 +4884,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     /* итог в бланке = сколько программа попросит с клиента: округлённый до сотни, даже если оплат ещё нет */
     if (pays.some(p => p.lateOrderPayment)) {
       rndSum = r2(rndSum + pays.reduce((sum, p) => sum + (p.paymentRounding || 0), 0));
-    } else if (!(tip > 0.004)) {
+    } else if (o.completionStep !== 50 && !(tip > 0.004)) {
       const items = r2(prP.reduce((a, p) => a + (p.sum || 0), 0) + wk.reduce((a, w) => a + (w.sum || 0), 0));
       const autoR = r2(works.filter(w => w.kind === 'rnd' && w.auto).reduce((a, w) => a + (w.sum || 0), 0) + pr.filter(p => p.kind === 'rnd' && p.auto).reduce((a, p) => a + (p.sum || 0), 0));
       const R = rndTarget(r2(items + rndSum - autoR)); if (R != null) rndSum = r2(R - items);
@@ -4843,7 +4942,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       ${reason ? `<p class="zn-note zn-reason"><span>Причина обращения:</span> ${esc(reason)}</p>` : ''}
       ${wk.length ? `<table class="zn-t2"><colgroup><col class="cn"><col><col class="cw"></colgroup><thead><tr><th class="n">№</th><th>Выполненные работы</th><th class="r">Стоимость, ₽</th></tr></thead>
         <tbody>${grp ? (() => { let n = 0; return grp.map(g => `<tr class="zn-grp"><td class="n"></td><td>${esc(g.name)}</td><td class="r b">${money(g.sum)}</td></tr>` + g.ws.map(w => `<tr class="zn-gw"><td class="n">${++n}</td><td>${esc(w.name)}</td><td class="r mut">${(+w.sum || 0) > 0.004 || (+w.sum || 0) < -0.004 ? money(w.sum) : 'входит в стоимость'}</td></tr>`).join('')).join(''); })()
-          : wk.map((w, i) => `<tr><td class="n">${i + 1}</td><td>${esc(w.name)}</td><td class="r b">${(+w.sum || 0) > 0.004 ? money(w.sum) : '<span class="mut">входит в стоимость</span>'}</td></tr>`).join('')}${subtotalRow('Итого по работам:', 1, worksSubtotal)}</tbody></table>` : ''}
+          : wk.map((w, i) => `<tr><td class="n">${i + 1}</td><td>${esc(w.name)}</td><td class="r b">${((o.completionStep === 50 ? Math.abs(w.sum) : +w.sum) || 0) > 0.004 ? money(w.sum) : '<span class="mut">входит в стоимость</span>'}</td></tr>`).join('')}${subtotalRow('Итого по работам:', 1, worksSubtotal)}</tbody></table>` : ''}
       ${prP.length ? `<table class="zn-t2"><colgroup><col class="cn"><col><col class="cq"><col class="cp"><col class="cs"></colgroup><thead><tr><th class="n">№</th><th>${prHead != null ? esc(PARTS_LINE) : 'Запасные части и материалы'}</th><th class="c">Кол-во</th><th class="r">Цена, ₽</th><th class="r">Сумма, ₽</th></tr></thead>
         <tbody>${prP.map((p, i) => { const sub = [p.brand || '', p.art || ''].filter(Boolean).join(' · '); return `<tr><td class="n">${i + 1}</td><td>${esc(p.name || p.art)}${sub && p.name ? `<div class="sub">${esc(sub)}</div>` : ''}</td><td class="c">${fmt(p.qty, p.qty % 1 ? 2 : 0)}&nbsp;${unit(p)}</td><td class="r mut">${money(p.price)}</td><td class="r b">${money(p.sum)}</td></tr>`; }).join('')}${subtotalRow('Итого по запчастям и материалам:', 3, partsSubtotal)}</tbody></table>` : ''}
       <div class="zn-blk"><div class="zn-sum">${rndLine ? `<div><span>Округление:</span><b>${rndLine > 0 ? '+' : '−'}${money(Math.abs(rndLine))}&nbsp;₽</b></div>` : ''}<div class="zn-total"><span>Итоговая стоимость ремонта:</span><b>${money(total)}&nbsp;₽</b></div>
@@ -5122,8 +5221,52 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       if (row.tipId && !lines.some(x => x.kind === 'noch' && x.id === row.tipId)) lines.splice(i, 1);
     }
   }
+  // All products below are exact in kopecks, including the fractional-quantity case.
+  function completionUnits(qty, sum) {
+    const cents = Math.round(sum * 100), units = Math.round(qty * 100);
+    if (!Number.isSafeInteger(cents) || cents < 0 || !(units > 0) || Math.abs(units / 100 - qty) > 1e-9) return null;
+    if (!Number.isInteger(qty)) {
+      const price = cents * 100 / units;
+      return Number.isSafeInteger(price) ? [{ qty, price: price / 100, sum }] : null;
+    }
+    const low = Math.floor(cents / qty), highQty = cents % qty;
+    return [[qty - highQty, low], [highQty, low + 1]].filter(([q]) => q > 0)
+      .map(([q, price]) => ({ qty: q, price: price / 100, sum: q * price / 100 }));
+  }
+  function planCompletionPrice(E) {
+    const o = E.order, t = edTotals();
+    const tips = o.works.filter(w => w.kind === 'noch').reduce((sum,w) => sum + w.sum, 0);
+    const base = r2(t.total - tips);
+    const delta = r2(50 * Math.round(Math.round(base * 100) / 5000) - base);
+    const parts = E.parts.filter(p => !p.ret && !p.kind);
+    // Refuse inconsistent source rows; changing one row cannot repair another one.
+    if (parts.some(p => !(p.qty > 0) || !Number.isFinite(p.price) || !Number.isFinite(p.sum) || p.price < 0 || r2(p.price) !== p.price || Math.abs(p.qty * p.price - p.sum) > 0.000001 || Math.abs(r2(p.qty) - p.qty) > 1e-9))
+      return { error: 'Проверь количество, цену и сумму запчастей перед выполнением.' };
+    if (o.works.some(w => w.kind && w.kind !== 'noch') || E.parts.some(p => p.kind) || base < 0)
+      return { error: 'Нужна проверка прежних корректировок наряда.' };
+    if (!delta) return {};
+    if (t.debt < 0 || (t.paid > 0 && r2(t.debt + delta) < 0) || (tips && t.paid > 0))
+      return { error: 'Округление затрагивает внесённую оплату или сдачу. Проверь расчёт с клиентом.' };
+    const part = parts.find(p => p.id && !p.blk && !p.link && !p.stockIn && !p.oilArt && p.oilCost == null && p.oilBase == null && low(p.sup) !== 'склад'
+      && !isLockedM(S.monthOf(p.date)) && p.sum > 0 && completionUnits(p.qty, r2(p.sum + delta)));
+    const work = !parts.length && o.works.find(w => w.id && !w.kind && w.sum > 0
+      && w.sum + delta >= 0 && !isLockedM(S.monthOf(w.done)));
+    if (!part && !work) return { error: 'Нельзя точно распределить разницу по допустимым строкам. Проверь состав наряда.' };
+    const adjustment = part ? { part: part.id, price: part.price, sum: part.sum, delta }
+      : { work: work.id, sum: work.sum, delta };
+    return { line: part || work, adjustment };
+  }
+  function undoCompletionPrice(E) {
+    const a = E.order.completionPrice;
+    if (!a) return true;
+    const line = a.part ? E.parts.find(p => p.id === a.part) : E.order.works.find(w => w.id === a.work);
+    if (!line || line.ret || line.sum !== r2(a.sum + a.delta)) return false;
+    line.sum = a.sum;
+    delete E.order.completionPrice;
+    return true;
+  }
   function edRndSync() {
-    const E = ui.editor; if (!E) return;
+    const E = ui.editor; if (!E || E.order.completionStep === 50) return;
     const o = E.order, W = o.works;
     removeOrphanTipRounding(W);
     const old = W.filter(w => w.kind === 'rnd' && w.auto).reduce((a, w) => a + (w.sum || 0), 0), noch = W.filter(w => w.kind === 'noch').reduce((a, w) => a + (w.sum || 0), 0);
@@ -5159,7 +5302,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const t = where === 'ed' ? edTotals() : saleTotals(), total = where === 'ed' ? t.total : t.sum;
     const sumK = k => lines.filter(x => x.kind === k && (k !== 'rnd' || x.auto)).reduce((a, x) => a + (x.sum || 0), 0);
     const totalNo = r2(total - sumK('rnd') - sumK('noch')), paidEff = r2(t.paid - sumK('noch'));
-    const real = pays.filter(p => (+p.amount || 0) > 0 && !p.refund), R = real.length && real.every(rndOkPay) ? rndTarget(totalNo) : null;
+    const real = pays.filter(p => (+p.amount || 0) > 0 && !p.refund), R = !(where === 'ed' && ui.editor.order.completionStep === 50) && real.length && real.every(rndOkPay) ? rndTarget(totalNo) : null;
     return r2(paidEff - (R != null ? R : totalNo));
   }
   /* ===== Расчёт «как на кассе»: чек — один на весь наряд/продажу; «Клиент дал» → сдача ===== */
@@ -5173,7 +5316,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const noch = sumK('noch'), base = r2(total - sumK('rnd') - noch), paidEff = r2(t.paid - noch);
     /* «без сдачи» — округлять незачем: всё сверх точной суммы и так доход СТО */
     void X0; /* округляем всегда: и наличные, и карта, с чеком и без */
-    const R = !(noch > 0.004) ? rndTarget(base) : null, target = R != null ? R : base;
+    const R = !(ed && X0.order.completionStep === 50) && !(noch > 0.004) ? rndTarget(base) : null, target = R != null ? R : base;
     return { t, base, target, rounded: R != null, noch, paid: t.paid, rem: r2(target - paidEff) };
   }
   function calcHTML(where) {
@@ -5197,7 +5340,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   }
   function rcSegHTML(where) {
     const X0 = where === 'ed' ? ui.editor : ui.sale;
-    return `<div class="rc-seg"><span>Чек пробит:</span><div class="seg"><button class="${X0.rc === true ? 'on' : ''}" data-act="rc-all" data-w="${where}" data-v="1">Да</button><button class="${X0.rc === false ? 'on' : ''}" data-act="rc-all" data-w="${where}" data-v="0">Нет</button></div><span class="muted small">${X0.rc == null ? 'один раз на все оплаты' : 'сумма округляется до сотни'}</span></div>`;
+    return `<div class="rc-seg"><span>Чек пробит:</span><div class="seg"><button class="${X0.rc === true ? 'on' : ''}" data-act="rc-all" data-w="${where}" data-v="1">Да</button><button class="${X0.rc === false ? 'on' : ''}" data-act="rc-all" data-w="${where}" data-v="0">Нет</button></div><span class="muted small">${X0.rc == null ? 'один раз на все оплаты' : where === 'ed' && X0.order.completionStep === 50 ? 'Итог округляется при выполнении наряда' : 'сумма округляется до сотни'}</span></div>`;
   }
   function calcCommit(where, mode) {
     const ed = where === 'ed', X0 = ed ? ui.editor : ui.sale, C = X0.calc || {}, c = payCalc(where);
@@ -5239,7 +5382,11 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (btn) { e.preventDefault(); btn.click(); }
   });
   function rcAll(where, v) {
-    const ed = where === 'ed', X0 = ed ? ui.editor : ui.sale; X0.rc = v; X0.err = '';
+    const ed = where === 'ed', X0 = ed ? ui.editor : ui.sale;
+    if (ed && X0.order.completionStep === 50 && X0.origPays.some(p => p.amount && !kindIsSup(p) && p.receipt != null && p.receipt !== v)) {
+      toast('У сохранённой оплаты уже указана другая отметка чека.'); return;
+    }
+    X0.rc = v; X0.err = '';
     if (ed) { ui.editor.order.rc = v; assignPreliminary(ui.editor.order, v, D.orders); } /* запоминаем в наряде, даже если оплат ещё нет */
     X0.pays.forEach(p => { if (!kindIsSup(p)) p.receipt = v; });
     /* последняя оплата закрывала наряд — подгоняем её под новую сумму (ровную или точную) */
@@ -5252,7 +5399,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       ed ? paintEditor() : paintSale(); return;
     }
     const i = X0.pays.map((p, j) => (p.refund ? -1 : j)).filter(j => j >= 0).pop();
-    if (i != null) { const lines = ed ? ui.editor.order.works : ui.sale.rows, old = lines.filter(x => x.kind === 'rnd' && x.auto).reduce((a, x) => a + (x.sum || 0), 0), noch = lines.filter(x => x.kind === 'noch').reduce((a, x) => a + (x.sum || 0), 0); rndPayAmount(X0.pays, i, r2((ed ? edTotals().total : saleTotals().sum) - old - noch)); }
+    if (i != null && !(ed && X0.order.completionStep === 50)) { const lines = ed ? ui.editor.order.works : ui.sale.rows, old = lines.filter(x => x.kind === 'rnd' && x.auto).reduce((a, x) => a + (x.sum || 0), 0), noch = lines.filter(x => x.kind === 'noch').reduce((a, x) => a + (x.sum || 0), 0); rndPayAmount(X0.pays, i, r2((ed ? edTotals().total : saleTotals().sum) - old - noch)); }
     ed ? paintEditor() : paintSale();
   }
   function roundBtns(t, where) {
@@ -5274,7 +5421,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (!o || !isLockedM(S.monthOf(o.doneDate)) || isLockedM(S.monthOf(date))) { toast('Для зачёта нужен открытый текущий месяц'); return; }
     const t = S.orderTotals(o, X), amount = r2(-t.debt);
     if (amount <= 0) return;
-    const target = rndTarget(t.total);
+    const target = o.completionStep === 50 ? null : rndTarget(t.total);
     const rounding = target != null && !X.settledCredit[o.id] && !o.works.some(w => w.kind) && !t.paysList.some(p => p.paymentRounding) ? Math.min(amount, r2(target - t.total)) : 0;
     const tip = r2(amount - rounding);
     if (!confirm(`Зачесть переплату по наряду ${numTxt(o)} на ${dshort(date)}?\nОкругление: ${rub(rounding)}\nБез сдачи: ${rub(tip)}\nВсего в «Наше»: ${rub(amount)}\nОстаток клиента: 0 ₽. Деньги уже получены.`)) return;
@@ -7890,7 +8037,7 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
         break;
       case 'visit-accept': {
         if (!E || isRO() || E.order.doneDate || E.order.completedDate || E.order.finalized) break;
-        if (!awaitsVisit(E.order)) break;
+        if (!awaitsVisit(E.order) || !visitInputReady()) break;
         E.order.awaitingVisit = false;
         // Приём сохраняется сразу; остальные правки остаются в черновике наряда.
         const saved = D.orders.find(o => o.id === E.order.id);
@@ -7994,7 +8141,7 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
       case 'cmv-do': moveCars(); break;
       case 'cl-more': ui.climit = (ui.climit || 60) + 100; render(); break;
       case 'del-pay': E.pays.splice(+b.dataset.i, 1); paintEditor(); break;
-      case 'pay-receipt': { E.pays[+b.dataset.i].receipt = b.dataset.v === '1'; E.err = ''; const W = E.order.works, old = W.filter(w => w.kind === 'rnd' && w.auto).reduce((a, w) => a + (w.sum || 0), 0); rndPayAmount(E.pays, +b.dataset.i, r2(edTotals().total - old)); paintEditor(); break; }
+      case 'pay-receipt': { E.pays[+b.dataset.i].receipt = b.dataset.v === '1'; E.err = ''; const W = E.order.works, old = W.filter(w => w.kind === 'rnd' && w.auto).reduce((a, w) => a + (w.sum || 0), 0); if (E.order.completionStep !== 50) rndPayAmount(E.pays, +b.dataset.i, r2(edTotals().total - old)); paintEditor(); break; }
       case 'apply-client-credit': {
         if (E.orig.finalized || E.order.doneDate || E.isNew) break;
         if (editorDirty(E)) { toast('Сначала сохрани изменения в наряде.'); break; }
@@ -8026,7 +8173,7 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
           document.getElementById('order-payments')?.scrollIntoView({block:'center'}); break;
         }
         if (E.order.completedDate) saveOrder(null, false, true);
-        else { E.order.completedDate = S.todayISO(); saveOrder(); }
+        else saveOrder(null, false, false, true);
         break;
       case 'reopen': {
         const stored = X.ordersById[E.order.id];
@@ -8035,10 +8182,15 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
           if (isLockedM(S.monthOf(stored.doneDate))) { toast('Месяц закрытия наряда на замке.'); break; }
           const transfer = (D.creditTransfers || []).find(x => x.from === stored.id);
           if (transfer) { toast('Аванс уже зачтён в наряде ' + numTxt(X.ordersById[transfer.to])); break; }
+          if (stored.completionStep === 50 && stored.finalized) {
+            if (!isRO()) { E.closedMetadata = true; paintEditor(); }
+            break;
+          }
           if (!confirm('Вернуть наряд ' + numTxt(stored) + ' в работу? Оплаты сохранятся, прибыль будет пересчитана.')) break;
           reopenOrderState(stored);
           if (changed('Наряд возвращён в работу') !== false) openOrder(stored.id);
         } else {
+          if (!undoCompletionPrice(E)) { toast('Состав наряда изменился. Проверь корректировку.'); break; }
           delete E.order.completedDate;
           saveOrder();
         }
@@ -8259,6 +8411,10 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
     paintEditor();
   });
   document.addEventListener('input', capFirst, true);
+  // Chromium may omit the last input event when clearing a previously incomplete date.
+  document.addEventListener('keyup', e => {
+    if (e.target?.id === 'e-visit' && (e.key === 'Delete' || e.key === 'Backspace')) onEditorInput(e.target);
+  });
   document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target && e.target.id === 'login-pin') { e.preventDefault(); const b = document.querySelector('[data-act=login-go]'); if (b) b.click(); } });
   document.addEventListener('input', e => {
     const el = e.target;
@@ -8325,7 +8481,7 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
     if (el.dataset.rkhow != null) { ui.rkHow = el.value; render(); return; }
     if (el.dataset.rksrc != null) { ui.rkSrc = el.value; return; }
     if (el.dataset.cmrg) { if (ui.cmrg) ui.cmrg.keep = el.value; render(); return; }
-    if (el.closest('#editor')) { if (el.tagName === 'SELECT' || el.type === 'checkbox') onEditorInput(el); return; }
+    if (el.closest('#editor')) { if (el.tagName === 'SELECT' || el.type === 'checkbox' || el.id === 'e-visit') onEditorInput(el); return; }
     if (el.closest('#saleEd')) { if (el.dataset.sa === 'client') onSaleInput(el); return; }
     if ((a === 'xl-create' || a === 'xl-reload') && el.files && el.files[0]) { readExcel(el.files[0], a === 'xl-create' ? 'create' : 'replace'); el.value = ''; return; }
     if (a === 'fb-open' && el.files && el.files[0]) { openFallback(el.files[0]); el.value = ''; return; }
@@ -8773,6 +8929,7 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
     if (locked.some(o => {
       if (same(o,rows.get(o.id))) return false;
       if (previous.cfg.closed?.[S.monthOf(o.doneDate)] && !previous.cfg.closed[S.monthOf(o.doneDate)].unlocked || (next.creditTransfers || []).some(row => row.from === o.id)) return true;
+      if (o.completionStep === 50) return !closedMetadataOnly(o, rows.get(o.id), previous);
       const reopened = clone(o); reopenOrderState(reopened);
       return !same(reopened,rows.get(o.id));
     })) return 'Закрытый наряд заблокирован.';
