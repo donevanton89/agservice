@@ -925,6 +925,35 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
 .close-draft { max-width: calc(100% - 24px); border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--ink); padding: 18px; }
 .close-draft h3 { margin: 0 0 14px; }
 .close-draft::backdrop { background: #0006; }
+
+.mobile-expense, .mobile-delete, .schedule-number { display: none; }
+@media (max-width: 560px) {
+  .header-badges { --header-left: max(8px, env(safe-area-inset-left)); --header-right: max(8px, env(safe-area-inset-right)); }
+  .wrap { padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); }
+  .tbl.pays tr { grid-template-areas: "dt nm sum" "tp nt act" "rc ord ord"; }
+  .tbl.pays td:nth-child(6) { grid-area: ord; }
+  .tbl.pays td:nth-child(5):not(:empty) + td:nth-child(6):not(:empty) { padding-left: 0; }
+  .hist { grid-template-columns: max-content max-content minmax(0,1fr) fit-content(45%); gap: 4px; padding-inline: 6px; min-height: 44px; }
+  .hist > span:nth-child(4) { overflow-wrap: anywhere; }
+  .hist > .r > b, .hist > .r > .pill, .hist > .r > .neg { display: block; }
+  ul.plain li.expense-card { display: block; }
+  ul.plain li.expense-card > :not(.mobile-expense, .sto-edit) { display: none; }
+  .mobile-expense { display: block; overflow-wrap: anywhere; }
+  .mobile-expense summary { cursor: pointer; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 2px 8px; align-content: center; min-height: 44px; }
+  .mobile-expense summary::-webkit-details-marker { display: none; }
+  .mobile-expense summary small { grid-column: 1 / -1; color: var(--muted); }
+  .mobile-expense .link, .mobile-delete { min-height: 44px; }
+  .mobile-delete { display: inline-block; }
+  ul.upcoming li.linked-order { position: relative; grid-template-columns: minmax(0,1fr) auto auto; grid-template-areas: "txt txt del" "dt num del"; }
+  .upcoming .linked-order > span { overflow-wrap: anywhere; }
+  .upcoming .linked-order .schedule-extra { display: none; }
+  ul.upcoming li.linked-order > .btn { grid-area: num; border: 0; background: transparent; padding: 0; min-height: 0; }
+  .upcoming .linked-order .btn::after { content: ""; position: absolute; inset: 0; }
+  .upcoming .linked-order .btn:focus-visible::after { outline: 2px solid var(--accent); }
+  .upcoming .linked-order .schedule-number { display: inline; }
+  ul.upcoming li.linked-order > .x { grid-area: del; position: relative; }
+  ul.upcoming li.linked-order > .x[aria-hidden] { display: none; }
+}
 </style>
 
 <header class="top">
@@ -4558,7 +4587,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const linkO = new Map(); list.forEach(sc => { const o = sc.oid && D.orders.find(x => x.id === sc.oid); if (o) linkO.set(sc.id, o); });
     const futOrders = D.orders.filter(o => o.start && o.start > S.todayISO() && !o.doneDate && !linkedIds.has(o.id)).map(o => ({ date: o.start, order: o }));
     const fut = list.filter(s => s.date >= S.todayISO()).concat(futOrders).sort((a, b) => a.date.localeCompare(b.date)), past = list.filter(s => s.date < S.todayISO()).reverse();
-    const orow = (o, d, sid) => `<li class="sc-li"><span>${dshort(d || o.start)}</span><span><b>${esc(orderWho(o))}</b> · ${esc(o.car)} <span class="pill st-wait">наряд${o.num != null ? ' ' + receiptNumber(o, '№ ' + o.num) : ''}</span>${o.works && o.works.some(w => w.name && !w.kind) ? ' · <span class="muted">' + esc(o.works.filter(w => w.name && !w.kind).map(w => w.name).join(', ')) + '</span>' : ''}</span><button class="btn small" data-act="open-order" data-id="${esc(o.id)}">Открыть наряд</button>${sid ? `<button class="x" data-act="sched-del" data-id="${esc(sid)}" aria-label="Удалить запись" title="Удалить запись (наряд останется)">×</button>` : '<button class="x" aria-hidden="true" tabindex="-1" style="visibility:hidden">×</button>'}</li>`;
+    const orow = (o, d, sid) => `<li class="sc-li linked-order"><span>${dshort(d || o.start)}</span><span><b>${esc(orderWho(o))}</b> · ${esc(o.car)} <span class="schedule-extra"><span class="pill st-wait">наряд${o.num != null ? ' ' + receiptNumber(o, '№ ' + o.num) : ''}</span>${o.works && o.works.some(w => w.name && !w.kind) ? ' · <span class="muted">' + esc(o.works.filter(w => w.name && !w.kind).map(w => w.name).join(', ')) + '</span>' : ''}</span></span><button class="btn small" data-act="open-order" data-id="${esc(o.id)}" aria-label="Открыть наряд ${esc(o.num ?? 'без номера')}"><span class="schedule-extra">Открыть наряд</span><span class="schedule-number">${receiptNumber(o, o.num != null ? '№ ' + o.num : 'Наряд')} ›</span></button>${sid ? `<button class="x" data-act="sched-del" data-id="${esc(sid)}" aria-label="Удалить запись" title="Удалить запись (наряд останется)">×</button>` : '<button class="x" aria-hidden="true" tabindex="-1" style="visibility:hidden">×</button>'}</li>`;
     const row = s => s.order ? orow(s.order) : linkO.has(s.id) ? orow(linkO.get(s.id), s.date, s.id) : `<li class="sc-li"><span>${dshort(s.date)}</span><span><b>${esc(s.client)}</b> · ${esc(s.car)}${s.note ? ' · <span class="muted">' + esc(s.note) + '</span>' : ''}</span><button class="btn small" data-act="sched-order" data-id="${esc(s.id)}">Открыть наряд</button><button class="x" data-act="sched-del" data-id="${esc(s.id)}" aria-label="Удалить">×</button></li>`;
     return `<section class="block form"><div class="block-head"><h3>Записать на ремонт</h3></div>
       <div class="grid g4">
@@ -4567,7 +4596,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         <label class="f">Автомобиль<input id="sc-car" value="${esc(f.car)}" data-scf="car"></label>
         <label class="f">Что делать<input id="sc-note" value="${esc(f.note)}" data-scf="note"></label>
       </div><button class="btn primary" data-act="sched-add">Записать</button></section>
-      <h3 class="sec">Впереди</h3>${fut.length ? `<ul class="plain">${fut.map(row).join('')}</ul>` : '<p class="muted">Записей нет.</p>'}
+      <h3 class="sec">Впереди</h3>${fut.length ? `<ul class="plain upcoming">${fut.map(row).join('')}</ul>` : '<p class="muted">Записей нет.</p>'}
       ${past.length ? `<h3 class="sec">Прошедшие</h3><ul class="plain">${past.slice(0, 30).map(row).join('')}</ul>` : ''}`;
   }
 
@@ -6407,12 +6436,20 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const del = p => `<button class="x" data-act="sto-del" data-id="${esc(p.id)}" aria-label="Удалить">×</button>`;
     const ed = key => `<button class="link small" data-act="se-open" data-id="${esc(key)}">Изменить</button>`;
     const form = key => (ui.stoEdit && ui.stoEdit.key === key ? stoEditForm() : '');
+    const mobile = (rows, key, amount, lineTotal = amount) => {
+      const first = rows[0], editing = ui.stoEdit?.key === key;
+      const names = rows.map(p => esc(p.name)).join(', ');
+      return `<details class="mobile-expense"${editing ? ' open' : ''}><summary><span>${names}</span><b>${rub(amount)}</b><small>${tipDate('parts', rows.map(p => p.id), dshort(first.date))}</small></summary>
+        ${rows.map(p => `<div>${rows.length > 1 ? esc(p.name) + ' · ' + rub(p.sum) + ' ' : ''}${p.art ? esc(p.art) + ' · ' : ''}${p.sup ? 'Поставщик · ' + esc(p.sup) : ''}${p.qty && p.qty !== 1 ? ' × ' + fmt(p.qty, p.qty % 1 ? 2 : 0) : ''}</div><div>${tag(p).replace(/^ · /, 'Оплата · ')}</div>`).join('')}
+        ${Math.abs(amount - lineTotal) > 0.5 ? `<div class="warn small">по строкам ${rub(lineTotal)}</div>` : ''}
+        ${ed(key)}</details>`;
+    };
     return `<ul class="plain">${groups.map(g => {
-      if (g.rows.length === 1) { const p = g.rows[0]; return `<li class="sto-li"><span>${tipDate('parts', p.id, dshort(p.date))}</span><span>${esc(p.name)}${p.art ? ' <span class="mono muted small">' + esc(p.art) + '</span>' : ''}${p.qty && p.qty !== 1 ? ' <span class="muted small">× ' + fmt(p.qty, p.qty % 1 ? 2 : 0) + '</span>' : ''}${tag(p)}${p.sup ? ' · <span class="muted">' + esc(p.sup) + '</span>' : ''}</span><b class="nowrap">${rub(p.sum)}</b><span class="acts">${ed(p.id)}${del(p)}</span>${form(p.id)}</li>`; }
+      if (g.rows.length === 1) { const p = g.rows[0]; return `<li class="sto-li expense-card"><span>${tipDate('parts', p.id, dshort(p.date))}</span><span>${esc(p.name)}${p.art ? ' <span class="mono muted small">' + esc(p.art) + '</span>' : ''}${p.qty && p.qty !== 1 ? ' <span class="muted small">× ' + fmt(p.qty, p.qty % 1 ? 2 : 0) + '</span>' : ''}${tag(p)}${p.sup ? ' · <span class="muted">' + esc(p.sup) + '</span>' : ''}</span><b class="nowrap">${rub(p.sum)}</b><span class="acts">${ed(p.id)}${del(p)}</span>${mobile([p], p.id, p.sum)}${form(p.id)}</li>`; }
       const first = g.rows[0], sum = g.rows.reduce((a, p) => a + (p.ret ? 0 : p.sum || 0), 0), paid = g.rows.reduce((a, p) => a + (p.paid || 0), 0);
       const sups = [...new Set(g.rows.map(p => p.sup).filter(Boolean))].join(', ');
-      return `<li class="buy"><div class="buy-head"><span>${tipDate('parts', g.rows.map(p => p.id), dshort(first.date))}</span><span><b>Покупка${sups ? ' · ' + esc(sups) : ''}</b>${tag(first)} <span class="muted small">${g.rows.length} поз.</span></span>
-          <span class="r nowrap"><b>${rub(paid || sum)}</b>${paid && Math.abs(paid - sum) > 0.5 ? `<div class="warn small">по строкам ${rub(sum)}</div>` : ''}</span>${first.blk ? '<span class="acts">' + ed('g:' + first.blk) + '<span class="x-sp"></span></span>' : ''}</div>${first.blk ? form('g:' + first.blk) : ''}
+      return `<li class="buy expense-card"><div class="buy-head"><span>${tipDate('parts', g.rows.map(p => p.id), dshort(first.date))}</span><span><b>Покупка${sups ? ' · ' + esc(sups) : ''}</b>${tag(first)} <span class="muted small">${g.rows.length} поз.</span></span>
+          <span class="r nowrap"><b>${rub(paid || sum)}</b>${paid && Math.abs(paid - sum) > 0.5 ? `<div class="warn small">по строкам ${rub(sum)}</div>` : ''}</span>${first.blk ? '<span class="acts">' + ed('g:' + first.blk) + '<span class="x-sp"></span></span>' : ''}</div>${mobile(g.rows, 'g:' + first.blk, paid || sum, sum)}${first.blk ? form('g:' + first.blk) : ''}
         <ul class="buy-rows">${g.rows.map(p => `<li><span>${esc(p.name)}${p.art ? ' <span class="mono muted small">' + esc(p.art) + '</span>' : ''}${p.qty && p.qty !== 1 ? ' <span class="muted small">× ' + fmt(p.qty, p.qty % 1 ? 2 : 0) + '</span>' : ''}</span><span class="nowrap">${rub(p.sum)}</span>${del(p)}</li>`).join('')}</ul></li>`;
     }).join('')}</ul>`;
   }
@@ -6440,7 +6477,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       <label class="f">Где купили<input id="se-sup" value="${esc(f.sup)}" data-se="sup" list="dl-sups"></label>
       <label class="f span2">Примечание<input id="se-note" value="${esc(f.note)}" data-se="note"></label></div>
       ${f.group ? '<p class="muted small">В покупке из нескольких позиций меняются дата, оплата и магазин для всех строк; сумма — по строкам.</p>' : ''}
-      <div class="actions"><button class="btn small primary" data-act="se-save">Сохранить</button><button class="btn small ghost" data-act="se-cancel">Отмена</button></div></div>`;
+      <div class="actions"><button class="btn small primary" data-act="se-save">Сохранить</button><button class="btn small ghost" data-act="se-cancel">Отмена</button>
+        ${D.parts.filter(p => f.group ? p.blk === f.key.slice(2) && low(p.client).startsWith('сто') : p.id === f.key).map(p => `<button class="btn small mobile-delete" data-act="sto-del" data-id="${esc(p.id)}">Удалить${f.group ? ' · ' + esc(p.name) : ''}</button>`).join('')}</div></div>`;
   }
   function stoEditSave() {
     const f = ui.stoEdit; if (!f) return;
