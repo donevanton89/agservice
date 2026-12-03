@@ -82,6 +82,12 @@ main.wrap { padding-block: 16px 64px; display: grid; gap: 14px; grid-template-co
 .search { flex: 1 1 240px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip { border: 1px solid var(--line); background: var(--surface); padding: 6px 12px; border-radius: 99px; cursor: pointer; font-weight: 500; font-size: 14px; }
+.order-primary-filters { display: contents; }
+@media (max-width: 560px) {
+  .order-primary-filters { display: flex; flex: 0 0 100%; gap: inherit; }
+  .order-primary-filters .chip { min-height: 44px; }
+  .order-primary-filters [data-k="open"] { flex: none; }
+}
 .month-filter {
   appearance: none; field-sizing: content; padding-left: 31px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23594f43' stroke-width='1.4' stroke-linecap='round'%3E%3Crect x='2' y='3.5' width='12' height='10.5' rx='2'/%3E%3Cpath d='M5 2v3M11 2v3M2 7h12'/%3E%3C/svg%3E");
@@ -3427,7 +3433,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
         <input id="q" class="search" type="search" placeholder="Поиск: клиент, авто, номер наряда, госномер, запчасть, артикул, бренд" value="${esc(ui.q)}" data-act="search" autocomplete="off">
         <button class="btn primary" data-act="new-order">+ Новый наряд</button>
       </div>
-      <div class="chips">${chip('open', 'В работе', counts.open)}${chip('debt', 'Выполнен (ожидает оплаты)', counts.debt)}${chip('wait', 'Ждут запчасти', counts.wait)}${chip('ip', 'ИП', counts.ip)}${chip('all', 'Все', null)}
+      <div class="chips"><span class="order-primary-filters">${chip('open', 'В работе', counts.open)}${chip('debt', 'Выполнен (ожидает оплаты)', counts.debt)}</span>${chip('wait', 'Ждут запчасти', counts.wait)}${chip('ip', 'ИП', counts.ip)}${chip('all', 'Все', null)}
         <select class="chip month-filter" data-act="order-month" aria-label="Месяц наряда"><option value="">Все месяцы</option>${months.map(m => `<option value="${esc(m)}"${ui.orderMonth === m ? ' selected' : ''}>${esc(S.monthLabel(m))}</option>`).join('')}</select>
       </div>
       ${shown.length ? `<ul class="orders">${shown.map(({ o, t }) => orderCard(o, t, hits[o.id])).join('')}</ul>` : `<p class="muted pad">${ui.filter === 'open' && !q && !ui.orderMonth ? 'Сейчас машин в работе нет.' : 'Ничего не нашлось.'}${q && (ui.filter !== 'all' || ui.orderMonth) ? ' <button class="link small" data-act="search-all-orders">Искать во всех нарядах</button>' : ''}</p>`}
