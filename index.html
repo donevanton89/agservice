@@ -82,16 +82,20 @@ main.wrap { padding-block: 16px 64px; display: grid; gap: 14px; grid-template-co
 .search { flex: 1 1 240px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip { border: 1px solid var(--line); background: var(--surface); padding: 6px 12px; border-radius: 99px; cursor: pointer; font-weight: 500; font-size: 14px; }
-.visit-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.visit-controls { display: flex; width: 100%; flex-direction: row-reverse; justify-content: flex-start; align-items: center; flex-wrap: wrap; gap: 8px; }
+/* Keep keyboard traversal in visual order at both sizes. */
+.order-filter-row { display: contents; }
+.order-filter-row:first-child [data-k="visit"] { display: none; }
 @media (max-width: 560px) {
-  .visit-head { align-items: flex-start; flex-direction: column; }
-  .visit-controls { align-self: stretch; flex-direction: column; align-items: center; }
-}
-.order-primary-filters { display: contents; }
-@media (max-width: 560px) {
-  .order-primary-filters { display: flex; flex: 0 0 100%; gap: inherit; }
-  .order-primary-filters .chip { min-height: 44px; }
-  .order-primary-filters [data-k="open"] { flex: none; }
+  .order-filter-row { display: flex; flex: 0 0 100%; gap: inherit; }
+  .order-filter-row .chip { min-height: 44px; }
+  .order-filter-row:first-child [data-k="visit"] { display: block; }
+  .order-filter-row:nth-child(2) [data-k="visit"] { display: none; }
+  .order-filter-row [data-k="ip"], .order-filter-row [data-k="all"] { flex: none; }
+  #editor .sheet-body {
+    padding-left: max(8px, env(safe-area-inset-left, 0px));
+    padding-right: max(8px, env(safe-area-inset-right, 0px));
+  }
 }
 .month-filter {
   appearance: none; field-sizing: content; padding-left: 31px;
@@ -3395,22 +3399,22 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
 
   /* ----- Наряды ----- */
   function viewOrders() {
+    if (ui.filter === 'wait') ui.filter = 'all';
     const q = ui.q.trim().toLowerCase();
     const orderMonth = o => S.monthOf(o.doneDate || o.start);
     const months = [...new Set(D.orders.map(orderMonth).filter(Boolean))].sort().reverse();
     const rows = D.orders.filter(o => !ui.orderMonth || orderMonth(o) === ui.orderMonth).map(o => ({ o, t: S.orderTotals(o, X) }));
-    const counts = { visit: 0, open: 0, debt: 0, wait: 0, ip: 0 };
+    const counts = { visit: 0, open: 0, debt: 0, ip: 0 };
     /* «ИП» — наряды с оплатой по чеку (у новых есть официальный номер 26/…) */
     const rcNums = new Set(D.pays.filter(p => p.receipt === true && (+p.amount || 0) > 0 && p.order != null).map(p => p.order));
     const isIP = o => !!o.docNum || !!prelimLabel(o) || (o.num != null && rcNums.has(o.num));
-    rows.forEach(({ o, t }) => { if (awaitsVisit(o)) counts.visit++; else if (!o.doneDate && (!o.completedDate || t.debt <= 0)) counts.open++; if ((o.completedDate || o.doneDate) && t.debt > 0) counts.debt++; if (t.waiting) counts.wait++; if (isIP(o)) counts.ip++; });
+    rows.forEach(({ o, t }) => { if (awaitsVisit(o)) counts.visit++; else if (!o.doneDate && (!o.completedDate || t.debt <= 0)) counts.open++; if ((o.completedDate || o.doneDate) && t.debt > 0) counts.debt++; if (isIP(o)) counts.ip++; });
     const hits = {};
     const list = rows.filter(({ o, t }) => {
 
       if (ui.filter === 'visit' && !awaitsVisit(o)) return false;
       if (ui.filter === 'open' && (awaitsVisit(o) || o.doneDate || (o.completedDate && t.debt > 0))) return false;
       if (ui.filter === 'debt' && !((o.completedDate || o.doneDate) && t.debt > 0)) return false;
-      if (ui.filter === 'wait' && !t.waiting) return false;
       if (ui.filter === 'ip' && !isIP(o)) return false;
       if (!q) return true;
       /* поиск внутри выбранного фильтра: клиент, машина, номер, а также запчасти (артикул, название, бренд) */
@@ -3443,7 +3447,9 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
         <input id="q" class="search" type="search" placeholder="Поиск: клиент, авто, номер наряда, госномер, запчасть, артикул, бренд" value="${esc(ui.q)}" data-act="search" autocomplete="off">
         <button class="btn primary" data-act="new-order">+ Новый наряд</button>
       </div>
-      <div class="chips"><span class="order-primary-filters">${chip('open', 'В работе', counts.open)}${chip('debt', 'Выполнен (ожидает оплаты)', counts.debt)}</span>${chip('wait', 'Ждут запчасти', counts.wait)}${chip('ip', 'ИП', counts.ip)}${chip('visit', 'Ожидают визита', counts.visit)}${chip('all', 'Все', null)}
+      <div class="chips">
+        <span class="order-filter-row">${chip('open', 'В работе', counts.open)}${chip('visit', 'Ожидают визита', counts.visit)}</span>
+        <span class="order-filter-row">${chip('debt', 'Выполнен (ожидает оплаты)', counts.debt)}${chip('ip', 'ИП', counts.ip)}${chip('visit', 'Ожидают визита', counts.visit)}${chip('all', 'Все', null)}</span>
         <select class="chip month-filter" data-act="order-month" aria-label="Месяц наряда"><option value="">Все месяцы</option>${months.map(m => `<option value="${esc(m)}"${ui.orderMonth === m ? ' selected' : ''}>${esc(S.monthLabel(m))}</option>`).join('')}</select>
       </div>
       ${shown.length ? `<ul class="orders">${shown.map(({ o, t }) => orderCard(o, t, hits[o.id])).join('')}</ul>` : `<p class="muted pad">${ui.filter === 'open' && !q && !ui.orderMonth ? 'Сейчас машин в работе нет.' : 'Ничего не нашлось.'}${q && (ui.filter !== 'all' || ui.orderMonth) ? ' <button class="link small" data-act="search-all-orders">Искать во всех нарядах</button>' : ''}</p>`}
@@ -3609,13 +3615,13 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       </header>
       <div class="sheet-body">
         ${E.err ? `<div class="note bad">${esc(E.err)}</div>` : ''}${(() => { const sv = D.orders.find(x => x.id === o.id), m = sv && sv.doneDate ? S.monthOf(sv.doneDate) : null; return m && isLockedM(m) ? `<div class="note">🔒 <span><b>${esc(S.monthLabel(m))} закрыт</b> — наряд только для просмотра. Принять оплату долга сегодняшним днём можно. Исправить сам наряд: «Отчёт» → «Открыть для правки».</span></div>` : ''; })()}
-        <section class="block">
-          <div class="block-head visit-head"><h3>Клиент и машина</h3><div class="visit-controls">
+        <section class="block" aria-label="Клиент и машина">
+          <div class="block-head visit-head"><div class="visit-controls">
             <span class="pill ${o.doneDate || o.completedDate ? 'st-done' : awaitsVisit(o) || inSched(o) ? 'st-sched' : 'st-work'}">${o.doneDate ? 'Сдан ' + dshort(o.doneDate) : o.completedDate ? 'Выполнен ' + dshort(o.completedDate) : awaitsVisit(o) ? visitLabel(o, E) : inSched(o) ? 'Запись' : 'В работе'}</span>
             ${!o.doneDate && !o.completedDate && !isRO() ? (awaitsVisit(o) ? '<button class="btn small primary" data-act="visit-accept">Принять в работу</button>' : E.isNew && o.awaitingVisit !== false ? '<button class="link small" data-act="visit-wait">Машина ещё не приехала</button>' : '') : ''}
           </div></div>
-          ${(!o.doneDate && !o.completedDate && !isRO() && (awaitsVisit(o) || o.awaitingVisit === false)) ? `<label class="f">Дата визита<input id="e-visit" type="date" data-ed="visitDate" value="${esc(visitDate(o,E))}"></label>` : visitDate(o,E) ? `<p class="muted small">Дата визита · ${dshort(visitDate(o,E))}</p>` : ''}
           ${clientBlock(E, o)}
+          ${(!o.doneDate && !o.completedDate && !isRO() && (awaitsVisit(o) || o.awaitingVisit === false)) ? `<label class="f">Дата визита<input id="e-visit" type="date" data-ed="visitDate" value="${esc(visitDate(o,E))}"></label>` : visitDate(o,E) ? `<p class="muted small">Дата визита · ${dshort(visitDate(o,E))}</p>` : ''}
         </section>
 
         <section class="block">
@@ -3771,13 +3777,14 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
           <label class="f">Телефон<input id="e-phone" value="${esc(o.phone)}" data-ed="phone" inputmode="tel" placeholder="${esc(p.phone)}"></label>
         </div>`;
     }
-    return `<div class="who">${E.isNew || E.newClient ? '<b>Новый клиент</b>' : '<span class="muted small">Наряд не привязан к карточке клиента.</span>'}<button class="btn small" data-act="pick-change">${E.isNew || E.newClient ? 'Найти в базе' : 'Привязать к клиенту'}</button></div>
-      <div class="grid g3">
+
+    return `<div class="grid g3">
         <label class="f">Имя<input id="e-client" value="${esc(o.client)}" data-ed="client" autocomplete="off"></label>
         <label class="f">Прозвище / откуда<input id="e-note" value="${esc(o.note)}" data-ed="note" placeholder="Лысый, Каменск, от Игоря…"></label>
         <label class="f">Телефон<input id="e-phone" value="${esc(o.phone)}" data-ed="phone" inputmode="tel"></label>
         ${carFields}
-      </div>`;
+      </div>
+      <div class="who">${E.isNew || E.newClient ? '<b>Новый клиент</b>' : '<span class="muted small">Наряд не привязан к карточке клиента.</span>'}<button class="btn small" data-act="pick-change">${E.isNew || E.newClient ? 'Найти в базе' : 'Привязать к клиенту'}</button></div>`;
   }
   function pickClient(cid, carId) {
     const E = ui.editor, o = E.order, p = X.clientById[cid];
