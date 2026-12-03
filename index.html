@@ -83,15 +83,21 @@ main.wrap { padding-block: 16px 64px; display: grid; gap: 14px; grid-template-co
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip { border: 1px solid var(--line); background: var(--surface); padding: 6px 12px; border-radius: 99px; cursor: pointer; font-weight: 500; font-size: 14px; }
 .visit-controls { display: flex; width: 100%; flex-direction: row-reverse; justify-content: flex-start; align-items: center; flex-wrap: wrap; gap: 8px; }
-/* Keep keyboard traversal in visual order at both sizes. */
-.order-filter-row { display: contents; }
-.order-filter-row:first-child [data-k="visit"] { display: none; }
+.order-desktop { display: contents; }
+.order-mobile { display: none; }
+.order-month-menu { position: fixed; z-index: 20; box-sizing: border-box; width: 195px;
+  overflow: auto; overscroll-behavior: contain; padding: 5px; border: 1px solid var(--line);
+  border-radius: 12px; background: var(--surface); box-shadow: 0 5px 16px #392a191f; }
+.order-month-menu button { display: block; width: 100%; text-align: left; background: transparent;
+  color: inherit; border: 0; border-radius: 7px; padding: 10px; cursor: pointer; }
+.order-month-menu button[aria-checked="true"] { background: var(--ink); color: var(--bg); }
+.order-month-menu button:focus-visible, #order-month:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
 @media (max-width: 560px) {
-  .order-filter-row { display: flex; flex: 0 0 100%; gap: inherit; }
-  .order-filter-row .chip { min-height: 44px; }
-  .order-filter-row:first-child [data-k="visit"] { display: block; }
-  .order-filter-row:nth-child(2) [data-k="visit"] { display: none; }
-  .order-filter-row [data-k="ip"], .order-filter-row [data-k="all"] { flex: none; }
+  .order-desktop { display: none; }
+  .order-mobile { display: flex; flex: 0 0 100%; gap: 4px; }
+  .order-mobile .chip { min-height: 44px; padding: 5px 6px; min-width: 0; }
+  .order-mobile .chip b { display: inline-block; }
+  #order-month, .order-month-menu button { min-height: 44px; }
   #editor .sheet-body {
     padding-left: max(8px, env(safe-area-inset-left, 0px));
     padding-right: max(8px, env(safe-area-inset-right, 0px));
@@ -3398,22 +3404,69 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   const qVars = q => { q = String(q || ''); const v = [q]; if (q) { const t = kbSwap(q); if (t !== q) v.push(t); } return v; };
 
   /* ----- Наряды ----- */
+  function orderVisitGroup(o) {
+    if (o.doneDate || o.completedDate) return '';
+    if (awaitsVisit(o)) return visitDate(o) ? 'booked' : 'undated';
+    return inSched(o) ? 'booked' : '';
+  }
+  function positionMonthMenu() {
+    const menu = document.querySelector('#order-month-menu:not([hidden])');
+    if (!menu) return;
+    const rect = document.querySelector('#order-month').getBoundingClientRect();
+    menu.style.left = Math.max(4, Math.min(rect.left, innerWidth - menu.offsetWidth - 4)) + 'px';
+    menu.style.top = (rect.bottom + 6) + 'px';
+    menu.style.maxHeight = Math.max(0, Math.min(320, innerHeight - rect.bottom - 14)) + 'px';
+  }
+  function closeMonthMenu(focus) {
+    const menu = document.querySelector('#order-month-menu:not([hidden])');
+    if (!menu) return;
+    menu.hidden = true;
+    const button = document.querySelector('#order-month');
+    button.setAttribute('aria-expanded', 'false');
+    if (focus) button.focus();
+  }
+  function openMonthMenu(button) {
+    const menu = document.querySelector('#order-month-menu');
+    if (innerHeight - button.getBoundingClientRect().bottom < 150) button.scrollIntoView({block:'center'});
+    menu.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    positionMonthMenu();
+    menu.querySelector('[aria-checked="true"]').focus();
+  }
+  window.addEventListener('resize', positionMonthMenu);
+  window.addEventListener('scroll', positionMonthMenu, true);
+  document.addEventListener('click', e => {
+    if (!e.target.closest('.order-month-control')) closeMonthMenu(false);
+  });
+  document.addEventListener('focusin', e => {
+    if (!e.target.closest('.order-month-control')) closeMonthMenu(false);
+  });
+  document.addEventListener('keydown', e => {
+    if (e.target.id === 'order-month' && ['ArrowDown','ArrowUp'].includes(e.key)) {
+      e.preventDefault(); openMonthMenu(e.target); return;
+    }
+    if (!e.target.closest('#order-month-menu')) return;
+    if (e.key === 'Escape') { e.preventDefault(); closeMonthMenu(true); return; }
+    if (e.key === 'Tab') { closeMonthMenu(true); return; }
+    const items = [...e.target.parentElement.children], i = items.indexOf(e.target);
+    const next = { Home: 0, End: items.length - 1, ArrowDown: (i + 1) % items.length, ArrowUp: (i + items.length - 1) % items.length };
+    if (e.key in next) { e.preventDefault(); items[next[e.key]].focus(); }
+  });
   function viewOrders() {
-    if (ui.filter === 'wait') ui.filter = 'all';
+    if (ui.filter === 'wait' || ui.filter === 'visit') ui.filter = 'all';
     const q = ui.q.trim().toLowerCase();
     const orderMonth = o => S.monthOf(o.doneDate || o.start);
     const months = [...new Set(D.orders.map(orderMonth).filter(Boolean))].sort().reverse();
-    const rows = D.orders.filter(o => !ui.orderMonth || orderMonth(o) === ui.orderMonth).map(o => ({ o, t: S.orderTotals(o, X) }));
-    const counts = { visit: 0, open: 0, debt: 0, ip: 0 };
+    const rows = D.orders.filter(o => !ui.orderMonth || orderMonth(o) === ui.orderMonth).map(o => ({ o, t: S.orderTotals(o, X), visit: orderVisitGroup(o) }));
+    const counts = { booked: 0, undated: 0, open: 0, debt: 0, ip: 0 };
     /* «ИП» — наряды с оплатой по чеку (у новых есть официальный номер 26/…) */
     const rcNums = new Set(D.pays.filter(p => p.receipt === true && (+p.amount || 0) > 0 && p.order != null).map(p => p.order));
     const isIP = o => !!o.docNum || !!prelimLabel(o) || (o.num != null && rcNums.has(o.num));
-    rows.forEach(({ o, t }) => { if (awaitsVisit(o)) counts.visit++; else if (!o.doneDate && (!o.completedDate || t.debt <= 0)) counts.open++; if ((o.completedDate || o.doneDate) && t.debt > 0) counts.debt++; if (isIP(o)) counts.ip++; });
+    rows.forEach(({ o, t, visit }) => { if (visit) counts[visit]++; else if (!o.doneDate && (!o.completedDate || t.debt <= 0)) counts.open++; if ((o.completedDate || o.doneDate) && t.debt > 0) counts.debt++; if (isIP(o)) counts.ip++; });
     const hits = {};
-    const list = rows.filter(({ o, t }) => {
-
-      if (ui.filter === 'visit' && !awaitsVisit(o)) return false;
-      if (ui.filter === 'open' && (awaitsVisit(o) || o.doneDate || (o.completedDate && t.debt > 0))) return false;
+    const list = rows.filter(({ o, t, visit }) => {
+      if ((ui.filter === 'booked' || ui.filter === 'undated') && ui.filter !== visit) return false;
+      if (ui.filter === 'open' && (visit || o.doneDate || (o.completedDate && t.debt > 0))) return false;
       if (ui.filter === 'debt' && !((o.completedDate || o.doneDate) && t.debt > 0)) return false;
       if (ui.filter === 'ip' && !isIP(o)) return false;
       if (!q) return true;
@@ -3441,16 +3494,26 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       return byDate(a, b, aClosed ? 'doneDate' : 'start');
     });
     const shown = list.slice(0, ui.limit);
-    const chip = (k, l, n) => `<button class="chip${ui.filter === k ? ' on' : ''}" data-act="filter" data-k="${k}">${l}${n != null ? ` <b>${n}</b>` : ''}</button>`;
+    const labels = { open: 'В работе', booked: 'Запись', undated: 'Без даты', debt: 'Выполнен', ip: 'ИП', all: 'Все' };
+    const chip = k => {
+      const hint = k === 'debt' ? ` title="Выполнен (ожидает оплаты)" aria-label="Выполнен (ожидает оплаты) ${counts[k]}"` : '';
+      return `<button class="chip${ui.filter === k ? ' on' : ''}" aria-pressed="${ui.filter === k}"${hint} data-act="filter" data-k="${k}">${labels[k]}${counts[k] != null ? ` <b>${counts[k]}</b>` : ''}</button>`;
+    };
     return `
       <div class="toolbar">
         <input id="q" class="search" type="search" placeholder="Поиск: клиент, авто, номер наряда, госномер, запчасть, артикул, бренд" value="${esc(ui.q)}" data-act="search" autocomplete="off">
         <button class="btn primary" data-act="new-order">+ Новый наряд</button>
       </div>
       <div class="chips">
-        <span class="order-filter-row">${chip('open', 'В работе', counts.open)}${chip('visit', 'Ожидают визита', counts.visit)}</span>
-        <span class="order-filter-row">${chip('debt', 'Выполнен (ожидает оплаты)', counts.debt)}${chip('ip', 'ИП', counts.ip)}${chip('visit', 'Ожидают визита', counts.visit)}${chip('all', 'Все', null)}</span>
-        <select class="chip month-filter" data-act="order-month" aria-label="Месяц наряда"><option value="">Все месяцы</option>${months.map(m => `<option value="${esc(m)}"${ui.orderMonth === m ? ' selected' : ''}>${esc(S.monthLabel(m))}</option>`).join('')}</select>
+        <span class="order-desktop">${Object.keys(labels).map(chip).join('')}</span>
+        <span class="order-mobile">${['open','undated','ip'].map(chip).join('')}</span>
+        <span class="order-mobile">${['booked','debt','all'].map(chip).join('')}</span>
+        <div class="order-month-control">
+          <button id="order-month" class="chip month-filter" aria-haspopup="menu" aria-controls="order-month-menu" aria-expanded="false" data-act="toggle-month">${ui.orderMonth ? esc(S.monthLabel(ui.orderMonth)) : 'Все месяцы'}</button>
+          <div id="order-month-menu" class="order-month-menu" role="menu" aria-label="Месяц наряда" hidden>
+            ${['', ...months].map(m => `<button role="menuitemradio" tabindex="-1" aria-checked="${ui.orderMonth === m}" data-act="pick-month" data-month="${esc(m)}">${m ? esc(S.monthLabel(m)) : 'Все месяцы'}</button>`).join('')}
+          </div>
+        </div>
       </div>
       ${shown.length ? `<ul class="orders">${shown.map(({ o, t }) => orderCard(o, t, hits[o.id])).join('')}</ul>` : `<p class="muted pad">${ui.filter === 'open' && !q && !ui.orderMonth ? 'Сейчас машин в работе нет.' : 'Ничего не нашлось.'}${q && (ui.filter !== 'all' || ui.orderMonth) ? ' <button class="link small" data-act="search-all-orders">Искать во всех нарядах</button>' : ''}</p>`}
       ${list.length > shown.length ? `<button class="btn wide" data-act="more">Показать ещё (${list.length - shown.length})</button>` : ''}`;
@@ -7533,6 +7596,13 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
       case 'theme': ui.theme = b.dataset.k; applyTheme(ui.theme); try { localStorage.setItem('sto.theme', ui.theme); } catch (er) {} render(); break;
       case 'tab': ui.tab = b.dataset.k; try { localStorage.setItem('sto.tab', ui.tab); } catch (er) {} render(); window.scrollTo(0, 0); break;
       case 'search-all-orders': ui.orderMonth = ''; ui.filter = 'all'; ui.limit = 40; render(); break;
+      case 'toggle-month':
+        if (b.getAttribute('aria-expanded') === 'true') closeMonthMenu(true);
+        else openMonthMenu(b);
+        break;
+      case 'pick-month':
+        ui.orderMonth = b.dataset.month; ui.limit = 40; render();
+        document.querySelector('#order-month').focus(); break;
       case 'filter': ui.filter = b.dataset.k; ui.limit = 40; render(); break;
       case 'more': ui.limit += 60; render(); break;
       case 'continue': continueLast(); break;
@@ -8231,7 +8301,6 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
   document.addEventListener('change', e => {
     const el = e.target, a = el.dataset.act;
     if (el.dataset.rkq != null) { ui.rkQty = ui.rkQty || {}; ui.rkQty[el.dataset.rkq] = +el.value; rkSelSet().add(el.dataset.rkq); rkRepaintAll(); return; }
-    if (a === 'order-month') { ui.orderMonth = el.value; ui.limit = 40; render(); return; }
     if (el.dataset.rksel != null) { const S2 = rkSelSet(); if (el.checked) S2.add(el.dataset.rksel); else S2.delete(el.dataset.rksel); rkRepaintAll(); return; }
     if (el.dataset.rkselall != null) { const S2 = rkSelSet(); rkLines().forEach(L => { if (el.checked) S2.add(L.key); else S2.delete(L.key); }); rkRepaintAll(); return; }
     if (el.dataset.rkhow != null) { ui.rkHow = el.value; render(); return; }
