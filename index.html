@@ -950,6 +950,8 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
 .close-draft h3 { margin: 0 0 14px; }
 .close-draft::backdrop { background: #0006; }
 
+.upcoming .receipt-num.pill, .upcoming .receipt-num.schedule-number { background: #e2f2fa; }
+.upcoming .receipt-num.schedule-number { border-radius: 99px; padding: 2px 6px; }
 .mobile-expense, .mobile-delete, .schedule-number { display: none; }
 @media (max-width: 560px) {
   .header-badges { --header-left: max(8px, env(safe-area-inset-left)); --header-right: max(8px, env(safe-area-inset-right)); }
@@ -3487,17 +3489,19 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     const byDate = (a, b, field) => dateKey(b[field]).localeCompare(dateKey(a[field]))
       || byNumber(a, b) || String(a.id ?? '').localeCompare(String(b.id ?? ''), 'ru');
     list.sort(({ o: a }, { o: b }) => {
-      if (ui.filter !== 'all') return byDate(a, b, 'start');
+      if (ui.filter !== 'all' && ui.filter !== 'ip') return byDate(a, b, 'start');
       // Выполнение работ (completedDate) ещё не означает закрытие наряда.
       const aClosed = !!a.doneDate, bClosed = !!b.doneDate;
       if (aClosed !== bClosed) return Number(aClosed) - Number(bClosed);
       return byDate(a, b, aClosed ? 'doneDate' : 'start');
     });
     const shown = list.slice(0, ui.limit);
-    const labels = { open: 'В работе', booked: 'Запись', undated: 'Без даты', debt: 'Выполнен', ip: 'ИП', all: 'Все' };
+    const labels = { open: 'В работе', booked: 'Запись', undated: 'Без даты', ip: 'ИП', debt: 'Выполнен (ждёт оплаты)', all: 'Все' };
     const chip = k => {
-      const hint = k === 'debt' ? ` title="Выполнен (ожидает оплаты)" aria-label="Выполнен (ожидает оплаты) ${counts[k]}"` : '';
-      return `<button class="chip${ui.filter === k ? ' on' : ''}" aria-pressed="${ui.filter === k}"${hint} data-act="filter" data-k="${k}">${labels[k]}${counts[k] != null ? ` <b>${counts[k]}</b>` : ''}</button>`;
+      const count = counts[k] != null ? ` <b>${counts[k]}</b>` : '';
+      // Keep the last word and its count together on narrow screens.
+      const caption = k === 'debt' ? labels[k].replace('оплаты)', `<span class="nowrap">оплаты)${count}</span>`) : labels[k] + count;
+      return `<button class="chip${ui.filter === k ? ' on' : ''}" aria-pressed="${ui.filter === k}" data-act="filter" data-k="${k}">${caption}</button>`;
     };
     return `
       <div class="toolbar">
@@ -3506,8 +3510,8 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       </div>
       <div class="chips">
         <span class="order-desktop">${Object.keys(labels).map(chip).join('')}</span>
-        <span class="order-mobile">${['open','undated','ip'].map(chip).join('')}</span>
-        <span class="order-mobile">${['booked','debt','all'].map(chip).join('')}</span>
+        <span class="order-mobile">${['open','booked','undated','ip'].map(chip).join('')}</span>
+        <span class="order-mobile">${['debt','all'].map(chip).join('')}</span>
         <div class="order-month-control">
           <button id="order-month" class="chip month-filter" aria-haspopup="menu" aria-controls="order-month-menu" aria-expanded="false" data-act="toggle-month">${ui.orderMonth ? esc(S.monthLabel(ui.orderMonth)) : 'Все месяцы'}</button>
           <div id="order-month-menu" class="order-month-menu" role="menu" aria-label="Месяц наряда" hidden>
@@ -4703,7 +4707,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const upcoming = s => awaitsVisit(linkO.get(s.id)) || (s.date >= today && linkO.get(s.id)?.awaitingVisit !== false);
     const fut = list.filter(upcoming).concat(futOrders).sort((a, b) => a.date.localeCompare(b.date));
     const past = list.filter(s => s.date < today && !upcoming(s)).reverse();
-    const orow = (o, d, sid) => `<li class="sc-li linked-order"><span>${dshort(d || o.start)}</span><span><b>${esc(orderWho(o))}</b> · ${esc(o.car)} <span class="schedule-extra"><span class="pill st-wait">наряд${o.num != null ? ' ' + receiptNumber(o, '№ ' + o.num) : ''}</span>${o.works && o.works.some(w => w.name && !w.kind) ? ' · <span class="muted">' + esc(o.works.filter(w => w.name && !w.kind).map(w => w.name).join(', ')) + '</span>' : ''}</span></span><button class="btn small" data-act="open-order" data-id="${esc(o.id)}" aria-label="Открыть наряд ${esc(o.num ?? 'без номера')}"><span class="schedule-extra">Открыть наряд</span><span class="schedule-number">${receiptNumber(o, o.num != null ? '№ ' + o.num : 'Наряд')} ›</span></button>${sid ? `<button class="x" data-act="sched-del" data-id="${esc(sid)}" aria-label="Удалить запись" title="Удалить запись (наряд останется)">×</button>` : '<button class="x" aria-hidden="true" tabindex="-1" style="visibility:hidden">×</button>'}</li>`;
+    const orow = (o, d, sid) => `<li class="sc-li linked-order"><span>${dshort(d || o.start)}</span><span><b>${esc(orderWho(o))}</b> · ${esc(o.car)} <span class="schedule-extra"><span class="pill st-wait${o.num != null ? receiptNumClass(o) : ''}">наряд${o.num != null ? ' № ' + esc(o.num) : ''}</span>${o.works && o.works.some(w => w.name && !w.kind) ? ' · <span class="muted">' + esc(o.works.filter(w => w.name && !w.kind).map(w => w.name).join(', ')) + '</span>' : ''}</span></span><button class="btn small" data-act="open-order" data-id="${esc(o.id)}" aria-label="Открыть наряд ${esc(o.num ?? 'без номера')}"><span class="schedule-extra">Открыть наряд</span><span class="schedule-number${receiptNumClass(o)}">${o.num != null ? '№ ' + esc(o.num) : 'Наряд'} ›</span></button>${sid ? `<button class="x" data-act="sched-del" data-id="${esc(sid)}" aria-label="Удалить запись" title="Удалить запись (наряд останется)">×</button>` : '<button class="x" aria-hidden="true" tabindex="-1" style="visibility:hidden">×</button>'}</li>`;
     const row = s => s.order ? orow(s.order, s.date) : linkO.has(s.id) ? orow(linkO.get(s.id), s.date, s.id) : `<li class="sc-li"><span>${dshort(s.date)}</span><span><b>${esc(s.client)}</b> · ${esc(s.car)}${s.note ? ' · <span class="muted">' + esc(s.note) + '</span>' : ''}</span><button class="btn small" data-act="sched-order" data-id="${esc(s.id)}">Открыть наряд</button><button class="x" data-act="sched-del" data-id="${esc(s.id)}" aria-label="Удалить">×</button></li>`;
     return `<section class="block form"><div class="block-head"><h3>Записать на ремонт</h3></div>
       <div class="grid g4">
