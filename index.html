@@ -97,7 +97,8 @@ main.wrap { padding-block: 16px 64px; display: grid; gap: 14px; grid-template-co
 .chip.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .chip.on b { color: inherit; opacity: .7; }
 
-.orders { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.orders { list-style: none; margin: 0; padding: 0; }
+.orders, ul.plain.upcoming { display: grid; gap: 8px; }
 .order { width: 100%; text-align: left; cursor: pointer; border: 1px solid var(--line); background: var(--surface); border-radius: var(--r); padding: 12px 14px;
   display: grid; grid-template-columns: 14px 72px minmax(0, 1fr) 150px 150px; grid-template-areas: "arr num main plate sum" "arr num meta plate sum"; gap: 4px 14px; align-items: center; }
 /* номер наряда, стрелка и госномер — по центру строки по высоте */
@@ -334,6 +335,8 @@ ul.plain li > span:nth-child(2) { flex: 1; min-width: 0; }
 ul.plain li > span:first-child { color: var(--muted); font-size: 13px; white-space: nowrap; }
 ul.plain.kv li > span:first-child { color: var(--ink); font-size: 14px; flex: 1; white-space: normal; }
 .block ul.plain { border: 0; }
+ul.plain.upcoming { background: transparent; border: 0; }
+ul.plain.upcoming > li { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); }
 
 .mnav { display: flex; align-items: center; gap: 6px; }
 .mnav b { font-family: var(--f-display); font-weight: 400; font-size: 20px; min-width: 9ch; text-align: center; }
