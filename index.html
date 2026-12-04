@@ -7365,16 +7365,44 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }
     return { lines, total: r2(lines.reduce((a, l) => a + l.sum, 0)), diff };
   }
+  // Compare numeric equivalents for uniqueness, retain the entered spelling for display.
+  const receiptCodeKey = code => String(code ?? '').replace(/^0+/, '');
+  function receiptCodeProblem(code, service) {
+    if (!code) return '';
+    const key = receiptCodeKey(code);
+    if (!/^\d+$/.test(code) || !key) return 'Введите положительный цифровой код или оставьте поле пустым.';
+    if (key === String(PARTS_CODE)) return 'Код 1 занят строкой запчастей.';
+    if (D.workTypes.some(w => w !== service && receiptCodeKey(w.receiptCode) === key)) return 'Этот код уже указан у другой работы.';
+    return '';
+  }
+  function workReceiptCode(name) {
+    const key = wk(name);
+    const matches = D.workTypes.filter(w => [w.name, ...(w.aliases || [])].some(n => wk(n) === key));
+    if (matches.length !== 1) return '';
+    const service = matches[0];
+    return receiptCodeProblem(service.receiptCode, service) ? '' : service.receiptCode || '';
+  }
   function checkBlockHTML() {
     const E = ui.editor, o = E.order;
     if (E.rc !== true) return '';
     const c = payCalc('ed'), C = checkLines(o, E.parts, c.target);
-    if (!C.lines.length) return '';
+    // Include named zero-price works for reference, without feeding them to rounding or print.
+    const priced = new Map(C.lines.filter(l => l.index != null).map(l => [l.index, l]));
+    const lines = [];
+    (o.works || []).forEach((w, i) => {
+      const line = priced.get(i);
+      if (line) lines.push({ ...line, code: w.name && workReceiptCode(w.name) });
+      else if (!w.kind && !+w.sum && (w.name || '').trim() && wk(w.name) !== 'сдача') {
+        lines.push({ name: w.name, sum: 0, code: workReceiptCode(w.name) });
+      }
+    });
+    lines.push(...C.lines.filter(l => l.index == null));
+    if (!lines.length) return '';
     const dn = numTxt(o);
     const ok = Math.abs(C.total - c.target) < 0.005;
     return `<section class="block chk-block">
       <div class="block-head"><h3>Для чека</h3><span class="muted small">з/н <span class="receipt-num">${esc(dn)}</span></span></div>
-      <div class="chk-lines">${C.lines.map((l, li) => `<details class="chk-l"${E.chkOpen === li ? ' open' : ''}><summary><span>${l.parts ? `<span class="chk-code" title="Код запчастей">${PARTS_CODE}</span>` : ''}${esc(l.name)}</span><b>${fmt(l.sum, 2)}</b></summary>
+      <div class="chk-lines">${lines.map((l, li) => `<details class="chk-l"${E.chkOpen === li ? ' open' : ''}><summary><span>${l.code ? `<span class="chk-code" title="${l.parts ? 'Код запчастей' : 'Код для чека'}">${esc(l.code)}</span>` : ''}${esc(l.name)}</span><b>${fmt(l.sum, 2)}</b></summary>
         ${l.parts ? '<p class="muted small">Все запчасти наряда одной строкой.</p>' : ''}
         ${l.adj ? `<p class="muted small">включено округление ${l.adj > 0 ? '+' : '−'}${fmt(Math.abs(l.adj), 2)}</p>` : ''}</details>`).join('')}
       </div>
@@ -7418,14 +7446,15 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         </tbody></table></div><div class="actions"><button class="btn ghost" data-act="wp-fill-close">Закрыть</button></div></div>` : ''}
       ${M ? `<div class="note"><span>Работа «${esc(M.to)}» уже есть в прайсе. Объединить с ней «${esc(D.workTypes[M.from].name)}»? Старые наряды не меняются, просто в прайсе останется одна строка.</span>
         <div class="actions"><button class="btn small primary" data-act="wp-merge-yes">Объединить</button><button class="btn small ghost" data-act="wp-merge-no">Отмена</button></div></div>` : ''}
-      ${list.length ? `<div class="scroll"><table class="tbl wp"><thead><tr><th>Работа</th><th class="r">Цена, ₽</th><th class="r">Делали</th><th class="r">Обычно брали</th><th></th></tr></thead><tbody>
+      ${list.length ? `<div class="scroll"><table class="tbl wp"><thead><tr><th>Работа</th><th>Код для чека</th><th class="r">Цена, ₽</th><th class="r">Делали</th><th class="r">Обычно брали</th><th></th></tr></thead><tbody>
         ${visible.slice(0, lim).map(row => {
           const renderRow = ({ wt, i, st }) => `<tr${wt.isNew ? ' class="wp-new"' : ''}><td><input id="wp-n-${i}" value="${esc(wt.name)}" data-wp="${i}" data-k="name" aria-label="Название работы">${(wt.aliases || []).length ? `<div class="muted small">также: ${esc(wt.aliases.join('; '))}</div>` : ''}</td>
+          <td><input data-wp="${i}" data-k="receiptCode" aria-label="Код для чека" inputmode="numeric" value="${esc(wt.receiptCode || '')}"></td>
           <td class="r"><input id="wp-p-${i}" class="r" value="${esc(nv(wt.price))}" data-wp="${i}" data-k="price" inputmode="decimal" aria-label="Цена"></td>
           <td class="r">${st.count || '<span class="muted">—</span>'}</td><td class="r">${st.typ ? `<button class="link small" data-act="wp-use" data-i="${i}" title="Поставить эту цену">${rub(st.typ)}</button>` : '<span class="muted">—</span>'}</td>
           <td><button class="x" data-act="wp-del" data-i="${i}" aria-label="Удалить из прайса">×</button></td></tr>`;
           if (row !== firstPackage) return renderRow(row);
-          return `<tr><td colspan="5"><button class="link" data-act="wp-packages" aria-expanded="${!!ui.wpPackages}">${ui.wpPackages ? '▾' : '▸'} Плановое ТО · составы (${packages.length})</button></td></tr>` + (ui.wpPackages ? packages.map(renderRow).join('') : '');
+          return `<tr><td colspan="6"><button class="link" data-act="wp-packages" aria-expanded="${!!ui.wpPackages}">${ui.wpPackages ? '▾' : '▸'} Плановое ТО · составы (${packages.length})</button></td></tr>` + (ui.wpPackages ? packages.map(renderRow).join('') : '');
         }).join('')}
         </tbody></table></div>${list.length > lim ? `<button class="btn wide" data-act="wp-more">Показать ещё (${list.length - lim})</button>` : ''}` : '<p class="muted">Ничего не нашлось.</p>'}
       <p class="muted small">Цена из прайса сама подставляется в наряд, когда выбираешь работу. Новые работы из нарядов программа предлагает добавить сюда после сохранения наряда.</p>
@@ -7883,6 +7912,10 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       case 'wp-merge-yes': {
         const M = ui.wpMerge; ui.wpMerge = null; if (!M) break;
         const src = D.workTypes[M.from], dst = D.workTypes[M.toIdx]; if (!src || !dst) break;
+        if (src.receiptCode && dst.receiptCode && src.receiptCode !== dst.receiptCode) {
+          toast('У работ разные коды для чека. Очистите один из кодов перед объединением.'); render(); break;
+        }
+        if (src.receiptCode && !dst.receiptCode) dst.receiptCode = src.receiptCode;
         dst.aliases = (dst.aliases || []).concat(src.name, src.aliases || []).filter((x, n, arr) => arr.indexOf(x) === n && wk(x) !== wk(dst.name));
         if (!dst.price && src.price) dst.price = src.price;
         wpTouch(dst); D.workTypes.splice(M.from, 1);
@@ -8468,6 +8501,14 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }
     if (el.dataset.wp != null) {
       const i = +el.dataset.wp, wt = D.workTypes[i], k = el.dataset.k; if (!wt) return;
+      if (k === 'receiptCode') {
+        const code = el.value.trim();
+        const problem = receiptCodeProblem(code, wt);
+        if (problem) { el.value = wt.receiptCode || ''; toast(problem); return; }
+        if (code === (wt.receiptCode || '')) return;
+        if (code) wt.receiptCode = code; else delete wt.receiptCode;
+        wpTouch(wt); changed(); return;
+      }
       if (k === 'price') { wt.price = numIn(el.value); wpTouch(wt); toast('Цена сохранена'); changed(); return; }
       const v = el.value.trim(); if (!v || v === wt.name) { el.value = wt.name; return; }
       const j = D.workTypes.findIndex((x, n) => n !== i && wk(x.name) === wk(v));
