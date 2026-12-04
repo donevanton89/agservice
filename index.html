@@ -4752,6 +4752,44 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     return D.parts.some(p => outside(p) && (links.has(p.link) || blocks.has(p.blk))) ||
       D.pays.some(y => outside(y) && links.has(y.link));
   }
+  // Walk the same payment effects as worksDebt, grouped by day so a payment
+  // followed by a refund does not mask a later payment that settles the debt.
+  function orderClosureDate(E, debt, today) {
+    const o = E.order;
+    const days = new Map();
+    const add = (date, effect) => {
+      const kopecks = Math.round(effect * 100);
+      if (!kopecks) return true;
+      if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today) return false;
+      const parsed = new Date(date + 'T00:00:00Z');
+      if (!Number.isFinite(+parsed) || parsed.toISOString().slice(0, 10) !== date) return false;
+      days.set(date, (days.get(date) || 0) + kopecks);
+      return true;
+    };
+    for (const p of E.pays) {
+      const usesLegacyBalance = 'R' in o && !o.edited;
+      const paid = (usesLegacyBalance ? p.lateOrderPayment : p.app) ? +p.amount || 0 : 0;
+      const rounding = p.lateOrderPayment ? +p.paymentRounding || 0 : 0;
+      if (!add(p.date, paid - rounding)) return today;
+    }
+    for (const t of D.creditTransfers || []) {
+      if (t.to !== o.id && t.from !== o.id) continue;
+      if (!add(t.date, t.to === o.id ? +t.amount : -t.amount)) return today;
+    }
+    // Start from today's exact editor balance. The last transition from
+    // owing to settled is the first such transition when rewinding.
+    let after = Math.round(debt * 100);
+    for (const [date, effect] of [...days].sort((a,b) => b[0].localeCompare(a[0]))) {
+      const before = after + effect;
+      if (after <= 0 && before > 0) {
+        // A fully prepaid visit cannot be closed before its work was done.
+        const earliest = [o.completedDate, ...o.works.map(w => w.done)].filter(d => d && d <= today).sort().pop();
+        return earliest && earliest > date ? earliest : date;
+      }
+      after = before;
+    }
+    return today;
+  }
   function saveOrder(clientToOpen, closeAfterSave = false, finalize = false, complete = false) {
     if (ui.editor?.closedMetadata) return saveClosedMetadata(ui.editor, closeAfterSave);
     if (!ui.editor || D.orders.find(row => row.id === ui.editor.order.id)?.finalized) return;
@@ -4810,7 +4848,12 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     o.client = (o.client || '').trim(); o.note = (o.note || '').trim();
     if (E.picking && !o.cid) { E.err = 'Выбери клиента из списка или нажми «+ Новый клиент».'; paintEditor(true); return; }
     if (!o.client) { E.err = 'Впиши имя клиента.'; paintEditor(true); return; }
-    if (finalize && isLockedM(NOW_M())) { toast('Сегодняшний месяц закрыт для правки.'); return; }
+    const closeDebt = finalize && o.completedDate ? edTotals().debt : null;
+    const closeDate = closeDebt != null && closeDebt <= 0 ? orderClosureDate(E, closeDebt, S.todayISO()) : null;
+    if (closeDate && isLockedM(S.monthOf(closeDate))) {
+      E.err = 'Нельзя закрыть наряд датой ' + dshort(closeDate) + ': этот месяц закрыт для правки. Дата оплаты не изменена.';
+      paintEditor(); return;
+    }
     let person = o.cid ? D.clients.find(x => x.id === o.cid) : null;
     if (!person) {
       const key = S.clientKey(o.client, o.note);
@@ -4855,8 +4898,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       if (groups?.length === 1) line.price = groups[0].price;
     }
     if (o.num == null && (E.parts.length || E.pays.length || o.completedDate)) o.num = nextNum();
-    if (finalize && o.completedDate && edTotals().debt <= 0) {
-      o.doneDate = S.todayISO(); o.finalized = true;
+    if (closeDate && edTotals().debt <= 0) {
+      o.doneDate = closeDate; o.finalized = true;
     }
     if (!E.orig.doneDate && o.doneDate && edTotals().debt > 0) {
       E.err = 'Сначала погаси долг по наряду.'; o.doneDate = null; delete o.finalized; paintEditor(); return;
