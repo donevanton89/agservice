@@ -4670,11 +4670,25 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       !E.pays.some(p => p.id || p.amount || p.receipt) && !numIn(String(E.calc?.given || '')) &&
       t.total > 0 && t.paid === 0 && t.debt === t.total;
   }
+  function hasSharedCompletionPurchase(E) {
+    const parts = [...E.origParts, ...E.parts, ...(E.detached || [])];
+    const links = new Set(parts.map(p => p.link).filter(Boolean));
+    const blocks = new Set(parts.map(p => p.blk).filter(Boolean));
+    if (!links.size && !blocks.size) return false;
+    const num = E.orig.num;
+    const outside = row => num == null || row.order !== num;
+    return D.parts.some(p => outside(p) && (links.has(p.link) || blocks.has(p.blk))) ||
+      D.pays.some(y => outside(y) && links.has(y.link));
+  }
   function saveOrder(clientToOpen, closeAfterSave = false, finalize = false, complete = false) {
     if (ui.editor?.closedMetadata) return saveClosedMetadata(ui.editor, closeAfterSave);
     if (!ui.editor || D.orders.find(row => row.id === ui.editor.order.id)?.finalized) return;
     if (!visitInputReady()) return;
     const draft = ui.editor;
+    if (complete && hasSharedCompletionPurchase(draft)) {
+      toast('Выполнение остановлено: у закупки есть позиции или платежи вне этого наряда. Проверьте привязки. Статус и оплаты сохранены без изменений.', 7000);
+      return;
+    }
     if (draft.orig.completionStep === 50 && draft.orig.completedDate && draft.order.completedDate &&
         (JSON.stringify(draft.parts) !== JSON.stringify(draft.origParts) || JSON.stringify(draft.order.works) !== JSON.stringify(draft.orig.works))) {
       draft.err = 'Для изменения строк верни наряд в работу.'; paintEditor(); return;
@@ -4685,6 +4699,14 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const legacyPlan = complete && legacyCompletionEligible(draft) ? planCompletionPrice(draft) : null;
     const legacy50 = legacyPlan && !legacyPlan.error && (!legacyPlan.adjustment || !!legacyPlan.adjustment.part);
     const plan = legacy50 ? legacyPlan : complete && draft.order.completionStep === 50 ? planCompletionPrice(draft) : {};
+    if (complete && !draft.isNew && draft.order.completionStep == null && !legacy50) {
+      const linked = draft.parts.some(p => p.blk || p.link || p.stockIn || p.oilArt);
+      const payment = draft.origPays.length || draft.pays.some(p => p.amount || p.receipt) || edTotals().paid;
+      const reason = legacyPlan?.error || (payment ? 'Есть запись оплаты или зачёта.' :
+        linked ? 'Есть связь с покупкой, складом или блоком учёта.' :
+        'Не подтверждена возможность изменить цену: проверьте корректировки, возвраты, период и остаток.');
+      if (!confirm(reason + ' Округление до 50 ₽ не применено. Выполнить с прежним расчётом?')) return;
+    }
     if (plan.error) { draft.err = plan.error; paintEditor(); return; }
     if (legacy50) {
       const base = edTotals().total;
@@ -4882,6 +4904,18 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const txt = parts.join(' ') + ' ' + form(rub, ['рубль', 'рубля', 'рублей']) + ' ' + String(kop).padStart(2, '0') + ' ' + form(kop, ['копейка', 'копейки', 'копеек']);
     return txt.charAt(0).toUpperCase() + txt.slice(1);
   }
+  function distributePrintedDifference(rows, delta) {
+    if (!delta || rows.some(p => !Number.isFinite(p.price) || !(p.qty > 0) ||
+        Math.abs(p.qty * p.price - p.sum) > 0.000001)) return false;
+    for (const [i, p] of rows.entries()) {
+      const target = r2(p.sum + delta);
+      const groups = completionUnits(p.qty, target);
+      if (!groups || Math.abs(groups.reduce((n, x) => n + x.qty * x.price, 0) - target) > 0.000001) continue;
+      rows.splice(i, 1, ...groups.map(group => ({ ...p, ...group })));
+      return true;
+    }
+    return false;
+  }
   function printOrderData(o, parts, works, t, pays) {
     const P = prn();
     const money = v => fmt(v, 2);
@@ -4925,6 +4959,17 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       const autoR = r2(works.filter(w => w.kind === 'rnd' && w.auto).reduce((a, w) => a + (w.sum || 0), 0) + pr.filter(p => p.kind === 'rnd' && p.auto).reduce((a, p) => a + (p.sum || 0), 0));
       const R = rndTarget(r2(items + rndSum - autoR)); if (R != null) rndSum = r2(R - items);
     }
+    // Only change copies of printable rows in an unpaid, completed legacy order.
+    const preview = o.completionStep == null && !!o.completedDate && !o.doneDate && !o.finalized &&
+      !o.docNum && !o.keepDoc && !t.paid && !o.paid && !o.adj && !tip &&
+      !(X.paysByOrder[o.num] || []).length && !pays.some(p => p.id || p.amount || p.receipt) &&
+      !D.creditTransfers?.some(x => x.from === o.id || x.to === o.id) &&
+      !D.creditSettlements?.some(x => x.oid === o.id) &&
+      !works.some(w => w.kind && w.kind !== 'rnd');
+    if (preview && !withReceipt && rndSum) {
+      if (!distributePrintedDifference(prP, rndSum)) rndLine = rndSum;
+      rndSum = 0;
+    }
     if (Math.abs(rndSum) > 0.004 && !withReceipt) {
       const big = arr => arr.reduce((m, x) => (!m || (x.sum || 0) > (m.sum || 0) ? x : m), null);
       const bp = big(prP.filter(p => +p.qty === 1 && (p.sum || 0) > Math.abs(rndSum))), bw = big(wk.filter(w => (w.sum || 0) > Math.abs(rndSum)));
@@ -4945,7 +4990,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         return { name, sum: L ? L.sum : r2(ws.reduce((a, w) => a + (w.sum || 0), 0)), ws };
       });
       const PL = lines.get(PARTS_LINE);
-      if (PL) { if (PL.adj && !fold(prP.filter(p => +p.qty === 1), PL.adj)) rndLine = PL.adj; prHead = PL.sum; }
+      if (PL) { if (PL.adj && !(preview && distributePrintedDifference(prP, PL.adj)) && !fold(prP.filter(p => +p.qty === 1), PL.adj)) rndLine = PL.adj; prHead = PL.sum; }
       else if (Math.abs(C.diff) > 0.004 && !grp.length) rndLine = C.diff;
     }
     const partsSubtotal = prP.reduce((a, p) => a + (p.sum || 0), 0);
@@ -4981,7 +5026,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
           : wk.map((w, i) => `<tr><td class="n">${i + 1}</td><td>${esc(w.name)}</td><td class="r b">${((o.completionStep === 50 ? Math.abs(w.sum) : +w.sum) || 0) > 0.004 ? money(w.sum) : '<span class="mut">входит в стоимость</span>'}</td></tr>`).join('')}${subtotalRow('Итого по работам:', 1, worksSubtotal)}</tbody></table>` : ''}
       ${prP.length ? `<table class="zn-t2"><colgroup><col class="cn"><col><col class="cq"><col class="cp"><col class="cs"></colgroup><thead><tr><th class="n">№</th><th>${prHead != null ? esc(PARTS_LINE) : 'Запасные части и материалы'}</th><th class="c">Кол-во</th><th class="r">Цена, ₽</th><th class="r">Сумма, ₽</th></tr></thead>
         <tbody>${prP.map((p, i) => { const sub = [p.brand || '', p.art || ''].filter(Boolean).join(' · '); return `<tr><td class="n">${i + 1}</td><td>${esc(p.name || p.art)}${sub && p.name ? `<div class="sub">${esc(sub)}</div>` : ''}</td><td class="c">${fmt(p.qty, p.qty % 1 ? 2 : 0)}&nbsp;${unit(p)}</td><td class="r mut">${money(p.price)}</td><td class="r b">${money(p.sum)}</td></tr>`; }).join('')}${subtotalRow('Итого по запчастям и материалам:', 3, partsSubtotal)}</tbody></table>` : ''}
-      <div class="zn-blk"><div class="zn-sum">${rndLine ? `<div><span>Округление:</span><b>${rndLine > 0 ? '+' : '−'}${money(Math.abs(rndLine))}&nbsp;₽</b></div>` : ''}<div class="zn-total"><span>Итоговая стоимость ремонта:</span><b>${money(total)}&nbsp;₽</b></div>
+      <div class="zn-blk"><div class="zn-sum">${rndLine ? `<div><span>Округление${preview ? ' (разницу нельзя точно распределить по деталям)' : ''}:</span><b>${rndLine > 0 ? '+' : '−'}${money(Math.abs(rndLine))}&nbsp;₽</b></div>` : ''}<div class="zn-total"><span>Итоговая стоимость ремонта:</span><b>${money(total)}&nbsp;₽</b></div>
         <div><span>Оплачено:</span><b>${money(paid)}&nbsp;₽</b></div>
         <div class="zn-due"><span>${due < -0.005 ? 'Переплата:' : 'К оплате:'}</span><b>${money(Math.abs(due))}&nbsp;₽</b></div></div>
         <div class="zn-words">${esc(rubWords(Math.abs(due)))}</div></div>
