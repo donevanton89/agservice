@@ -3530,8 +3530,8 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       ${list.length > shown.length ? `<button class="btn wide" data-act="more">Показать ещё (${list.length - shown.length})</button>` : ''}`;
   }
   function orderCard(o, t, hp) {
-    const st = !o.doneDate ? (o.completedDate ? ['st-done', t.debt <= 0 ? 'Оплачен · можно закрыть' : 'Выполнен'] : awaitsVisit(o) ? ['st-sched', visitLabel(o)] : inSched(o) ? ['st-sched', 'Запись'] : ['st-work', 'В работе']) : t.debt > 5 ? ['st-debt', 'Долг'] : ['st-done', 'Сдан'];
-    const date = o.doneDate ? 'сдан ' + dshort(o.doneDate) : o.start ? 'с ' + dshort(o.start) : '';
+    const st = !o.doneDate ? (o.completedDate ? ['st-done', t.debt <= 0 ? 'Оплачен · можно закрыть' : 'Выполнен'] : awaitsVisit(o) ? ['st-sched', visitLabel(o)] : inSched(o) ? ['st-sched', 'Запись'] : ['st-work', 'В работе']) : t.debt > 5 ? ['st-debt', 'Долг'] : ['st-done', 'Закрыт'];
+    const date = o.doneDate ? dshort(o.doneDate) : o.start ? 'с ' + dshort(o.start) : '';
     const open = ui.openRows.has(o.id);
     return `<li class="${open ? 'is-open' : ''}"><div class="order" role="button" tabindex="0" aria-expanded="${open}" data-act="toggle-row" data-id="${esc(o.id)}">
       <span class="arr" aria-hidden="true">${open ? '▾' : '▸'}</span>
@@ -3689,9 +3689,10 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       </header>
       <div class="sheet-body">
         ${E.err ? `<div class="note bad">${esc(E.err)}</div>` : ''}${(() => { const sv = D.orders.find(x => x.id === o.id), m = sv && sv.doneDate ? S.monthOf(sv.doneDate) : null; return m && isLockedM(m) ? `<div class="note">🔒 <span><b>${esc(S.monthLabel(m))} закрыт</b> — наряд только для просмотра. Принять оплату долга сегодняшним днём можно. Исправить сам наряд: «Отчёт» → «Открыть для правки».</span></div>` : ''; })()}
+        ${E.closedMetadata ? `<div class="note"><label class="f">Дата закрытия<input id="e-closure-date" type="date" data-ed="doneDate" value="${esc(o.doneDate || '')}"></label><span class="muted small">Только в пределах того же месяца. Даты и суммы оплат не меняются.</span></div>` : ''}
         <section class="block" aria-label="Клиент и машина">
           <div class="block-head visit-head"><div class="visit-controls">
-            <span data-visit-status class="pill ${o.doneDate || o.completedDate ? 'st-done' : awaitsVisit(o) || inSched(o) ? 'st-sched' : 'st-work'}">${o.doneDate ? 'Сдан ' + dshort(o.doneDate) : o.completedDate ? 'Выполнен ' + dshort(o.completedDate) : awaitsVisit(o) ? visitLabel(o, E) : inSched(o) ? 'Запись' : 'В работе'}</span>
+            <span data-visit-status class="pill ${o.doneDate || o.completedDate ? 'st-done' : awaitsVisit(o) || inSched(o) ? 'st-sched' : 'st-work'}">${o.doneDate ? 'Закрыт ' + dshort(o.doneDate) : o.completedDate ? 'Выполнен ' + dshort(o.completedDate) : awaitsVisit(o) ? visitLabel(o, E) : inSched(o) ? 'Запись' : 'В работе'}</span>
             ${!o.doneDate && !o.completedDate && !isRO() ? (awaitsVisit(o) ? '<button class="btn small primary" data-act="visit-accept">Принять в работу</button>' : E.isNew && o.awaitingVisit !== false ? '<button class="link small" data-act="visit-wait">Машина ещё не приехала</button>' : '') : ''}
           </div></div>
           ${clientBlock(E, o)}
@@ -3817,15 +3818,18 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       const reopen = host.querySelector('[data-act="reopen"]');
       reopen.disabled = !!E.closedMetadata;
       if (o.completionStep === 50) reopen.textContent = 'Редактировать сведения';
+      else if (!E.closedMetadata && !isRO()) reopen.insertAdjacentHTML('beforebegin',
+        '<button class="btn" data-act="closed-date-edit">Исправить дату закрытия</button>');
       if (E.closedMetadata && !isRO()) {
         for (const field of closedMetadataFields) {
+          if (field !== 'doneDate' && o.completionStep !== 50) continue;
           const input = host.querySelector('[data-ed="' + field + '"]');
           if (input) input.disabled = false;
         }
         host.querySelector('[data-act="save-order"]').disabled = false;
       }
       host.querySelector('.sheet-body').insertAdjacentHTML('afterbegin', E.closedMetadata
-        ? '<div class="note">Расчёт закрыт. Можно исправить дату начала и текстовые сведения.</div>'
+        ? '<div class="note">Наряд остаётся закрытым. Оплаты, цены и номер не меняются.</div>'
         : '<div class="note">🔒 Наряд закрыт для редактирования.</div>');
     }
     restoreFocus(keep);
@@ -4612,13 +4616,26 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const src = t.debt > 0 && !ui.editor.isNew && creditSource(o);
     return src ? `<button class="btn" data-act="apply-client-credit">Зачесть из наряда ${receiptNumber(src, numTxt(src))} · ${rub(Math.min(t.debt,-S.orderTotals(src,X).debt))}</button>` : '';
   }
-  const closedMetadataFields = ['start', 'reason', 'advice', 'memo'];
+  const closedMetadataFields = ['start', 'reason', 'advice', 'memo', 'doneDate'];
+  function closedDateProblem(before, date, data) {
+    const month = S.monthOf(before.doneDate);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return 'Укажи дату закрытия.';
+    const parsed = new Date(date + 'T00:00:00Z');
+    if (!Number.isFinite(+parsed) || parsed.toISOString().slice(0, 10) !== date || date > S.todayISO())
+      return 'Укажи действительную дату закрытия, не позже сегодняшнего дня.';
+    if (!month || S.monthOf(date) !== month) return 'Можно изменить дату закрытия только в пределах того же месяца.';
+    if (data.cfg.closed?.[month] && !data.cfg.closed[month].unlocked) return 'Месяц закрыт для правки.';
+    if (before.start && date < before.start) return 'Дата закрытия не может быть раньше даты начала.';
+    return '';
+  }
   function closedMetadataOnly(before, after, data) {
-    if (!after || !before.finalized || before.completionStep !== 50) return false;
+    if (!after || !before.finalized || !before.doneDate) return false;
     const projected = { ...before };
     for (const field of closedMetadataFields) {
       if (after[field] === before[field]) continue;
       if (typeof after[field] !== 'string') return false;
+      if (field !== 'doneDate' && before.completionStep !== 50) return false;
+      if (field === 'doneDate' && (closedDateProblem(before, after.doneDate, data) || (after.start && after.doneDate < after.start))) return false;
       if (field === 'start') {
         const month = S.monthOf(after.start);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(after.start) || month !== S.monthOf(before.start)
@@ -4631,6 +4648,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   }
   function saveClosedMetadata(E, closeAfterSave) {
     const stored = X.ordersById[E.orig.id];
+    const dateProblem = stored && E.order.doneDate !== stored.doneDate ? closedDateProblem(stored, E.order.doneDate, D) : '';
+    if (dateProblem) { E.err = dateProblem; paintEditor(); return; }
     if (isRO() || !stored || isLockedM(S.monthOf(stored.doneDate)) || D.creditTransfers?.some(x => x.from === stored.id)
         || JSON.stringify(stored) !== JSON.stringify(E.orig) || !closedMetadataOnly(stored, E.order, D)) {
       toast('Проверь дату и состояние наряда. Расчёт закрыт, изменения не сохранены.'); return;
@@ -7303,7 +7322,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     'Копилка': 'Отложено в копилку', 'Текущие 10% от остатка месяца': '10% от «Остатка за месяц» — запас', 'Масло/антифриз': 'Деньги на следующую бочку',
     'ИП карта (Антон)': 'Деньги на карте/счёте ИП', 'Заказано, но не пришло (по закупке)': 'Запчасти с отметкой НЕТ — по цене закупки',
     'Запчасти в машинах (ещё не доход)': 'Наценка на запчастях в нарядах, которые ещё в работе',
-    'Долги клиентов (+) и переплаты (−)': 'Сколько клиенты должны за сданные наряды и покупки', 'Доли Антона и Глеба (карты)': 'Сумма остатков долей Антона и Глеба, как в разделе «Деньги»',
+    'Долги клиентов (+) и переплаты (−)': 'Сколько клиенты должны за закрытые наряды и покупки', 'Доли Антона и Глеба (карты)': 'Сумма остатков долей Антона и Глеба, как в разделе «Деньги»',
     'Баланс с поставщиками (переплата +)': 'Плюс — переплатили поставщику, минус — должны ему', 'Подрядчик и Никита (не выплачено)': 'Сколько ещё должны Никите и подрядчику (остаток их счетов)',
     'Налог и постоянные (не уплачено)': 'Ещё не заплатили налог и постоянные', 'Наше — чистые деньги': 'Сколько денег реально наших после всех долгов и отложенного',
     'Сверка (должна быть 0)': 'Проверка, что всё сходится. 0 — всё верно',
@@ -8235,6 +8254,13 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         if (E.order.completedDate) saveOrder(null, false, true);
         else saveOrder(null, false, false, true);
         break;
+      case 'closed-date-edit': {
+        const stored = X.ordersById[E.order.id];
+        if (!stored?.finalized || !stored.doneDate || isRO()) break;
+        if (isLockedM(S.monthOf(stored.doneDate))) { toast('Месяц закрытия наряда на замке.'); break; }
+        if ((D.creditTransfers || []).some(x => x.from === stored.id)) { toast('Аванс уже зачтён в другом наряде.'); break; }
+        E.closedMetadata = true; paintEditor(); break;
+      }
       case 'reopen': {
         const stored = X.ordersById[E.order.id];
         if (!stored) break;
@@ -8980,7 +9006,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (locked.some(o => {
       if (same(o,rows.get(o.id))) return false;
       if (previous.cfg.closed?.[S.monthOf(o.doneDate)] && !previous.cfg.closed[S.monthOf(o.doneDate)].unlocked || (next.creditTransfers || []).some(row => row.from === o.id)) return true;
-      if (o.completionStep === 50) return !closedMetadataOnly(o, rows.get(o.id), previous);
+      if (closedMetadataOnly(o, rows.get(o.id), previous)) return false;
+      if (o.completionStep === 50) return true;
       const reopened = clone(o); reopenOrderState(reopened);
       return !same(reopened,rows.get(o.id));
     })) return 'Закрытый наряд заблокирован.';
@@ -9105,6 +9132,14 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       disputes++; out[k] = M;
     });
     checkPurchaseMerge(base,out,out);
+    const baseOrdersById = new Map((base.orders || []).map(o => [o.id,o]));
+    for (const o of out.orders || []) {
+      const was = baseOrdersById.get(o.id);
+      if (!was?.finalized || !o.doneDate || o.doneDate === was.doneDate) continue;
+      const month = S.monthOf(was.doneDate);
+      if ([mine,theirs,out].some(d => d.cfg.closed?.[month] && !d.cfg.closed[month].unlocked))
+        throw new Error('Дата закрытия не изменена: месяц уже закрыт.');
+    }
     const issue = lockedOrderChange(mine,out) || lockedOrderChange(theirs,out) || invalidOrderBalance(out); if (issue) throw new Error(issue);
     const internal = new Map();
     for (const o of out.orders || []) if (o.num != null) {
