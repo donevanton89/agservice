@@ -4577,17 +4577,15 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (o.docNum) {
       if (!o.finalized && !o.doneDate && o.rc === false && !hasReceipt(pays)) {
         delete o.docNum; delete o.keepDoc; delete o.preliminaryNum;
-        o.num = nextNum();
       }
       return null;
     }
-    if (o.num != null && D.orders.some(x => x.id !== o.id && x.num === o.num)) o.num = nextNum();
+    if (o.num != null && !X.ordersById[o.id] && D.orders.some(x => x.id !== o.id && x.num === o.num)) o.num = nextNum();
     delete o.reservedDoc;
     assignPreliminary(o, o.rc === true || hasReceipt(pays), D.orders);
     if (!o.finalized || !o.doneDate || !hasReceipt(pays)) return null;
     o.keepDoc = true;
     o.docNum = docNext(o.doneDate.slice(2, 4)).num;
-    o.num = o.docNum;
     return o.docNum;
   }
   function prelimLabel(o) {
@@ -4656,7 +4654,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (closeAfterSave) { ui.editor = null; paintEditor(); } else openOrder(stored.id);
   }
   // Keep the legacy price-change gate and report the first failed condition.
-  function unchangedLegacyPurchaseReturns(E) {
+  function unchangedLegacyPurchaseReturns(E, preserveOnly = false) {
     const rows = new Set(), o = E.order, stored = X.ordersById[o.id];
     if (!stored || stored.num == null || o.num !== stored.num || E.orig.num !== stored.num ||
         D.orders.some(row => row.id !== o.id && row.num === stored.num)) return rows;
@@ -4664,8 +4662,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const snapshots = [saved, E.origParts, E.parts];
     const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
     for (const p of saved) {
-      if (!p.id || !pendingReturn(p) || !p.date || !isLockedM(S.monthOf(p.date)) ||
-          isLockedM(S.partPeriod(p, X)) || low(p.sup) === 'склад' ||
+      if (!p.id || !p.ret || !p.date || !isLockedM(S.monthOf(p.date)) ||
+          (!preserveOnly && (!pendingReturn(p) || isLockedM(S.partPeriod(p,X)) || low(p.sup) === 'склад')) ||
           (E.detached || []).some(row => row.id === p.id)) continue;
       if (D.parts.filter(row => row.id === p.id).length !== 1 || !D.parts.includes(p)) continue;
       if (snapshots.every(rs => {
@@ -4674,6 +4672,23 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       })) rows.add(p.id);
     }
     return rows;
+  }
+  function purchaseSnapshot(row) {
+    const fields = {};
+    for (const key of Object.keys(row).sort()) if (key !== 'sum' && key !== 'no') fields[key] = row[key];
+    return JSON.stringify(fields);
+  }
+  function storedWorkPurchase(E, p) {
+    if (!p.id || !p.app || !p.date || !isLockedM(S.monthOf(p.date)) || S.partPeriod(p,X) !== 'work' ||
+        p.ret || p.retDone || p.retNo || p.receivedDate || p.keepMonth || p.blk || p.link || p.stockIn ||
+        p.oilArt || p.oilCost != null || p.oilBase != null || p.fundArt || p.fundUnit != null ||
+        p.kind || p.adj || p.paid || p.rk || p.fundMonth || p.receiptLitres || p.packLitres || p.fromSale || p.saleWas || low(p.sup) === 'склад' || E.isNew || !E.order.num ||
+        p.order !== E.order.num || E.orig.num !== p.order || (E.detached || []).some(x=>x.id===p.id)) return false;
+    if (D.orders.filter(x=>x.num===p.order).length !== 1 || X.ordersByNum[p.order]?.id !== E.order.id) return false;
+    return [D.parts,E.origParts,E.parts].every(rows=>{
+      const found = rows.filter(x=>x.id===p.id);
+      return found.length === 1 && found[0].sum === p.sum && found[0].no === p.no && purchaseSnapshot(found[0]) === purchaseSnapshot(p);
+    });
   }
   function legacyCompletionBlockReason(E, unchangedReturns) {
     const o = E.order, stored = X.ordersById[o.id];
@@ -4703,7 +4718,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (!E.parts.some(p => !p.ret)) return 'В наряде нет ни одной запчасти без отметки возврата.';
     const part = parts.find(p => special(p) || p.paid || p.blk || p.link ||
         p.stockIn || p.oilArt || p.oilCost != null || p.oilBase != null ||
-        isLockedM(S.partPeriod(p, X)) || (isLockedM(S.monthOf(p.date)) && !unchangedReturns.has(p.id)));
+        isLockedM(S.partPeriod(p, X)) || (isLockedM(S.monthOf(p.date)) && !unchangedReturns.has(p.id) && !storedWorkPurchase(E,p)));
     if (part) {
       if (special(part)) return 'Среди запчастей есть прежняя корректировка, скидка, округление или отрицательная строка.';
       if (part.paid) return 'В строке запчасти уже сохранена оплата.';
@@ -4711,6 +4726,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       if (part.stockIn || part.oilArt || part.oilCost != null || part.oilBase != null) return 'У запчасти есть связь со складом или масляным учётом.';
       const period = S.partPeriod(part, X);
       if (isLockedM(period)) return locked('Период учёта запчасти', period);
+      if (part.receivedDate) return 'У запчасти указана отдельная дата получения: ' + part.receivedDate + '.';
       return locked('Месяц закупки запчасти', S.monthOf(part.date));
     }
     const t = edTotals();
@@ -4737,6 +4753,19 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (!ui.editor || D.orders.find(row => row.id === ui.editor.order.id)?.finalized) return;
     if (!visitInputReady()) return;
     const draft = ui.editor;
+    if (draft.orig.num != null && D.orders.some(row=>row.id!==draft.order.id && String(row.num)===String(draft.orig.num))) {
+      draft.err = 'Внутренний номер занят двумя нарядами. Сохранение остановлено.'; paintEditor(); return;
+    }
+    const prior = draft.orig.completionPrice;
+    if (prior?.closedPurchase) {
+      const saved = D.parts.filter(x=>x.id===prior.part), edited = draft.parts.filter(x=>x.id===prior.part);
+      const adjusted = r2(prior.sum + prior.delta);
+      if (saved.length!==1 || edited.length!==1 || purchaseSnapshot(saved[0])!==prior.closedPurchase ||
+          purchaseSnapshot(edited[0])!==prior.closedPurchase || saved[0].no!==edited[0].no || saved[0].sum!==adjusted ||
+          edited[0].sum!==(draft.order.completionPrice ? adjusted : prior.sum)) {
+        draft.err = 'Защищённая строка закупки изменилась. Проверь наряд перед сохранением.'; paintEditor(); return;
+      }
+    }
     if (complete && hasSharedCompletionPurchase(draft)) {
       toast('Выполнение остановлено: у закупки есть позиции или платежи вне этого наряда. Проверьте привязки. Статус и оплаты сохранены без изменений.', 7000);
       return;
@@ -4748,7 +4777,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (complete && draft.order.completionStep === 50 && numIn(String(draft.calc?.given || '')) > 0) {
       draft.err = 'Сначала отдельно запиши оплату или очисти поле «Клиент дал».'; paintEditor(); return;
     }
-    const untouchedReturns = complete && !finalize ? unchangedLegacyPurchaseReturns(draft) : new Set();
+    const untouchedReturns = unchangedLegacyPurchaseReturns(draft);
     const legacyBlock = complete ? legacyCompletionBlockReason(draft, untouchedReturns) : '';
     const legacyPlan = complete && !legacyBlock ? planCompletionPrice(draft) : null;
     const legacy50 = legacyPlan && !legacyPlan.error && (!legacyPlan.adjustment || !!legacyPlan.adjustment.part);
@@ -4770,7 +4799,10 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (ui.editor) ui.editor.parts.forEach(p => { delete p.qtyNew; });
     ui.stash = { editor: ui.editor };
     const E = ui.editor, o = E.order;
-    const keepReturn = p => legacy50 && untouchedReturns.has(p.id);
+    const keepPurchase = new Set(draft.parts.filter(p=>storedWorkPurchase(draft,p)).map(p=>p.id));
+    if (prior?.closedPurchase) keepPurchase.add(prior.part);
+    const preservedReturns = unchangedLegacyPurchaseReturns(draft, true);
+    const keepReturn = p => preservedReturns.has(p.id) || keepPurchase.has(p.id);
     o.client = (o.client || '').trim(); o.note = (o.note || '').trim();
     if (E.picking && !o.cid) { E.err = 'Выбери клиента из списка или нажми «+ Новый клиент».'; paintEditor(true); return; }
     if (!o.client) { E.err = 'Впиши имя клиента.'; paintEditor(true); return; }
@@ -4821,7 +4853,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }
     if (o.doneDate) o.works.forEach(w => { if (!w.done) w.done = o.doneDate; });
     const touched = markEdited(o, E.parts);
-    if (legacy50 && untouchedReturns.size) for (const block of touched) if (!block) touched.delete(block);
+    if (preservedReturns.size || keepPurchase.size) for (const block of touched) if (!block) touched.delete(block);
     const old = D.orders.find(x => x.id === o.id);
     const oldNum = old ? old.num : null;
     if (oldNum != null) { D.parts = D.parts.filter(p => p.order !== oldNum || keepReturn(p)); D.pays = D.pays.filter(p => p.order !== oldNum); }
@@ -4842,7 +4874,10 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }
     if (E.schedId) { const sc = D.schedule.find(x => x.id === E.schedId); if (sc) sc.oid = o.id; }
     E.parts.forEach(p => {
-      if (keepReturn(p)) return;
+      if (keepReturn(p)) {
+        if (keepPurchase.has(p.id)) D.parts.find(x=>x.id===p.id).sum = p.sum;
+        return;
+      }
       if (p.link) D.pays.forEach(y => { if (y.link === p.link) y.order = o.num; });
       delete p.fromSale;
       Object.assign(p, { order: o.num, client: o.client, car: o.car, note: o.note, vin: o.vin, plate: o.plate, phone: o.phone });
@@ -5101,11 +5136,11 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   function printSaved(id) {
     const o = D.orders.find(x => x.id === id); if (!o) return;
     const t = S.orderTotals(o, X);
-    doPrint(printOrderData(o, t.partsList, o.works, t, o.num != null ? X.paysByOrder[o.num] || [] : []), 'Заказ-наряд ' + (o.num != null ? o.num : 'бн') + ' ' + orderWho(o));
+    doPrint(printOrderData(o, t.partsList, o.works, t, o.num != null ? X.paysByOrder[o.num] || [] : []), 'Заказ-наряд ' + (o.docNum || (o.num ?? 'бн')) + ' ' + orderWho(o));
   }
   function printDraft() {
     const E = ui.editor, t = edTotals();
-    doPrint(printOrderData(E.order, E.parts, E.order.works, t, E.pays), 'Заказ-наряд ' + (E.order.num != null ? E.order.num : 'бн') + ' ' + (E.order.client || ''));
+    doPrint(printOrderData(E.order, E.parts, E.order.works, t, E.pays), 'Заказ-наряд ' + (E.order.docNum || (E.order.num ?? 'бн')) + ' ' + (E.order.client || ''));
   }
 
   /* ----- «Поделиться»: заказ-наряд в PDF и системное окно «Отправить» (почта, Telegram…) ----- */
@@ -5381,20 +5416,25 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (!delta) return {};
     if (t.debt < 0 || (t.paid > 0 && r2(t.debt + delta) < 0) || (tips && t.paid > 0))
       return { error: 'Округление затрагивает внесённую оплату или сдачу. Проверь расчёт с клиентом.' };
-    const part = parts.find(p => p.id && !p.blk && !p.link && !p.stockIn && !p.oilArt && p.oilCost == null && p.oilBase == null && low(p.sup) !== 'склад'
-      && !isLockedM(S.monthOf(p.date)) && p.sum > 0 && completionUnits(p.qty, r2(p.sum + delta)));
+    const eligible = p => p.id && !p.blk && !p.link && !p.stockIn && !p.oilArt && p.oilCost == null && p.oilBase == null && low(p.sup) !== 'склад'
+      && p.sum > 0 && completionUnits(p.qty, r2(p.sum + delta));
+    const canUseClosedPurchase = !E.order.completedDate && !E.order.doneDate && !E.order.finalized &&
+      !E.order.paid && !E.order.adj && !t.paid && !E.origPays.length && !(X.paysByOrder[o.num] || []).length &&
+      !E.pays.some(y=>y.id || y.amount || y.receipt) && !E.order.works.some(w=>w.kind || w.done);
+    const part = parts.find(p=>eligible(p) && !isLockedM(S.monthOf(p.date))) || (canUseClosedPurchase && parts.find(p=>eligible(p) && storedWorkPurchase(E,p)));
     const work = !parts.length && o.works.find(w => w.id && !w.kind && w.sum > 0
       && w.sum + delta >= 0 && !isLockedM(S.monthOf(w.done)));
     if (!part && !work) return { error: 'Нельзя точно распределить разницу по допустимым строкам. Проверь состав наряда.' };
     const adjustment = part ? { part: part.id, price: part.price, sum: part.sum, delta }
       : { work: work.id, sum: work.sum, delta };
+    if (part && isLockedM(S.monthOf(part.date))) adjustment.closedPurchase = purchaseSnapshot(part);
     return { line: part || work, adjustment };
   }
   function undoCompletionPrice(E) {
     const a = E.order.completionPrice;
     if (!a) return true;
     const line = a.part ? E.parts.find(p => p.id === a.part) : E.order.works.find(w => w.id === a.work);
-    if (!line || line.ret || line.sum !== r2(a.sum + a.delta)) return false;
+    if (!line || (a.closedPurchase && purchaseSnapshot(line) !== a.closedPurchase) || line.ret || line.sum !== r2(a.sum + a.delta)) return false;
     line.sum = a.sum;
     delete E.order.completionPrice;
     return true;
@@ -8096,8 +8136,8 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
       case 'go-exps': ui.tab = 'exps'; ui.expMonth = S.monthOf(b.dataset.id) || NOW_M(); ui.expForm = null; render(); window.scrollTo(0, 0); break;
       case 'print-order': printSaved(b.dataset.id); break;
       case 'print-draft': printDraft(); break;
-      case 'share-draft': { const E = ui.editor, t = edTotals(); sharePdf(printOrderData(E.order, E.parts, E.order.works, t, E.pays), 'Заказ-наряд ' + (E.order.num != null ? E.order.num : 'бн') + (E.order.client ? ' ' + E.order.client : '')); break; }
-      case 'share-order': { const o = D.orders.find(x => x.id === b.dataset.id); if (!o) break; const t = S.orderTotals(o, X); sharePdf(printOrderData(o, t.partsList, o.works, t, o.num != null ? X.paysByOrder[o.num] || [] : []), 'Заказ-наряд ' + (o.num != null ? o.num : 'бн') + ' ' + orderWho(o)); break; }
+      case 'share-draft': { const E = ui.editor, t = edTotals(); sharePdf(printOrderData(E.order, E.parts, E.order.works, t, E.pays), 'Заказ-наряд ' + (E.order.docNum || (E.order.num ?? 'бн')) + (E.order.client ? ' ' + E.order.client : '')); break; }
+      case 'share-order': { const o = D.orders.find(x => x.id === b.dataset.id); if (!o) break; const t = S.orderTotals(o, X); sharePdf(printOrderData(o, t.partsList, o.works, t, o.num != null ? X.paysByOrder[o.num] || [] : []), 'Заказ-наряд ' + (o.docNum || (o.num ?? 'бн')) + ' ' + orderWho(o)); break; }
       case 'prn-ip': { D.cfg.print = Object.assign({}, D.cfg.print || {}, { ipMode: b.dataset.k }); toast(b.dataset.k === 'always' ? 'Наряды: всегда с ИП' : 'Наряды: ИП только при оплате с чеком'); changed(); break; }
       case 'prn-logo-reset': { D.cfg.print = Object.assign({}, D.cfg.print || {}, { logo: null }); toast('Логотип по умолчанию'); changed(); break; }
       case 'prn-test': { const o = D.orders.filter(x => x.num != null).sort((a, c) => String(c.num).localeCompare(String(a.num), 'ru', { numeric: true }))[0]; if (o) printSaved(o.id); break; }
@@ -9111,7 +9151,57 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
       return 'У закрытого наряда ' + numTxt(order) + ' появился долг.';
     return '';
   }
+  function checkPurchaseMerge(base, mine, theirs) {
+    for (const source of [base,mine,theirs]) for (const order of source.orders || []) {
+      const a = order.completionPrice;
+      if (!a?.closedPurchase) continue;
+      for (const side of [mine,theirs]) {
+        const o = (side.orders || []).find(x=>x.id===order.id);
+        const rows = (side.parts || []).filter(p=>p.id===a.part);
+        if (!o && !rows.length && !(base.orders || []).some(x=>x.id===order.id)) continue;
+        const marker = o?.completionPrice;
+        if (!o || o.num!==order.num || rows.length!==1 || purchaseSnapshot(rows[0])!==a.closedPurchase ||
+            (marker && JSON.stringify(marker)!==JSON.stringify(a)) ||
+            rows[0].sum!==(marker ? r2(a.sum+a.delta) : a.sum))
+          throw new Error('Сумма или сведения закрытой закупки изменились на другом устройстве.');
+      }
+    }
+  }
   function merge3(base, mine, theirs) {
+    checkPurchaseMerge(base,mine,theirs);
+    for (const [local,other] of [[mine,theirs],[theirs,mine]]) {
+      for (const o of local.orders || []) {
+        const a = o.completionPrice;
+        if (!a?.closedPurchase || base.orders?.find(x=>x.id===o.id)?.completionPrice) continue;
+        const previous = base.parts?.find(p=>p.id===a.part), concurrent = other.parts?.find(p=>p.id===a.part);
+        const otherOrder = other.orders?.find(x=>x.id===o.id);
+        const priorOrder = base.orders?.find(x=>x.id===o.id);
+        if (priorOrder && otherOrder && !otherOrder.completionPrice) {
+          const finances = (data, order) => JSON.stringify([
+            order.works, order.paid, order.adj, order.completedDate, order.doneDate,
+            (data.parts || []).filter(p=>p.order===order.num).map(p=>[p.id,p.sum,p.qty,p.cost,p.ret,p.no,p.receivedDate]),
+            (data.pays || []).filter(y=>y.order===order.num),
+            (data.creditTransfers || []).filter(y=>y.from===order.id || y.to===order.id),
+            (data.creditSettlements || []).filter(y=>y.oid===order.id)
+          ]);
+          if (finances(base,priorOrder)!==finances(other,otherOrder))
+            throw new Error('На другом устройстве изменился расчёт наряда с закрытой закупкой.');
+        }
+        if (previous && concurrent && previous.no!==concurrent.no)
+          throw new Error('Приёмка изменилась на другом устройстве во время округления.');
+      }
+    }
+    for (const o of base.orders || []) if (o.completionPrice?.closedPurchase) {
+      for (const [left,right] of [[mine,theirs],[theirs,mine]]) {
+        if (left.orders?.find(x=>x.id===o.id)?.completionPrice) continue;
+        const row = data => data.parts?.find(p=>p.id===o.completionPrice.part);
+        if (row(right)?.no!==row(base)?.no)
+          throw new Error('Одновременно изменились приёмка и округление закрытой закупки.');
+        const payments = data => JSON.stringify((data.pays || []).filter(p=>p.order===o.num));
+        if (right.orders?.find(x=>x.id===o.id)?.completionPrice && payments(right)!==payments(base))
+          throw new Error('Одновременно изменились оплата и округление закрытой закупки.');
+      }
+    }
     const knownReturns = new Map((base.returnOutcomes || []).map(row => [row.id, row]));
     const otherReturns = new Map((theirs.returnOutcomes || []).map(row => [row.id, row]));
     for (const row of mine.returnOutcomes || []) {
@@ -9160,7 +9250,20 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
       }
       disputes++; out[k] = M;
     });
+    checkPurchaseMerge(base,out,out);
     const issue = lockedOrderChange(mine,out) || lockedOrderChange(theirs,out) || invalidOrderBalance(out); if (issue) throw new Error(issue);
+    const internal = new Map();
+    for (const o of out.orders || []) if (o.num != null) {
+      const key = String(o.num), other = internal.get(key);
+      if (other && (o.docNum || other.docNum || o.completionPrice?.closedPurchase || other.completionPrice?.closedPurchase))
+        throw new Error('Внутренний номер занят двумя нарядами с закреплёнными финансовыми данными.');
+      internal.set(key,o);
+    }
+    const issued = new Set();
+    for (const o of out.orders || []) if (o.finalized && o.docNum) {
+      if (issued.has(o.docNum)) throw new Error('Одинаковый годовой номер у двух закрытых нарядов: ' + o.docNum);
+      issued.add(o.docNum);
+    }
     return { data: out, disputes };
   }
 
@@ -9172,6 +9275,10 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
     for (const p of data.pays || []) {
       add('pay:' + p.id, 'Оплата', p.amount, p.order);
       if (p.paymentRounding) add('pay-round:' + p.id, 'Округление', p.paymentRounding, p.order);
+    }
+    for (const o of data.orders || []) {
+      const a = o.completionPrice;
+      if (a?.closedPurchase) add('completion-price:'+o.id+':'+a.part, 'Округление закрытой закупки', a.delta, o.num);
     }
     for (const o of data.orders || []) for (const w of o.works || []) {
       if (RND_LBL[w.kind]) add('work:' + o.id + ':' + w.id, RND_LBL[w.kind], w.sum, o.num);
@@ -9191,6 +9298,9 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
     for (const [source, data] of sources) {
       if (!data) continue;
       const before = syncMoneyRows(data);
+      for (const [key, next] of after) if (key.startsWith('completion-price:') && !before.has(key))
+        info.push({k:'pays', p:'Синхронизация (' + source + '): ' + next.name + next.order + ' ' + rub(next.amount)});
+
       for (const [key, prev] of before) {
         const next = after.get(key);
         if (next && next.amount === prev.amount && next.name === prev.name && next.order === prev.order) continue;
@@ -9291,6 +9401,9 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
     if (cl.again) { cl.again = false; setTimeout(cloudSync, 300); }
   }
   async function cloudUpload(expectedMd5) {
+    if (D.orders?.some(o=>o.completionPrice?.closedPurchase) || cl.baseJson?.includes('"closedPurchase"')) {
+      checkPurchaseMerge(cl.baseJson ? JSON.parse(cl.baseJson) : {}, D, D);
+    }
     const json = JSON.stringify(D);
     if (cl.busy) { cl.busy = 'Отправляю на Диск…'; paintStatus(); }
     if (expectedMd5 !== undefined && ((await yaMeta(CLOUD_FILE))?.md5 || null) !== expectedMd5)
