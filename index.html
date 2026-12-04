@@ -4658,7 +4658,11 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
           isLockedM(S.monthOf(row.start)) || row.works.some(w => w.done || special(w))) return false;
     }
     const parts = [...(X.partsByOrder[stored.num] || []), ...E.origParts, ...E.parts];
-    if (!E.parts.length || parts.some(p => special(p) || p.paid || p.ret || p.blk || p.link ||
+    // Only an existing, unchanged return can be ignored for completion.
+    const returned = rows => JSON.stringify(rows.filter(p => p.ret));
+    if (returned(E.parts) !== returned(E.origParts) ||
+        returned(E.parts) !== returned(X.partsByOrder[stored.num] || [])) return false;
+    if (!E.parts.some(p => !p.ret) || parts.some(p => special(p) || p.paid || p.blk || p.link ||
         p.stockIn || p.oilArt || p.oilCost != null || p.oilBase != null ||
         isLockedM(S.partPeriod(p, X)) || isLockedM(S.monthOf(p.date)))) return false;
     const t = edTotals();
