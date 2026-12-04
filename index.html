@@ -4959,8 +4959,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       const autoR = r2(works.filter(w => w.kind === 'rnd' && w.auto).reduce((a, w) => a + (w.sum || 0), 0) + pr.filter(p => p.kind === 'rnd' && p.auto).reduce((a, p) => a + (p.sum || 0), 0));
       const R = rndTarget(r2(items + rndSum - autoR)); if (R != null) rndSum = r2(R - items);
     }
-    // Only change copies of printable rows in an unpaid, completed legacy order.
-    const preview = o.completionStep == null && !!o.completedDate && !o.doneDate && !o.finalized &&
+    // Only change copies of printable rows in an open, unpaid legacy order.
+    const preview = o.completionStep == null && !o.doneDate && !o.finalized &&
       !o.docNum && !o.keepDoc && !t.paid && !o.paid && !o.adj && !tip &&
       !(X.paysByOrder[o.num] || []).length && !pays.some(p => p.id || p.amount || p.receipt) &&
       !D.creditTransfers?.some(x => x.from === o.id || x.to === o.id) &&
