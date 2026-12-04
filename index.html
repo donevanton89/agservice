@@ -4656,7 +4656,26 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (closeAfterSave) { ui.editor = null; paintEditor(); } else openOrder(stored.id);
   }
   // Keep the legacy price-change gate and report the first failed condition.
-  function legacyCompletionBlockReason(E) {
+  function unchangedLegacyPurchaseReturns(E) {
+    const rows = new Set(), o = E.order, stored = X.ordersById[o.id];
+    if (!stored || stored.num == null || o.num !== stored.num || E.orig.num !== stored.num ||
+        D.orders.some(row => row.id !== o.id && row.num === stored.num)) return rows;
+    const saved = X.partsByOrder[stored.num] || [];
+    const snapshots = [saved, E.origParts, E.parts];
+    const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+    for (const p of saved) {
+      if (!p.id || !pendingReturn(p) || !p.date || !isLockedM(S.monthOf(p.date)) ||
+          isLockedM(S.partPeriod(p, X)) || low(p.sup) === 'склад' ||
+          (E.detached || []).some(row => row.id === p.id)) continue;
+      if (D.parts.filter(row => row.id === p.id).length !== 1 || !D.parts.includes(p)) continue;
+      if (snapshots.every(rs => {
+        const matches = rs.filter(row => row.id === p.id);
+        return matches.length === 1 && same(p, matches[0]);
+      })) rows.add(p.id);
+    }
+    return rows;
+  }
+  function legacyCompletionBlockReason(E, unchangedReturns) {
     const o = E.order, stored = X.ordersById[o.id];
     const locked = (label, month) => label + ' закрыт' + (/^\d{4}-\d{2}$/.test(month || '') ? ': ' + S.monthLabel(month) : '') + '.';
     if (!stored || E.isNew) return 'Нет сохранённого наряда для проверки прежней цены.';
@@ -4684,7 +4703,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (!E.parts.some(p => !p.ret)) return 'В наряде нет ни одной запчасти без отметки возврата.';
     const part = parts.find(p => special(p) || p.paid || p.blk || p.link ||
         p.stockIn || p.oilArt || p.oilCost != null || p.oilBase != null ||
-        isLockedM(S.partPeriod(p, X)) || isLockedM(S.monthOf(p.date)));
+        isLockedM(S.partPeriod(p, X)) || (isLockedM(S.monthOf(p.date)) && !unchangedReturns.has(p.id)));
     if (part) {
       if (special(part)) return 'Среди запчастей есть прежняя корректировка, скидка, округление или отрицательная строка.';
       if (part.paid) return 'В строке запчасти уже сохранена оплата.';
@@ -4729,7 +4748,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (complete && draft.order.completionStep === 50 && numIn(String(draft.calc?.given || '')) > 0) {
       draft.err = 'Сначала отдельно запиши оплату или очисти поле «Клиент дал».'; paintEditor(); return;
     }
-    const legacyBlock = complete ? legacyCompletionBlockReason(draft) : '';
+    const untouchedReturns = complete && !finalize ? unchangedLegacyPurchaseReturns(draft) : new Set();
+    const legacyBlock = complete ? legacyCompletionBlockReason(draft, untouchedReturns) : '';
     const legacyPlan = complete && !legacyBlock ? planCompletionPrice(draft) : null;
     const legacy50 = legacyPlan && !legacyPlan.error && (!legacyPlan.adjustment || !!legacyPlan.adjustment.part);
     const plan = legacy50 ? legacyPlan : complete && draft.order.completionStep === 50 ? planCompletionPrice(draft) : {};
@@ -4750,6 +4770,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (ui.editor) ui.editor.parts.forEach(p => { delete p.qtyNew; });
     ui.stash = { editor: ui.editor };
     const E = ui.editor, o = E.order;
+    const keepReturn = p => legacy50 && untouchedReturns.has(p.id);
     o.client = (o.client || '').trim(); o.note = (o.note || '').trim();
     if (E.picking && !o.cid) { E.err = 'Выбери клиента из списка или нажми «+ Новый клиент».'; paintEditor(true); return; }
     if (!o.client) { E.err = 'Впиши имя клиента.'; paintEditor(true); return; }
@@ -4800,16 +4821,17 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }
     if (o.doneDate) o.works.forEach(w => { if (!w.done) w.done = o.doneDate; });
     const touched = markEdited(o, E.parts);
+    if (legacy50 && untouchedReturns.size) for (const block of touched) if (!block) touched.delete(block);
     const old = D.orders.find(x => x.id === o.id);
     const oldNum = old ? old.num : null;
-    if (oldNum != null) { D.parts = D.parts.filter(p => p.order !== oldNum); D.pays = D.pays.filter(p => p.order !== oldNum); }
+    if (oldNum != null) { D.parts = D.parts.filter(p => p.order !== oldNum || keepReturn(p)); D.pays = D.pays.filter(p => p.order !== oldNum); }
     const movedIds = new Set(E.parts.map(p => p.id).concat((E.detached || []).map(p => p.id)));
-    D.parts = D.parts.filter(p => !movedIds.has(p.id));
+    D.parts = D.parts.filter(p => !movedIds.has(p.id) || keepReturn(p));
     const payIds = new Set(E.pays.map(p => p.id).concat((E.detachedPays || []).map(p => p.id)));
     D.pays = D.pays.filter(p => !payIds.has(p.id));
     (E.detached || []).forEach(p => { p.order = null; if (p.saleWas) { Object.assign(p, p.saleWas); if (!p.saleWas.cid) delete p.cid; } delete p.saleWas; delete p.fromSale; delete p.keepMonth; D.parts.push(p); if (p.link) D.pays.forEach(y => { if (y.link === p.link) y.order = null; }); });
     (E.detachedPays || []).forEach(y => { y.order = null; D.pays.push(y); });
-    D.parts.forEach(p => { if (touched.has(p.blk)) p.edited = true; });
+    D.parts.forEach(p => { if (!keepReturn(p) && touched.has(p.blk)) p.edited = true; });
     const docNew = docAssign(o, E.pays);
     if (docNew) setTimeout(() => toast('Наряду присвоен номер ' + docNew + (hasReceipt(E.pays) ? ' (оплата с чеком)' : ' (наряд закрыт, чек: да)')), 400);
     D.orders = D.orders.filter(x => x.id !== o.id).concat([o]);
@@ -4820,6 +4842,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }
     if (E.schedId) { const sc = D.schedule.find(x => x.id === E.schedId); if (sc) sc.oid = o.id; }
     E.parts.forEach(p => {
+      if (keepReturn(p)) return;
       if (p.link) D.pays.forEach(y => { if (y.link === p.link) y.order = o.num; });
       delete p.fromSale;
       Object.assign(p, { order: o.num, client: o.client, car: o.car, note: o.note, vin: o.vin, plate: o.plate, phone: o.phone });
