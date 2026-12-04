@@ -833,6 +833,14 @@ tr[data-stock-editable]:focus-visible {outline:2px solid var(--accent);outline-o
   ul.plain li:has(> .acts) > span:first-child, ul.plain li.sc-li > span:first-child { grid-area: dt; align-self: center; }
   ul.plain li:has(> .acts) > b { grid-area: sum; justify-self: end; align-self: center; }
   ul.plain li:has(> .acts) > .acts { grid-area: act; }
+  .ret-block ul.ret-rows > li {
+    grid-template-columns: 26px minmax(0, 1fr);
+    grid-template-areas: "txt txt" "pick sum" "act act";
+  }
+  .ret-block .ret-rows > li > .wck { grid-area: pick; }
+  .ret-block .ret-rows > li > span:nth-child(2) { overflow-wrap: anywhere; }
+  .ret-block .ret-rows > li > .nowrap { grid-area: sum; justify-self: start; white-space: normal; overflow-wrap: anywhere; }
+  .ret-block ul.ret-rows > li > .acts { justify-self: stretch; justify-content: flex-start; flex-wrap: wrap; }
   ul.plain li:has(> .acts) > .sto-edit { grid-column: 1 / -1; }
   ul.plain li.sc-li > .btn { grid-column: 2; justify-self: end; }
   ul.plain li.sc-li > .x { grid-column: 3; }
