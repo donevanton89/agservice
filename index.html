@@ -4653,30 +4653,53 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (changed('Уточнены сведения закрытого наряда') === false) return;
     if (closeAfterSave) { ui.editor = null; paintEditor(); } else openOrder(stored.id);
   }
-  // Only offer a price change for an unambiguously open, unsettled legacy order.
-  function legacyCompletionEligible(E) {
+  // Keep the legacy price-change gate and report the first failed condition.
+  function legacyCompletionBlockReason(E) {
     const o = E.order, stored = X.ordersById[o.id];
-    if (!stored || E.isNew || isRO() || isLockedM(NOW_M()) ||
-        D.creditTransfers?.some(x => x.from === o.id || x.to === o.id) ||
-        D.creditSettlements?.some(x => x.oid === o.id)) return false;
+    const locked = (label, month) => label + ' закрыт' + (/^\d{4}-\d{2}$/.test(month || '') ? ': ' + S.monthLabel(month) : '') + '.';
+    if (!stored || E.isNew) return 'Нет сохранённого наряда для проверки прежней цены.';
+    if (isRO()) return 'Цена недоступна для изменения в режиме просмотра.';
+    if (isLockedM(NOW_M())) return locked('Текущий месяц', NOW_M());
+    if (D.creditTransfers?.some(x => x.from === o.id || x.to === o.id)) return 'В наряде есть перенос аванса или переплаты.';
+    if (D.creditSettlements?.some(x => x.oid === o.id)) return 'В наряде уже есть зачёт переплаты или списание долга.';
     const special = row => row.kind || row.sum < 0 || /скидк|округлен|округлён|сдач/i.test(row.name || '');
     for (const row of [stored, E.orig, o]) {
-      if (row.completionStep != null || row.completionPrice || row.completedDate || row.doneDate ||
-          row.finalized || orderVisitGroup(row) || row.adj || row.paid || row.docNum || row.keepDoc ||
-          isLockedM(S.monthOf(row.start)) || row.works.some(w => w.done || special(w))) return false;
+      if (row.completionStep != null || row.completionPrice) return 'В наряде уже сохранено правило или изменение цены при выполнении.';
+      if (row.completedDate) return 'Наряд уже отмечен выполненным.';
+      if (row.doneDate || row.finalized) return 'Наряд уже закрыт или окончательно оформлен.';
+      if (orderVisitGroup(row)) return 'Машина ещё не принята в работу.';
+      if (row.adj) return 'В наряде есть прежняя корректировка суммы.';
+      if (row.paid) return 'В наряде уже сохранена сумма оплаты.';
+      if (row.docNum || row.keepDoc) return 'За нарядом уже закреплён номер документа.';
+      if (isLockedM(S.monthOf(row.start))) return locked('Месяц начала наряда', S.monthOf(row.start));
+      const work = row.works.find(w => w.done || special(w));
+      if (work) return work.done ? 'В наряде есть работы, уже отмеченные выполненными.' : 'Среди работ есть прежняя корректировка, скидка, округление или отрицательная строка.';
     }
     const parts = [...(X.partsByOrder[stored.num] || []), ...E.origParts, ...E.parts];
-    // Only an existing, unchanged return can be ignored for completion.
     const returned = rows => JSON.stringify(rows.filter(p => p.ret));
-    if (returned(E.parts) !== returned(E.origParts) ||
-        returned(E.parts) !== returned(X.partsByOrder[stored.num] || [])) return false;
-    if (!E.parts.some(p => !p.ret) || parts.some(p => special(p) || p.paid || p.blk || p.link ||
+    if (returned(E.parts) !== returned(E.origParts)) return 'Строка возврата изменилась в открытом наряде.';
+    if (returned(E.parts) !== returned(X.partsByOrder[stored.num] || [])) return 'Строки возврата в открытом наряде не совпадают с сохранёнными.';
+    if (!E.parts.some(p => !p.ret)) return 'В наряде нет ни одной запчасти без отметки возврата.';
+    const part = parts.find(p => special(p) || p.paid || p.blk || p.link ||
         p.stockIn || p.oilArt || p.oilCost != null || p.oilBase != null ||
-        isLockedM(S.partPeriod(p, X)) || isLockedM(S.monthOf(p.date)))) return false;
+        isLockedM(S.partPeriod(p, X)) || isLockedM(S.monthOf(p.date)));
+    if (part) {
+      if (special(part)) return 'Среди запчастей есть прежняя корректировка, скидка, округление или отрицательная строка.';
+      if (part.paid) return 'В строке запчасти уже сохранена оплата.';
+      if (part.blk || part.link) return 'Запчасть связана с закупкой или группой позиций.';
+      if (part.stockIn || part.oilArt || part.oilCost != null || part.oilBase != null) return 'У запчасти есть связь со складом или масляным учётом.';
+      const period = S.partPeriod(part, X);
+      if (isLockedM(period)) return locked('Период учёта запчасти', period);
+      return locked('Месяц закупки запчасти', S.monthOf(part.date));
+    }
     const t = edTotals();
-    return !E.origPays.length && !(X.paysByOrder[stored.num] || []).length &&
-      !E.pays.some(p => p.id || p.amount || p.receipt) && !numIn(String(E.calc?.given || '')) &&
-      t.total > 0 && t.paid === 0 && t.debt === t.total;
+    if (E.origPays.length || (X.paysByOrder[stored.num] || []).length) return 'В наряде есть сохранённая запись оплаты.';
+    if (E.pays.some(p => p.id || p.amount || p.receipt)) return 'В открытом наряде есть строка оплаты или отметка чека.';
+    if (numIn(String(E.calc?.given || ''))) return 'Заполнено поле «Клиент дал».';
+    if (!(t.total > 0)) return 'Итог наряда не больше нуля.';
+    if (t.paid !== 0) return 'Расчёт наряда показывает ненулевую оплату.';
+    if (t.debt !== t.total) return 'Остаток к оплате не совпадает с полной суммой наряда.';
+    return '';
   }
   function hasSharedCompletionPurchase(E) {
     const parts = [...E.origParts, ...E.parts, ...(E.detached || [])];
@@ -4704,15 +4727,12 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (complete && draft.order.completionStep === 50 && numIn(String(draft.calc?.given || '')) > 0) {
       draft.err = 'Сначала отдельно запиши оплату или очисти поле «Клиент дал».'; paintEditor(); return;
     }
-    const legacyPlan = complete && legacyCompletionEligible(draft) ? planCompletionPrice(draft) : null;
+    const legacyBlock = complete ? legacyCompletionBlockReason(draft) : '';
+    const legacyPlan = complete && !legacyBlock ? planCompletionPrice(draft) : null;
     const legacy50 = legacyPlan && !legacyPlan.error && (!legacyPlan.adjustment || !!legacyPlan.adjustment.part);
     const plan = legacy50 ? legacyPlan : complete && draft.order.completionStep === 50 ? planCompletionPrice(draft) : {};
     if (complete && !draft.isNew && draft.order.completionStep == null && !legacy50) {
-      const linked = draft.parts.some(p => p.blk || p.link || p.stockIn || p.oilArt);
-      const payment = draft.origPays.length || draft.pays.some(p => p.amount || p.receipt) || edTotals().paid;
-      const reason = legacyPlan?.error || (payment ? 'Есть запись оплаты или зачёта.' :
-        linked ? 'Есть связь с покупкой, складом или блоком учёта.' :
-        'Не подтверждена возможность изменить цену: проверьте корректировки, возвраты, период и остаток.');
+      const reason = legacyBlock || legacyPlan?.error || 'Разницу можно учесть только в работе, но в старом наряде округление допускается только по запчасти.';
       if (!confirm(reason + ' Округление до 50 ₽ не применено. Выполнить с прежним расчётом?')) return;
     }
     if (plan.error) { draft.err = plan.error; paintEditor(); return; }
