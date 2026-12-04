@@ -4645,6 +4645,27 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (changed('Уточнены сведения закрытого наряда') === false) return;
     if (closeAfterSave) { ui.editor = null; paintEditor(); } else openOrder(stored.id);
   }
+  // Only offer a price change for an unambiguously open, unsettled legacy order.
+  function legacyCompletionEligible(E) {
+    const o = E.order, stored = X.ordersById[o.id];
+    if (!stored || E.isNew || isRO() || isLockedM(NOW_M()) ||
+        D.creditTransfers?.some(x => x.from === o.id || x.to === o.id) ||
+        D.creditSettlements?.some(x => x.oid === o.id)) return false;
+    const special = row => row.kind || row.sum < 0 || /скидк|округлен|округлён|сдач/i.test(row.name || '');
+    for (const row of [stored, E.orig, o]) {
+      if (row.completionStep != null || row.completionPrice || row.completedDate || row.doneDate ||
+          row.finalized || orderVisitGroup(row) || row.adj || row.paid || row.docNum || row.keepDoc ||
+          isLockedM(S.monthOf(row.start)) || row.works.some(w => w.done || special(w))) return false;
+    }
+    const parts = [...(X.partsByOrder[stored.num] || []), ...E.origParts, ...E.parts];
+    if (!E.parts.length || parts.some(p => special(p) || p.paid || p.ret || p.blk || p.link ||
+        p.stockIn || p.oilArt || p.oilCost != null || p.oilBase != null ||
+        isLockedM(S.partPeriod(p, X)) || isLockedM(S.monthOf(p.date)))) return false;
+    const t = edTotals();
+    return !E.origPays.length && !(X.paysByOrder[stored.num] || []).length &&
+      !E.pays.some(p => p.id || p.amount || p.receipt) && !numIn(String(E.calc?.given || '')) &&
+      t.total > 0 && t.paid === 0 && t.debt === t.total;
+  }
   function saveOrder(clientToOpen, closeAfterSave = false, finalize = false, complete = false) {
     if (ui.editor?.closedMetadata) return saveClosedMetadata(ui.editor, closeAfterSave);
     if (!ui.editor || D.orders.find(row => row.id === ui.editor.order.id)?.finalized) return;
@@ -4657,8 +4678,18 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (complete && draft.order.completionStep === 50 && numIn(String(draft.calc?.given || '')) > 0) {
       draft.err = 'Сначала отдельно запиши оплату или очисти поле «Клиент дал».'; paintEditor(); return;
     }
-    const plan = complete && draft.order.completionStep === 50 ? planCompletionPrice(draft) : {};
+    const legacyPlan = complete && legacyCompletionEligible(draft) ? planCompletionPrice(draft) : null;
+    const legacy50 = legacyPlan && !legacyPlan.error && (!legacyPlan.adjustment || !!legacyPlan.adjustment.part);
+    const plan = legacy50 ? legacyPlan : complete && draft.order.completionStep === 50 ? planCompletionPrice(draft) : {};
     if (plan.error) { draft.err = plan.error; paintEditor(); return; }
+    if (legacy50) {
+      const base = edTotals().total;
+      const oldTotal = rndTarget(base) ?? base;
+      const newTotal = r2(base + (plan.adjustment?.delta || 0));
+      if (!confirm('Выполнить наряд с новым расчётом? Прежний бланк: ' + rub(oldTotal) +
+          '. Новый итог: ' + rub(newTotal) + '. Изменение стоимости деталей: ' +
+          rub(plan.adjustment?.delta || 0) + '. Подтвердите согласованную цену.')) return;
+    }
     if (!calcAutoCommit('ed')) return;
     if (ui.editor) ui.editor.parts.forEach(p => { delete p.qtyNew; });
     ui.stash = { editor: ui.editor };
@@ -4697,6 +4728,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     o.works = o.works.filter(w => (w.name || '').trim() || w.sum);
     E.parts = E.parts.filter(p => (p.name || '').trim() || p.art || p.sum);
     if (complete) {
+      if (legacy50) o.completionStep = 50;
       if (plan.adjustment) {
         o.completionPrice = plan.adjustment;
         plan.line.sum = r2(plan.adjustment.sum + plan.adjustment.delta);
