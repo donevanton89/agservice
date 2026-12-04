@@ -612,8 +612,10 @@ html.hide-cost .cst, html.hide-cost td.cst, html.hide-cost th.cst, html.hide-cos
 .wp-head h3 { display: flex; gap: 8px; align-items: center; }
 .tbl.wp td { vertical-align: middle; }
 .tbl.wp td:first-child { width: 100%; }
-.tbl.wp input { width: 100%; min-width: 220px; }
-.tbl.wp td.r input { min-width: 90px; max-width: 120px; }
+.tbl.wp thead th, .tbl.wp td.wp-count { text-align: center; }
+.tbl.wp td:first-child input { width: 100%; min-width: 220px; }
+.tbl.wp .wp-value { width: 78px; min-width: 78px; text-align: center; white-space: normal; }
+.tbl.wp .wp-value input { width: 54px; min-width: 0; max-width: 100%; padding-inline: 3px; text-align: center; }
 .tbl.wp tr.wp-new td:first-child input { border-color: var(--work); }
 .tbl.stk tr.stk-row { cursor: pointer; }
 .tbl.stk tr.stk-row:hover td { background: var(--surface-2); }
@@ -7430,7 +7432,14 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       .sort((a, b) => b.st.count - a.st.count || a.wt.name.localeCompare(b.wt.name, 'ru'));
     const packages = D.cfg.workCatalog ? list.filter(x => servicePackage(x.wt.name)) : [];
     const firstPackage = packages[0];
-    const visible = list.filter(x => !packages.includes(x) || x === firstPackage);
+    const pinned = new Set(packages);
+    const ordinary = list.filter(x => !pinned.has(x));
+    const diagnostics = ordinary.find(x => wk(x.wt.name) === 'диагностика');
+    const visible = [
+      ...(firstPackage ? [firstPackage] : []),
+      ...(diagnostics ? [diagnostics] : []),
+      ...ordinary.filter(x => x !== diagnostics)
+    ];
     const lim = Infinity, priced = all.filter(x => x.wt.price).length;
     const fill = all.filter(x => !x.wt.price && x.st.typ);
     const M = ui.wpMerge;
@@ -7446,12 +7455,12 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         </tbody></table></div><div class="actions"><button class="btn ghost" data-act="wp-fill-close">Закрыть</button></div></div>` : ''}
       ${M ? `<div class="note"><span>Работа «${esc(M.to)}» уже есть в прайсе. Объединить с ней «${esc(D.workTypes[M.from].name)}»? Старые наряды не меняются, просто в прайсе останется одна строка.</span>
         <div class="actions"><button class="btn small primary" data-act="wp-merge-yes">Объединить</button><button class="btn small ghost" data-act="wp-merge-no">Отмена</button></div></div>` : ''}
-      ${list.length ? `<div class="scroll"><table class="tbl wp"><thead><tr><th>Работа</th><th>Код для чека</th><th class="r">Цена, ₽</th><th class="r">Делали</th><th class="r">Обычно брали</th><th></th></tr></thead><tbody>
+      ${list.length ? `<div class="scroll"><table class="tbl wp"><thead><tr><th>Работа</th><th class="wp-value">Код для чека</th><th class="wp-value">Цена, ₽</th><th>Делали</th><th>Обычно брали</th><th></th></tr></thead><tbody>
         ${visible.slice(0, lim).map(row => {
-          const renderRow = ({ wt, i, st }) => `<tr${wt.isNew ? ' class="wp-new"' : ''}><td><input id="wp-n-${i}" value="${esc(wt.name)}" data-wp="${i}" data-k="name" aria-label="Название работы">${(wt.aliases || []).length ? `<div class="muted small">также: ${esc(wt.aliases.join('; '))}</div>` : ''}</td>
-          <td><input data-wp="${i}" data-k="receiptCode" aria-label="Код для чека" inputmode="numeric" value="${esc(wt.receiptCode || '')}"></td>
-          <td class="r"><input id="wp-p-${i}" class="r" value="${esc(nv(wt.price))}" data-wp="${i}" data-k="price" inputmode="decimal" aria-label="Цена"></td>
-          <td class="r">${st.count || '<span class="muted">—</span>'}</td><td class="r">${st.typ ? `<button class="link small" data-act="wp-use" data-i="${i}" title="Поставить эту цену">${rub(st.typ)}</button>` : '<span class="muted">—</span>'}</td>
+          const renderRow = ({ wt, i, st }) => `<tr${wt.isNew ? ' class="wp-new"' : ''}><td><input id="wp-n-${i}" value="${esc(wt.name)}" data-wp="${i}" data-k="name" aria-label="Название работы"></td>
+          <td class="wp-value"><input data-wp="${i}" data-k="receiptCode" aria-label="Код для чека" inputmode="numeric" value="${esc(wt.receiptCode || '')}"></td>
+          <td class="wp-value"><input id="wp-p-${i}" value="${esc(nv(wt.price))}" data-wp="${i}" data-k="price" inputmode="decimal" aria-label="Цена"></td>
+          <td class="wp-count">${st.count || '<span class="muted">—</span>'}</td><td class="r">${st.typ ? `<button class="link small" data-act="wp-use" data-i="${i}" title="Поставить эту цену">${rub(st.typ)}</button>` : '<span class="muted">—</span>'}</td>
           <td><button class="x" data-act="wp-del" data-i="${i}" aria-label="Удалить из прайса">×</button></td></tr>`;
           if (row !== firstPackage) return renderRow(row);
           return `<tr><td colspan="6"><button class="link" data-act="wp-packages" aria-expanded="${!!ui.wpPackages}">${ui.wpPackages ? '▾' : '▸'} Плановое ТО · составы (${packages.length})</button></td></tr>` + (ui.wpPackages ? packages.map(renderRow).join('') : '');
