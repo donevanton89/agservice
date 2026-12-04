@@ -3728,7 +3728,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
               ${oilSt(p) && p.cost == null ? '' : `<label class="f num cst" title="${esc(stockCostTip(p))}">Закупка<input id="p-cost-${i}" value="${esc(nv(p.cost))}" data-p="${i}" data-k="cost" inputmode="decimal" placeholder="${p.sup === 'Склад' ? 'со склада' : ''}" title="${esc(stockCostTip(p))}"></label>`}
 ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stockByArt[p.art]?.fundRate != null && !X.stockByArt[p.art]?.preFundRows?.[p.id]) ? `<label class="f num ro" title="${esc(stockCostTip(p))}">В кассу с единицы<b>${rub(p.fundArt === p.art && p.fundUnit != null ? p.fundUnit : X.stockByArt[p.art].fundRate)}</b></label>` : oilSt(p) ? `<label class="f num" title="${esc(stockCostTip(p))}">Закупка, ₽/л<input id="p-oc-${i}" value="${esc(nv(p.oilArt === p.art ? p.oilCost : null))}" data-p="${i}" data-k="oilCost" inputmode="decimal" placeholder="${esc(nv(r2(barrelAvg(oilBuys(oilSt(p)), Math.max(0, S.stockQty(oilSt(p), D)), +p.qty || 1, oilSt(p).cost).avg + oilAddOf(oilSt(p)))))}"></label>` : ''}
               <label class="f num">Кол-во<input id="p-qty-${i}" value="${p.qtyNew ? '' : esc(nv(p.qty))}" data-p="${i}" data-k="qty" inputmode="decimal" placeholder="1"></label>
-              <label class="f num">Цена<input id="p-pr-${i}" value="${esc(nv(p.price))}" data-p="${i}" data-k="price" inputmode="decimal"></label>
+              <label class="f num">Цена${agreedPriceField(o,p,i)}</label>
               <div class="f num ro">Сумма<b>${rub(p.sum)}</b></div>
               <div class="toggles">
                 <button class="tg${p.no ? ' on warn' : ''}" data-act="part-no" data-i="${i}" aria-pressed="${p.no}" title="«НЕТ»: не пришла или ещё не выдана — не идёт в доход">${p.no ? 'НЕТ' : 'Есть'}</button>
@@ -3932,6 +3932,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       : `<button class="x sm" data-act="del-part" data-i="${i}" aria-label="Удалить запчасть" title="Удалить запчасть">×</button>`}`;
   }
   function partRowC(E, p, i, sups) {
+    const units = agreedUnits(E.order.completionPrice,p);
     const cls = `${p.no ? ' is-no' : ''}${p.ret ? ' is-ret' : ''}`;
     const empty = !(p.name || '').trim() && !(p.art || '').trim() && !p.price;
     const ask = E.delAsk === p.id ? `<div class="note cr-ask"><span><b>Удалить «${esc(p.name || p.art || 'запчасть')}» совсем?</b> Она пропадёт из наряда и из учёта.</span><div class="actions"><button class="btn small danger" data-act="del-part-yes" data-i="${i}">Удалить</button><button class="btn small ghost" data-act="del-part-no">Нет</button></div></div>` : '';
@@ -3942,13 +3943,13 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       <input id="p-br-${i}" value="${esc(p.brand)}" data-p="${i}" data-k="brand" placeholder="Бренд" aria-label="Бренд" title="Бренд">
       <span class="cst"><input id="p-cost-${i}" class="r" value="${esc(nv(p.cost))}" data-p="${i}" data-k="cost" inputmode="decimal" placeholder="${p.sup === 'Склад' ? 'склад' : 'Закупка'}" aria-label="Закупка" title="${esc(stockCostTip(p))}"></span>
       <input id="p-qty-${i}" class="r" value="${p.qtyNew ? '' : esc(nv(p.qty))}" data-p="${i}" data-k="qty" inputmode="decimal" placeholder="${p.qtyNew ? '1' : 'Кол.'}" aria-label="Кол-во" title="Кол-во (пусто = 1)">
-      <input id="p-pr-${i}" class="r" value="${esc(nv(p.price))}" data-p="${i}" data-k="price" inputmode="decimal" placeholder="Цена" aria-label="Цена" title="Цена">
+      ${agreedPriceField(E.order,p,i)}
       <b class="cr-sum">${rub(p.sum)}</b>
       ${partTogglesC(E, p, i)}</div>${ask}`;
     const meta = [p.brand ? esc(p.brand) : '', p.art ? `<span class="mono">${esc(p.art)}</span>` : '', p.sup ? esc(p.sup) : ''].filter(Boolean).join(' · ');
     return `<div class="cr cr-p${cls}" data-act="row-edit" data-t="p" data-i="${i}" title="Нажми, чтобы изменить"><span class="cr-pen" aria-hidden="true">✎</span>
       <span class="cr-name" title="${esc([p.name, p.brand, p.art, p.sup].filter(Boolean).join(' · '))}"><b>${esc(p.name || p.art || '—')}</b>${meta ? ` <span class="muted">${meta}</span>` : ''}</span>
-      <span class="cr-q">${fmt(p.qty, p.qty % 1 ? 2 : 0)} × ${fmt(p.price || 0, (p.price || 0) % 1 ? 2 : 0)}</span>
+      <span class="cr-q">${units ? unitBreakdown(units) : fmt(p.qty, p.qty % 1 ? 2 : 0) + ' × ' + fmt(p.price || 0, (p.price || 0) % 1 ? 2 : 0)}</span>
       <b class="cr-sum">${rub(p.sum)}</b>
       ${partTogglesC(E, p, i)}</div>${ask}`;
   }
@@ -4673,9 +4674,25 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }
     return rows;
   }
-  function purchaseSnapshot(row) {
+  function agreedUnits(a, p) {
+    if (!a || a.part !== p.id || p.ret || p.sum !== r2(a.sum + a.delta) ||
+        r2(a.price * p.qty) !== a.sum) return null;
+    const groups = completionUnits(p.qty, p.sum);
+    return groups && (p.price === a.price || (groups.length === 1 && p.price === groups[0].price)) ? groups : null;
+  }
+  function unitBreakdown(rows) {
+    return rows.map(r => fmt(r.qty, r.qty % 1 ? 2 : 0) + ' × ' + fmt(r.price, 2)).join('<br>');
+  }
+  function agreedPriceField(o,p,i) {
+    const rows = agreedUnits(o.completionPrice,p);
+    if (rows?.length > 1) return '<span aria-label="Цены по количеству">' + unitBreakdown(rows) + '</span>';
+    const price = rows ? rows[0].price : p.price;
+    return `<input id="p-pr-${i}" class="r" value="${esc(nv(price))}" data-p="${i}" data-k="price" inputmode="decimal" placeholder="Цена" aria-label="Цена" ${rows ? 'readonly' : ''}>`;
+  }
+  function purchaseSnapshot(row, adjustment) {
     const fields = {};
     for (const key of Object.keys(row).sort()) if (key !== 'sum' && key !== 'no') fields[key] = row[key];
+    if (agreedUnits(adjustment,row)) fields.price = adjustment.price;
     return JSON.stringify(fields);
   }
   function storedWorkPurchase(E, p) {
@@ -4760,8 +4777,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (prior?.closedPurchase) {
       const saved = D.parts.filter(x=>x.id===prior.part), edited = draft.parts.filter(x=>x.id===prior.part);
       const adjusted = r2(prior.sum + prior.delta);
-      if (saved.length!==1 || edited.length!==1 || purchaseSnapshot(saved[0])!==prior.closedPurchase ||
-          purchaseSnapshot(edited[0])!==prior.closedPurchase || saved[0].no!==edited[0].no || saved[0].sum!==adjusted ||
+      if (saved.length!==1 || edited.length!==1 || purchaseSnapshot(saved[0],prior)!==prior.closedPurchase ||
+          purchaseSnapshot(edited[0],prior)!==prior.closedPurchase || saved[0].no!==edited[0].no || saved[0].sum!==adjusted ||
           edited[0].sum!==(draft.order.completionPrice ? adjusted : prior.sum)) {
         draft.err = 'Защищённая строка закупки изменилась. Проверь наряд перед сохранением.'; paintEditor(); return;
       }
@@ -4844,6 +4861,12 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       }
       o.completedDate = S.todayISO();
     }
+    const adjustment = o.completionPrice;
+    if (o.completedDate && !o.doneDate && !o.finalized && adjustment?.part) {
+      const line = E.parts.find(p => p.id === adjustment.part);
+      const groups = line && agreedUnits(adjustment,line);
+      if (groups?.length === 1) line.price = groups[0].price;
+    }
     if (o.num == null && (E.parts.length || E.pays.length || o.completedDate)) o.num = nextNum();
     if (finalize && o.completedDate && edTotals().debt <= 0) {
       o.doneDate = S.todayISO(); o.finalized = true;
@@ -4875,7 +4898,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (E.schedId) { const sc = D.schedule.find(x => x.id === E.schedId); if (sc) sc.oid = o.id; }
     E.parts.forEach(p => {
       if (keepReturn(p)) {
-        if (keepPurchase.has(p.id)) D.parts.find(x=>x.id===p.id).sum = p.sum;
+        if (keepPurchase.has(p.id)) Object.assign(D.parts.find(x=>x.id===p.id), {sum:p.sum, price:p.price});
         return;
       }
       if (p.link) D.pays.forEach(y => { if (y.link === p.link) y.order = o.num; });
@@ -5434,7 +5457,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const a = E.order.completionPrice;
     if (!a) return true;
     const line = a.part ? E.parts.find(p => p.id === a.part) : E.order.works.find(w => w.id === a.work);
-    if (!line || (a.closedPurchase && purchaseSnapshot(line) !== a.closedPurchase) || line.ret || line.sum !== r2(a.sum + a.delta)) return false;
+    if (!line || (a.closedPurchase && purchaseSnapshot(line,a) !== a.closedPurchase) || line.ret || line.sum !== r2(a.sum + a.delta)) return false;
+    if (a.part && agreedUnits(a,line)) line.price = a.price;
     line.sum = a.sum;
     delete E.order.completionPrice;
     return true;
@@ -9160,7 +9184,7 @@ const NODES = ['Ремонт двигателя','Ремонт выхлопно�
         const rows = (side.parts || []).filter(p=>p.id===a.part);
         if (!o && !rows.length && !(base.orders || []).some(x=>x.id===order.id)) continue;
         const marker = o?.completionPrice;
-        if (!o || o.num!==order.num || rows.length!==1 || purchaseSnapshot(rows[0])!==a.closedPurchase ||
+        if (!o || o.num!==order.num || rows.length!==1 || purchaseSnapshot(rows[0],a)!==a.closedPurchase ||
             (marker && JSON.stringify(marker)!==JSON.stringify(a)) ||
             rows[0].sum!==(marker ? r2(a.sum+a.delta) : a.sum))
           throw new Error('Сумма или сведения закрытой закупки изменились на другом устройстве.');
