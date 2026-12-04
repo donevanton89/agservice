@@ -757,6 +757,10 @@ li.is-open > .sale { border-color: var(--accent); border-bottom-left-radius: 0; 
 .zn-note { font-size: 10pt; margin: 4mm 0 0; }
 .zn-note span { color: #333; }
 .zn-foot { font-size: 8.5pt; text-indent: 6mm; margin: 6mm 0 0; text-align: justify; page-break-inside: avoid; }
+.zn-parts-terms { margin-top: 4mm; font-size: 8pt; line-height: 1.28; }
+.zn-parts-terms p { margin: 0; text-indent: 6mm; white-space: pre-line; overflow-wrap: anywhere; }
+.zn-parts-terms p + p { margin-top: 1.5mm; }
+.zn-parts-terms + .zn-sign { margin-top: 8mm; }
 .zn-sign { display: flex; justify-content: space-between; margin-top: 12mm; font-size: 10pt; page-break-inside: avoid; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
@@ -3697,9 +3701,18 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     if (!rows.length && !d) return '';
     const open = E.customerPartsOpen !== false || !!d;
     const field = (k,title,extra='') => `<label class="f${k==='name' || k==='condition' ? ' grow' : k==='qty' ? ' num' : ''}">${title}<input id="cp-${k}" data-cp-field="${k}" value="${esc(d[k])}" ${extra}></label>`;
+    const form = d && can ? `<div class="line part client-part-form client-part-row">
+        ${field('art','Артикул','class="mono" maxlength="80"')}${field('name','Название','maxlength="160"')}
+        ${field('condition','Описание / состояние','maxlength="240"')}${field('qty','Кол-во','inputmode="decimal"')}
+        ${d.err ? `<p class="small warn">${esc(d.err)}</p>` : ''}
+        <div class="actions"><button class="btn small primary" data-act="cp-accept">${d.i == null ? 'Добавить в наряд' : 'Применить'}</button>
+        <button class="btn small ghost" data-act="cp-cancel">Отмена</button>
+        ${d.i != null ? '<button class="x" aria-label="Удалить деталь клиента" title="Удалить деталь клиента" data-act="cp-delete">×</button>' : ''}</div>
+      </div>` : '';
     return `<div class="client-part-wrap">
       <button class="link client-part-head" data-act="cp-toggle" aria-expanded="${open}">${open ? '▾' : '▸'} Детали клиента (${rows.length})</button>
       ${open ? `<div class="lines${ui.dense ? ' dense' : ''}">${rows.map((r,i) => {
+        if (d?.i === i && form) return form;
         const name = `<span class="cr-name"><b>${esc(r.name)}</b>${r.art ? ` <span class="muted mono">${esc(r.art)}</span>` : ''}${r.condition ? ` <span class="muted">${esc(r.condition)}</span>` : ''}</span>`;
         const qty = `${fmt(r.qty,r.qty%1?2:0)}&nbsp;шт.`;
         const edit = can && !d ? `data-act="cp-edit" data-i="${i}" title="Нажми, чтобы изменить"` : '';
@@ -3707,21 +3720,14 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
           : `<div class="line part client-part-row"><div class="f ro">Артикул<b class="mono">${esc(r.art || '—')}</b></div><div class="f grow">Название<b>${esc(r.name)}</b></div>
           <div class="f grow">Описание / состояние<b>${esc(r.condition || '—')}</b></div><div class="f num">Кол-во<b>${qty}</b></div>${edit ? `<button class="btn small ghost" ${edit}>Изменить</button>` : ''}</div>`;
       }).join('')}
-      ${d && can ? `<div class="line part client-part-form">
-        ${field('art','Артикул','class="mono" maxlength="80"')}${field('name','Название','maxlength="160"')}
-        ${field('condition','Описание / состояние','maxlength="240"')}${field('qty','Кол-во','inputmode="decimal"')}
-        ${d.err ? `<p class="small warn">${esc(d.err)}</p>` : ''}
-        <div class="actions"><button class="btn small primary" data-act="cp-accept">${d.i == null ? 'Добавить в наряд' : 'Применить'}</button>
-        <button class="btn small ghost" data-act="cp-cancel">Отмена</button>
-        ${d.i != null ? '<button class="x" aria-label="Удалить деталь клиента" title="Удалить деталь клиента" data-act="cp-delete">×</button>' : ''}</div>
-      </div>` : ''}</div>` : ''}
+      ${d?.i == null ? form : ''}</div>` : ''}
     </div>`;
   }
   function showCustomerPartForm() {
     const field = $('#cp-name');
     if (!field) return;
     field.focus({preventScroll:true});
-    field.closest('.client-part-form')?.scrollIntoView({block:'center',inline:'nearest'});
+    field.closest('.client-part-form')?.scrollIntoView({block:'nearest',inline:'nearest'});
   }
   function customerPartsPrint(o) {
     const rows = customerPartRows(o);
@@ -5119,7 +5125,22 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     org: '', inn: '', ogrn: '', addr: '', phone: '', showClient: true, logo: null,
     footer: 'Запасные части, материалы и комплектующие, указанные в настоящем заказ-наряде, приобретаются Исполнителем и используются для выполнения предусмотренных настоящим заказ-нарядом работ по ремонту и техническому обслуживанию указанного автомобиля. Их стоимость включена в общую стоимость выполнения работ. Самостоятельная передача (реализация) запасных частей Заказчику в качестве отдельного товара не осуществляется.',
   };
-  function prn() { const c = D.cfg.print || {}, r = Object.assign({}, PRINT_DEFAULT, c); ['inn', 'ogrn'].forEach(k => { if (!c[k]) r[k] = PRINT_DEFAULT[k]; }); return r; }
+  const PRINT_SUPPLIED_STO = 'Запасные части, материалы и комплектующие, предоставленные Исполнителем и перечисленные в таблице стоимости запчастей и материалов, используются для выполнения работ по настоящему заказ-наряду. Их стоимость включена в итоговую стоимость ремонта. Отдельная реализация этих деталей Заказчику не осуществляется.';
+  const PRINT_SUPPLIED_CUSTOMER = 'Запасные части и материалы, перечисленные в разделе «Детали и материалы, предоставленные клиентом», переданы Заказчиком Исполнителю для выполнения работ по настоящему заказ-наряду. Исполнитель эти детали и материалы не предоставляет, и их стоимость не включается в сумму к оплате по заказ-наряду.';
+  function printPartsTerms(P, stoParts, customerParts) {
+    const notes = [stoParts && P.footer, customerParts && P.customerFooter].filter(text => typeof text === 'string' && text.trim());
+    return notes.length ? `<div class="zn-parts-terms">${notes.map(n => `<p>${esc(n.trim())}</p>`).join('')}</div>` : '';
+  }
+  function prn() {
+    const c = D.cfg.print || {}, r = Object.assign({}, PRINT_DEFAULT, c);
+    ['inn', 'ogrn'].forEach(k => { if (!c[k]) r[k] = PRINT_DEFAULT[k]; });
+    // Ранее сохранённый пользовательский текст остаётся в том же поле;
+    // только старый типовой абзац заменяется вариантом, явно ограниченным деталями Исполнителя.
+    const normalizeText = t => String(t || '').replace(/\s+/g,' ').trim();
+    if (r.footer == null || normalizeText(r.footer) === PRINT_DEFAULT.footer) r.footer = PRINT_SUPPLIED_STO;
+    if (typeof c.customerFooter !== 'string') r.customerFooter = PRINT_SUPPLIED_CUSTOMER;
+    return r;
+  }
   function rubWords(n) {
     n = Math.round(Math.abs(n) * 100) / 100;
     const rub = Math.floor(n), kop = Math.round((n - rub) * 100);
@@ -5258,7 +5279,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         <div class="zn-due"><span>${due < -0.005 ? 'Переплата:' : 'К оплате:'}</span><b>${money(Math.abs(due))}&nbsp;₽</b></div></div>
         <div class="zn-words">${esc(rubWords(Math.abs(due)))}</div></div>
       ${advice ? `<div class="zn-blk"><p class="zn-note"><span>Рекомендации:</span> ${esc(advice)}</p></div>` : ''}
-      <div class="zn-blk">${P.footer ? `<p class="zn-foot">${esc(P.footer)}</p>` : ''}
+      <div class="zn-blk">${printPartsTerms(P, prP.length, customerPartRows(o).length)}
       ${withReceipt ? '<div class="zn-sign"><span>Исполнитель ____________________</span><span>Заказчик ____________________</span></div>' : ''}</div>
     </div>`;
   }
@@ -7765,7 +7786,9 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
           <label class="f">Телефон<input id="prn-phone" value="${esc(prn().phone)}" data-prn="phone"></label>
         </div>
         <p class="muted small">Шапка с ИП, ИНН, ОГРНИП и номер наряда печатаются сами, если в наряде есть оплата с чеком. Без чека — бланк без шапки и без номера.</p>
-        <label class="f">Текст внизу заказ-наряда<textarea id="prn-footer" class="paste-box" data-prn="footer">${esc(prn().footer)}</textarea></label>
+        <p class="muted small">Печатаются только абзацы для деталей, указанных в наряде. Пустое поле не печатается.</p>
+        <label class="f">Текст про запчасти СТО<textarea id="prn-footer" class="paste-box" rows="4" data-prn="footer">${esc(prn().footer)}</textarea></label>
+        <label class="f">Текст про детали клиента<textarea id="prn-customer-footer" class="paste-box" rows="4" data-prn="customerFooter">${esc(prn().customerFooter)}</textarea></label>
         <div class="actions"><img class="logo-prev" src="${prn().logo || 'data:image/png;base64,' + LOGO_B64}" alt="Логотип"><label class="btn small file">Заменить логотип…<input type="file" id="prn-logo" accept="image/*" data-act="prn-logo"></label>${prn().logo ? '<button class="btn small ghost" data-act="prn-logo-reset">Вернуть AG Service</button>' : ''}</div>
         <p class="muted small">Печать — кнопка «Печать» в наряде или в раскрытой строке наряда. В окне печати можно выбрать принтер или «Сохранить как PDF».</p>
       </section>
@@ -8758,6 +8781,12 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (ui.editor && ui.editor.wsug && t && /^w-n-\d+$/.test(t.id)) setTimeout(() => { const a = document.activeElement; if (ui.editor && ui.editor.wsug && !(a && a.closest && a.closest('.wsugg')) && !(a && a.id === t.id)) { ui.editor.wsug = null; paintEditor(); } }, 150);
   });
   document.addEventListener('keydown', e => {
+    if (e.target?.dataset?.cpField && !e.isComposing && (e.key === 'Enter' || e.key === 'Escape')) {
+      e.preventDefault();
+      const action = e.key === 'Enter' ? 'cp-accept' : 'cp-cancel';
+      e.target.closest('.client-part-form')?.querySelector('[data-act="' + action + '"]')?.click();
+      return;
+    }
     if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.getAttribute && e.target.getAttribute('role') === 'button' && e.target.dataset.act === 'toggle-row') { e.preventDefault(); e.target.click(); return; }
     if (e.key === 'Enter' && e.target && e.target.id === 'e-pick') { e.preventDefault(); const f = $('#editor .sugg button.first'); if (f) f.click(); return; }
     if (ui.editor && ui.editor.wsug && e.target && /^w-n-\d+$/.test(e.target.id)) {
@@ -9236,7 +9265,22 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       }
       if (M && T && typeof M === 'object' && typeof T === 'object' && !Array.isArray(M) && !Array.isArray(T)) {
         const o = Object.assign({}, T), b = B && typeof B === 'object' ? B : {};
-        Object.keys(M).forEach(f => { if (!same(M[f], b[f])) { if (!same(T[f], b[f]) && !same(T[f], M[f])) disputes++; o[f] = M[f]; } });
+        Object.keys(M).forEach(f => {
+          if (same(M[f], b[f])) return;
+          if (k === 'cfg' && f === 'print' && M[f] && T[f] && !same(T[f], b[f])) {
+            const bp = b[f] || {}, mp = M[f], tp = T[f], print = { ...tp };
+            // На разных устройствах можно менять разные поля печати, не затирая соседние.
+            for (const field of new Set([...Object.keys(bp), ...Object.keys(mp)])) {
+              if (same(mp[field], bp[field])) continue;
+              if (!same(tp[field], bp[field]) && !same(tp[field], mp[field])) disputes++;
+              if (Object.hasOwn(mp, field)) print[field] = mp[field]; else delete print[field];
+            }
+            o[f] = print;
+            return;
+          }
+          if (!same(T[f], b[f]) && !same(T[f], M[f])) disputes++;
+          o[f] = M[f];
+        });
         Object.keys(b).forEach(f => { if (!(f in M) && same(T[f], b[f])) delete o[f]; });
         out[k] = o; return;
       }
