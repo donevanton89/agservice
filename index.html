@@ -985,6 +985,33 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   ul.upcoming li.linked-order > .x { grid-area: del; position: relative; }
   ul.upcoming li.linked-order > .x[aria-hidden] { display: none; }
 }
+
+.client-part-wrap{margin-top:9px;min-width:0}
+.client-part-head{font-weight:600;text-align:left;min-height:32px}
+.client-part-row.cr-p {grid-template-columns:18px minmax(0,1fr) 110px 100px auto 28px}
+.client-part-row .cr-name,.client-part-row .f b{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.client-part-pencil{appearance:none;background:transparent;border:0;padding:0;min-height:26px;cursor:pointer}
+.client-part-form .f{min-width:0}
+.client-part-form .actions,.client-part-form p{flex:1 1 100%;margin:0}
+#editor .client-part-editing .block.totals{position:static;box-shadow:none}
+.zn-client-parts th.c,.zn-client-parts td.c{white-space:nowrap}
+@media(max-width:600px){
+ .client-part-row.cr-p{grid-template-columns:18px minmax(0,1fr) auto 28px}
+ .client-part-form .f.grow{flex-basis:100%}
+ .client-part-head,.client-part-form .btn{min-height:36px}
+}
+#editor .order-row-name{display:block;width:100%;margin:0;padding:0;border:0;border-radius:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+#editor .order-row-name:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#editor .cr-w[data-act="row-edit"]{grid-template-columns:minmax(0,1fr) 110px 28px}
+#editor .cr-p[data-act="row-edit"],#editor .client-part-row.cr-p{grid-template-columns:minmax(0,1fr) 110px 100px auto 28px}
+@media(max-width:760px){
+ #editor .cr-p[data-act="row-edit"],#editor .client-part-row.cr-p{grid-template-columns:minmax(0,1fr) auto 28px;grid-template-areas:"name sum sum" "q tg x"}
+}
+.zn{--zn-amount-width:26mm;--zn-cell-inline:1.5mm}
+.zn .zn-t2{--zn-amount-width:inherit}
+.zn .zn-sum{width:min(95mm,100%)}
+.zn .zn-sum > div{display:grid;grid-template-columns:minmax(0,1fr) calc(var(--zn-amount-width) + var(--zn-cell-inline));gap:0;text-align:right}
+.zn .zn-sum > div > b{white-space:nowrap}
 </style>
 
 <header class="top">
@@ -2502,7 +2529,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     if (k === 'pays') return r.date ? S.monthOf(r.date) : null;
     return null;
   }
-  const LOCK_F = { returnOutcomes: ['sourceId','kind','date','itemId'], creditTransfers: ['from', 'to', 'cid', 'date', 'amount'], creditSettlements: ['oid', 'saleId', 'date', 'amount', 'rounding', 'tip'], orders: ['works', 'doneDate', 'num', 'adj', 'paid'], parts: ['sum', 'price', 'cost', 'qty', 'no', 'ret', 'order', 'month', 'keepMonth', 'paid', 'sup'], pays: ['amount', 'type', 'receipt', 'date', 'order'] };
+  const LOCK_F = { returnOutcomes: ['sourceId','kind','date','itemId'], creditTransfers: ['from', 'to', 'cid', 'date', 'amount'], creditSettlements: ['oid', 'saleId', 'date', 'amount', 'rounding', 'tip'], orders: ['works', 'customerParts', 'doneDate', 'num', 'adj', 'paid'], parts: ['sum', 'price', 'cost', 'qty', 'no', 'ret', 'order', 'month', 'keepMonth', 'paid', 'sup'], pays: ['amount', 'type', 'receipt', 'date', 'order'] };
   function lockSpecial(n) { n = low((n || '').trim()); return ['антон', 'глеб', 'копилка', 'масло/антифриз', 'ип карта (антон)', 'личные расходы', 'никита', 'подрядчик', 'сто'].includes(n) || (D.cfg.fixedNames || []).some(x => low(x) === n) || (D.cfg.balanceSuppliers || []).some(x => low(x) === n); }
   /* поменялось ли что-то, что влияет на деньги месяца */
   function lockMoneyDiff(k, a, b) {
@@ -3663,6 +3690,46 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     E.origParts.forEach(p => { if (!parts.some(x => x.id === p.id) && p.blk) touchedBlk.add(p.blk); });
     return touchedBlk;
   }
+  const customerPartRows = o => Array.isArray(o.customerParts) ? o.customerParts : [];
+  const customerPartEditable = E => E && !isRO() && !E.orig.doneDate && !E.orig.finalized;
+  function customerPartsEditor(E) {
+    const rows = customerPartRows(E.order), d = E.customerPartDraft, can = customerPartEditable(E);
+    if (!rows.length && !d) return '';
+    const open = E.customerPartsOpen !== false || !!d;
+    const field = (k,title,extra='') => `<label class="f${k==='name' || k==='condition' ? ' grow' : k==='qty' ? ' num' : ''}">${title}<input id="cp-${k}" data-cp-field="${k}" value="${esc(d[k])}" ${extra}></label>`;
+    return `<div class="client-part-wrap">
+      <button class="link client-part-head" data-act="cp-toggle" aria-expanded="${open}">${open ? '▾' : '▸'} Детали клиента (${rows.length})</button>
+      ${open ? `<div class="lines${ui.dense ? ' dense' : ''}">${rows.map((r,i) => {
+        const name = `<span class="cr-name"><b>${esc(r.name)}</b>${r.art ? ` <span class="muted mono">${esc(r.art)}</span>` : ''}${r.condition ? ` <span class="muted">${esc(r.condition)}</span>` : ''}</span>`;
+        const qty = `${fmt(r.qty,r.qty%1?2:0)}&nbsp;шт.`;
+        const edit = can && !d ? `data-act="cp-edit" data-i="${i}" title="Нажми, чтобы изменить"` : '';
+        return ui.dense ? `<div class="cr cr-p client-part-row" ${edit}>${edit ? `<button class="cr-name order-row-name" type="button" aria-label="Изменить ${esc(r.name)}">${name}</button>` : name}<span class="cr-q">${qty}</span></div>`
+          : `<div class="line part client-part-row"><div class="f ro">Артикул<b class="mono">${esc(r.art || '—')}</b></div><div class="f grow">Название<b>${esc(r.name)}</b></div>
+          <div class="f grow">Описание / состояние<b>${esc(r.condition || '—')}</b></div><div class="f num">Кол-во<b>${qty}</b></div>${edit ? `<button class="btn small ghost" ${edit}>Изменить</button>` : ''}</div>`;
+      }).join('')}
+      ${d && can ? `<div class="line part client-part-form">
+        ${field('art','Артикул','class="mono" maxlength="80"')}${field('name','Название','maxlength="160"')}
+        ${field('condition','Описание / состояние','maxlength="240"')}${field('qty','Кол-во','inputmode="decimal"')}
+        ${d.err ? `<p class="small warn">${esc(d.err)}</p>` : ''}
+        <div class="actions"><button class="btn small primary" data-act="cp-accept">${d.i == null ? 'Добавить в наряд' : 'Применить'}</button>
+        <button class="btn small ghost" data-act="cp-cancel">Отмена</button>
+        ${d.i != null ? '<button class="x" aria-label="Удалить деталь клиента" title="Удалить деталь клиента" data-act="cp-delete">×</button>' : ''}</div>
+      </div>` : ''}</div>` : ''}
+    </div>`;
+  }
+  function showCustomerPartForm() {
+    const field = $('#cp-name');
+    if (!field) return;
+    field.focus({preventScroll:true});
+    field.closest('.client-part-form')?.scrollIntoView({block:'center',inline:'nearest'});
+  }
+  function customerPartsPrint(o) {
+    const rows = customerPartRows(o);
+    if (!rows.length) return '';
+    return `<table class="zn-t2 zn-client-parts"><colgroup><col class="cn"><col><col class="cq"><col class="cp"><col class="cs"></colgroup>
+      <thead><tr><th class="n">№</th><th>Детали и материалы, предоставленные клиентом</th><th class="c">Кол-во</th><th colspan="2"></th></tr></thead>
+      <tbody>${rows.map((r,i)=>`<tr><td class="n">${i+1}</td><td>${esc(r.name)}${r.art || r.condition ? `<div class="sub">${[r.art,r.condition].filter(Boolean).map(esc).join(' · ')}</div>` : ''}</td><td class="c">${fmt(r.qty,r.qty%1?2:0)}&nbsp;шт.</td><td colspan="2"></td></tr>`).join('')}</tbody></table>`;
+  }
   function paintEditor(top) {
     const host = $('#editor');
     const E = ui.editor;
@@ -3687,7 +3754,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
         <button class="btn primary" data-act="save-order">Сохранить</button>
         </div>
       </header>
-      <div class="sheet-body">
+      <div class="sheet-body${E.customerPartDraft ? ' client-part-editing' : ''}">
         ${E.err ? `<div class="note bad">${esc(E.err)}</div>` : ''}${(() => { const sv = D.orders.find(x => x.id === o.id), m = sv && sv.doneDate ? S.monthOf(sv.doneDate) : null; return m && isLockedM(m) ? `<div class="note">🔒 <span><b>${esc(S.monthLabel(m))} закрыт</b> — наряд только для просмотра. Принять оплату долга сегодняшним днём можно. Исправить сам наряд: «Отчёт» → «Открыть для правки».</span></div>` : ''; })()}
         ${E.closedMetadata ? `<div class="note"><label class="f">Дата закрытия<input id="e-closure-date" type="date" data-ed="doneDate" value="${esc(o.doneDate || '')}"></label><span class="muted small">Только в пределах того же месяца. Даты и суммы оплат не меняются.</span></div>` : ''}
         <section class="block" aria-label="Клиент и машина">
@@ -3741,9 +3808,9 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
           </div>
           ${E.paste ? pastePanel() : ''}
           ${E.attach ? attachPanel() : ''}
-          <div class="actions"><button class="btn small" data-act="add-part">+ Запчасть</button><button class="btn small primary-t" data-act="paste-open">Загрузить запчасти</button><button class="btn small ghost" data-act="attach-open">Добавить покупку без наряда</button></div>
+          <div class="actions"><button class="btn small" data-act="add-part">+ Запчасть</button>${customerPartEditable(E) ? '<button class="btn small primary-t" data-act="cp-add">+ Деталь клиента</button>' : ''}<button class="btn small primary-t" data-act="paste-open">Загрузить запчасти</button><button class="btn small ghost" data-act="attach-open">Добавить покупку без наряда</button></div>
+          ${customerPartsEditor(E)}
           ${E.detached && E.detached.length ? `<p class="small warn">При сохранении в «Продажи без наряда» вернутся: ${esc(E.detached.map(p => p.name || p.art).join(', '))}</p>` : ''}
-          <p class="muted small">Цена считается от закупки по наценке из настроек. «НЕТ» — запчасть не пришла или не выдана: она не идёт в доход и не списывается со склада.</p>
         </section>
 
         <section class="block">
@@ -3781,7 +3848,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
           </div>
           ${calcHTML('ed')}
           <div class="actions"><button class="btn small ghost" data-act="add-refund">− Вернуть клиенту</button></div>
-          <p class="muted small">Оплаты и возвраты сразу попадают в «Деньги» (как строка в листе «Платежи»). Возврат с чеком уменьшает выручку для налога. Если исходная оплата была с чеком, при возврате пробей чек возврата.</p>`}
+`}
         </section>
 
         ${checkBlockHTML()}
@@ -3814,7 +3881,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       </div>
     </div>`);
     if (E.orig.finalized) {
-      host.querySelectorAll('.sheet-body button:not([data-act="go-client"]), .sheet-body input, .sheet-body select, .sheet-body textarea, [data-act="save-order"]').forEach(el => el.disabled = true);
+      host.querySelectorAll('.sheet-body button:not([data-act="go-client"]):not([data-act="cp-toggle"]), .sheet-body input, .sheet-body select, .sheet-body textarea, [data-act="save-order"]').forEach(el => el.disabled = true);
       const reopen = host.querySelector('[data-act="reopen"]');
       reopen.disabled = !!E.closedMetadata;
       if (o.completionStep === 50) reopen.textContent = 'Редактировать сведения';
@@ -3918,8 +3985,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       <label class="crl crl-p"><span>Никита</span><input id="w-p-${i}" class="r" value="${esc(nv(w.nik || null))}" data-w="${i}" data-k="nik" inputmode="decimal" placeholder="Никита" aria-label="Никита" title="Никите"></label>
       <button class="x sm" data-act="del-work" data-i="${i}" aria-label="Удалить работу">×</button></div>`;
     const extra = [w.sub ? 'подрядчик ' + rub(w.sub) : '', w.nik ? 'Никита ' + rub(w.nik) : ''].filter(Boolean).join(' · ');
-    return `<div class="cr cr-w" data-act="row-edit" data-t="w" data-i="${i}" title="Нажми, чтобы изменить"><span class="cr-pen" aria-hidden="true">✎</span>
-      <span class="cr-name" title="${esc(w.name || '')}"><b>${esc(w.name || '—')}</b>${extra ? ` <span class="muted">· ${esc(extra)}</span>` : ''}</span>
+    return `<div class="cr cr-w" data-act="row-edit" data-t="w" data-i="${i}" title="Нажми, чтобы изменить">
+      <button type="button" class="cr-name order-row-name" title="${esc(w.name || '')}"><b>${esc(w.name || '—')}</b>${extra ? ` <span class="muted">· ${esc(extra)}</span>` : ''}</button>
       <b class="cr-sum">${rub(w.sum || 0)}</b>
       <button class="x sm" data-act="del-work" data-i="${i}" aria-label="Удалить работу">×</button></div>`;
   }
@@ -3948,8 +4015,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       <b class="cr-sum">${rub(p.sum)}</b>
       ${partTogglesC(E, p, i)}</div>${ask}`;
     const meta = [p.brand ? esc(p.brand) : '', p.art ? `<span class="mono">${esc(p.art)}</span>` : '', p.sup ? esc(p.sup) : ''].filter(Boolean).join(' · ');
-    return `<div class="cr cr-p${cls}" data-act="row-edit" data-t="p" data-i="${i}" title="Нажми, чтобы изменить"><span class="cr-pen" aria-hidden="true">✎</span>
-      <span class="cr-name" title="${esc([p.name, p.brand, p.art, p.sup].filter(Boolean).join(' · '))}"><b>${esc(p.name || p.art || '—')}</b>${meta ? ` <span class="muted">${meta}</span>` : ''}</span>
+    return `<div class="cr cr-p${cls}" data-act="row-edit" data-t="p" data-i="${i}" title="Нажми, чтобы изменить">
+      <button type="button" class="cr-name order-row-name" title="${esc([p.name, p.brand, p.art, p.sup].filter(Boolean).join(' · '))}"><b>${esc(p.name || p.art || '—')}</b>${meta ? ` <span class="muted">${meta}</span>` : ''}</button>
       <span class="cr-q">${units ? unitBreakdown(units) : fmt(p.qty, p.qty % 1 ? 2 : 0) + ' × ' + fmt(p.price || 0, (p.price || 0) % 1 ? 2 : 0)}</span>
       <b class="cr-sum">${rub(p.sum)}</b>
       ${partTogglesC(E, p, i)}</div>${ask}`;
@@ -4471,6 +4538,10 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   function onEditorInput(el) {
     const E = ui.editor;
     if (!E) return;
+    if (el.dataset.cpField && customerPartEditable(E) && E.customerPartDraft) {
+      E.customerPartDraft[el.dataset.cpField] = el.value;
+      return;
+    }
     if (el.dataset.act === 'paste-box') return;
     if (el.dataset.act === 'pick-q') { E.pickQ = el.value; paintEditor(); return; }
     if (el.dataset.act === 'att-q') { E.attachQ = el.value; paintEditor(); return; }
@@ -4814,6 +4885,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (!ui.editor || D.orders.find(row => row.id === ui.editor.order.id)?.finalized) return;
     if (!visitInputReady()) return;
     const draft = ui.editor;
+    if (draft.customerPartDraft) { toast('Сначала добавь деталь в наряд или отмени ввод.'); return; }
     if (draft.orig.num != null && D.orders.some(row=>row.id!==draft.order.id && String(row.num)===String(draft.orig.num))) {
       draft.err = 'Внутренний номер занят двумя нарядами. Сохранение остановлено.'; paintEditor(); return;
     }
@@ -5180,6 +5252,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         <tbody>${wk.map((w, i) => `<tr><td class="n">${i + 1}</td><td>${esc(w.name)}</td><td class="r b">${((withReceipt || o.completionStep === 50 ? Math.abs(w.sum) : +w.sum) || 0) > 0.004 ? money(w.sum) : '<span class="mut">входит в стоимость</span>'}</td></tr>`).join('')}${subtotalRow('Итого по работам:', 1, worksSubtotal)}</tbody></table>` : ''}
       ${prP.length ? `<table class="zn-t2"><colgroup><col class="cn"><col><col class="cq"><col class="cp"><col class="cs"></colgroup><thead><tr><th class="n">№</th><th>${prHead != null ? esc(PARTS_LINE) : 'Запасные части и материалы'}</th><th class="c">Кол-во</th><th class="r">Цена, ₽</th><th class="r">Сумма, ₽</th></tr></thead>
         <tbody>${prP.map((p, i) => { const sub = [p.brand || '', p.art || ''].filter(Boolean).join(' · '); return `<tr><td class="n">${i + 1}</td><td>${esc(p.name || p.art)}${sub && p.name ? `<div class="sub">${esc(sub)}</div>` : ''}</td><td class="c">${fmt(p.qty, p.qty % 1 ? 2 : 0)}&nbsp;${unit(p)}</td><td class="r mut">${money(p.price)}</td><td class="r b">${money(p.sum)}</td></tr>`; }).join('')}${subtotalRow('Итого по запчастям и материалам:', 3, partsSubtotal)}</tbody></table>` : ''}
+      ${customerPartsPrint(o)}
       <div class="zn-blk"><div class="zn-sum">${rndLine ? `<div><span>Округление${preview ? ' (разницу нельзя точно распределить по деталям)' : ''}:</span><b>${rndLine > 0 ? '+' : '−'}${money(Math.abs(rndLine))}&nbsp;₽</b></div>` : ''}<div class="zn-total"><span>Итоговая стоимость ремонта:</span><b>${money(total)}&nbsp;₽</b></div>
         <div><span>Оплачено:</span><b>${money(paid)}&nbsp;₽</b></div>
         <div class="zn-due"><span>${due < -0.005 ? 'Переплата:' : 'К оплате:'}</span><b>${money(Math.abs(due))}&nbsp;₽</b></div></div>
@@ -5946,6 +6019,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     return JSON.stringify(fields, (k, v) => k === 'fromSale' ? undefined : v);
   }
   function editorDirty(E) {
+    if (E.customerPartDraft) return true;
     if (E.openedState != null) return editorState(E) !== E.openedState;
     const strip = a => JSON.stringify(a, (k, v) => (k === 'fromSale' ? undefined : v));
     return strip(E.order) !== strip(E.orig) || strip(E.parts) !== strip(E.origParts) || strip(E.pays) !== strip(E.origPays);
@@ -8017,7 +8091,38 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       case 'go-order-num': { const o = X.ordersByNum[b.dataset.id]; if (o) openOrder(o.id); break; }
       case 'go-exps': ui.tab = 'exps'; ui.expMonth = S.monthOf(b.dataset.id) || NOW_M(); ui.expForm = null; render(); window.scrollTo(0, 0); break;
       case 'print-order': printSaved(b.dataset.id); break;
-      case 'print-draft': printDraft(); break;
+      case 'cp-toggle':
+        if (E && !E.customerPartDraft) { E.customerPartsOpen = E.customerPartsOpen === false; paintEditor(); }
+        break;
+      case 'cp-add':
+        if (!customerPartEditable(E)) break;
+        if (!E.customerPartDraft) E.customerPartDraft = {name:'',art:'',condition:'',qty:'1'};
+        E.customerPartsOpen = true; paintEditor(); showCustomerPartForm(); break;
+      case 'cp-edit': {
+        if (!customerPartEditable(E) || E.customerPartDraft) break;
+        const i = +b.dataset.i, row = customerPartRows(E.order)[i]; if (!row) break;
+        E.customerPartDraft = {...row,i,qty:String(row.qty)}; E.customerPartsOpen = true; paintEditor(); showCustomerPartForm(); break;
+      }
+      case 'cp-accept': {
+        if (!customerPartEditable(E) || !E.customerPartDraft) break;
+        const d = E.customerPartDraft, parse = v => /^\d+(?:[.,]\d{1,2})?$/.test(String(v).trim().replace(/\s/g,'')) ? Number(String(v).trim().replace(/\s/g,'').replace(',','.')) : NaN;
+        const row = {id:d.id || uid('cp'),name:d.name.trim(),art:d.art.trim(),condition:d.condition.trim(),qty:parse(d.qty)};
+        if (!row.name || !row.condition || !Number.isFinite(row.qty) || row.qty <= 0) {
+          d.err = 'Укажи название, количество и состояние детали.'; paintEditor(); break;
+        }
+        const rows = E.order.customerParts ||= [];
+        if (d.i == null) rows.push(row); else rows[d.i] = row;
+        E.customerPartDraft = null; paintEditor(); break;
+      }
+      case 'cp-delete':
+        if (customerPartEditable(E) && E.customerPartDraft?.i != null && confirm('Убрать деталь клиента из наряда?')) {
+          E.order.customerParts.splice(E.customerPartDraft.i,1); E.customerPartDraft = null; paintEditor();
+        }
+        break;
+      case 'cp-cancel': if (E) { E.customerPartDraft = null; paintEditor(); } break;
+      case 'print-draft':
+        if (E?.customerPartDraft) { toast('Сначала добавь деталь в наряд или отмени ввод.'); break; }
+        printDraft(); break;
       case 'share-draft': { const E = ui.editor, t = edTotals(); sharePdf(printOrderData(E.order, E.parts, E.order.works, t, E.pays), 'Заказ-наряд ' + (E.order.docNum || (E.order.num ?? 'бн')) + (E.order.client ? ' ' + E.order.client : '')); break; }
       case 'share-order': { const o = D.orders.find(x => x.id === b.dataset.id); if (!o) break; const t = S.orderTotals(o, X); sharePdf(printOrderData(o, t.partsList, o.works, t, o.num != null ? X.paysByOrder[o.num] || [] : []), 'Заказ-наряд ' + (o.docNum || (o.num ?? 'бн')) + ' ' + orderWho(o)); break; }
       case 'prn-ip': { D.cfg.print = Object.assign({}, D.cfg.print || {}, { ipMode: b.dataset.k }); toast(b.dataset.k === 'always' ? 'Наряды: всегда с ИП' : 'Наряды: ИП только при оплате с чеком'); changed(); break; }
@@ -8968,7 +9073,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     function mergeValue(before, mine, theirs, label, field) {
       if (same(mine, theirs) || same(before, theirs)) return mine;
       if (same(before, mine)) return theirs;
-      if (field === 'works' && [before || [], mine, theirs].every(rows => Array.isArray(rows) && rows.every(r => r?.id) && keyed(rows).size === rows.length)) {
+      if ((field === 'works' || field === 'customerParts') && [before || [], mine, theirs].every(rows => Array.isArray(rows) && rows.every(r => r?.id) && keyed(rows).size === rows.length)) {
         return mergeList(before || [], mine, theirs, label);
       }
       if ([before, mine, theirs].every(v => v && typeof v === 'object' && !Array.isArray(v))) {
@@ -8999,6 +9104,12 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     o.doneDate = null; delete o.completedDate; delete o.finalized;
   }
   function lockedOrderChange(previous, next) {
+    const nextOrders = new Map(next.orders.map(o => [o.id,o]));
+    for (const o of previous.orders) {
+      const month = o.doneDate && previous.cfg.closed?.[S.monthOf(o.doneDate)];
+      if (month && !month.unlocked && JSON.stringify(o.customerParts || []) !== JSON.stringify(nextOrders.get(o.id)?.customerParts || []))
+        return 'Детали клиента в закрытом месяце заблокированы.';
+    }
     const locked = previous.orders.filter(o => o.finalized);
     if (!locked.length) return '';
     const nums = new Set(locked.map(o => o.num)), rows = new Map(next.orders.map(o => [o.id,o]));
