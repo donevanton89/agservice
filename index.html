@@ -433,7 +433,7 @@ body.rep-dragging #rep-grid .rep-col { outline: 2px dashed var(--line); outline-
 .chart .lbl-strong { fill: var(--ink); font-weight: 700; }
 .chart .lbl-on { fill: var(--ink); font-size: 13px; font-weight: 700; font-family: var(--f-body); }
 
-#toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 30; background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 99px; font-weight: 600; font-size: 14px; max-width: calc(100% - 32px); }
+#toast { pointer-events:none; position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 30; background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 99px; font-weight: 600; font-size: 14px; max-width: calc(100% - 32px); }
 
 html, body { margin: 0; }
 .fname { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
@@ -1010,6 +1010,21 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
 #editor .cr-p[data-act="row-edit"],#editor .client-part-row.cr-p{grid-template-columns:minmax(0,1fr) 110px 100px auto 28px}
 @media(max-width:760px){
  #editor .cr-p[data-act="row-edit"],#editor .client-part-row.cr-p{grid-template-columns:minmax(0,1fr) auto 28px;grid-template-areas:"name sum sum" "q tg x"}
+}
+#editor .part-history-expanded .block.totals{position:static;box-shadow:none}
+#editor .part-history-head{min-height:34px;text-align:left;font-weight:600;margin-top:7px}
+#editor .part-history-lines{padding:0;margin:0}
+#editor .cr-p.order-part-view{grid-template-columns:minmax(0,1fr) minmax(100px,132px) minmax(85px,100px) 145px 28px}
+#editor .order-part-view .cr-q{font-variant-numeric:tabular-nums}
+#editor .order-part-view .cr-tg{min-width:0}
+#editor .order-part-view .cr-tg .tg{white-space:normal;overflow-wrap:anywhere}
+#editor .order-part-view .cr-tg .tg:not(button){line-height:1.15}
+#editor .order-part-view .cr-name{min-width:0}
+@media(max-width:760px){
+ #editor .cr-p.order-part-view{grid-template-columns:repeat(3,minmax(0,1fr)) 28px;grid-template-areas:"name name name name" "q q sum sum" "tg tg tg x";row-gap:4px;}
+ #editor .order-part-view .cr-name{white-space:normal;overflow-wrap:anywhere}
+ #editor .order-part-view .cr-q{white-space:normal;overflow-wrap:anywhere}
+ #editor .order-part-view .cr-tg{justify-content:flex-start;flex-wrap:wrap}
 }
 .zn{--zn-amount-width:26mm;--zn-cell-inline:1.5mm}
 .zn .zn-t2{--zn-amount-width:inherit}
@@ -2470,7 +2485,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       let bad = [];
       try {
         const previous = JSON.parse(hist.cur);
-        const issue = lockedOrderChange(previous,D) || invalidOrderBalance(D);
+        const issue = protectedPastReturns(previous,D) || lockedOrderChange(previous,D) || invalidOrderBalance(D);
         if (issue) { D = normalize(previous); reindex(); ui.editor = null; render(); paintEditor(); toast(issue); return false; }
         const issueMonth = S.monthOf(S.todayISO());
         const previousParts = new Map(previous.parts.map(p => [p.id, p]));
@@ -2583,7 +2598,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   /* ---------- Журнал: каждое действие хранится в базе как «что было до него» ---------- */
   const LOG_DAYS = 7, LOG_MAX = 3000, LOG_BIG = 1500000;
   const LOG_COLL = { returnOutcomes: 'Решение по возврату', creditTransfers: 'Перенос аванса', creditSettlements: 'Зачёт переплаты', orders: 'Наряд', parts: 'Запчасть', pays: 'Оплата', clients: 'Клиент', stock: 'Склад', schedule: 'Запись', workTypes: 'Прайс работ', cfg: 'Настройки', reviewedDuplicates: 'Проверенные совпадения', checkRounding: 'Округление сверки' };
-  const LOG_F = { oilAdd: 'надбавка к бочке', retNo: 'возврат не приняли', retNoDate: 'дата отказа', name: 'название', client: 'клиент', note: 'прозвище', nick: 'прозвище', phone: 'телефон', car: 'машина', plate: 'гос. номер', vin: 'VIN', mileage: 'пробег', start: 'дата', doneDate: 'дата закрытия', date: 'дата', sum: 'сумма', price: 'цена', cost: 'закупка', qty: 'кол-во', amount: 'сумма', paid: 'оплачено', no: 'не получено', ret: 'возврат', receipt: 'чек', order: 'наряд', memo: 'примечание', advice: 'рекомендации', reason: 'причина', sup: 'поставщик', art: 'артикул', brand: 'бренд', who: 'кто', how: 'как', type: 'тип', cars: 'машины', works: 'работы', cid: 'клиент (связь)', qtyBase: 'остаток (поправка)', oilCost: 'закупка масла', oilReserve: 'запас масла, %', carId: 'машина (связь)', num: 'номер', what: 'что' };
+  const LOG_F = { returnStartedOn:'дата начала возврата', oilAdd: 'надбавка к бочке', retNo: 'возврат не приняли', retNoDate: 'дата отказа', name: 'название', client: 'клиент', note: 'прозвище', nick: 'прозвище', phone: 'телефон', car: 'машина', plate: 'гос. номер', vin: 'VIN', mileage: 'пробег', start: 'дата', doneDate: 'дата закрытия', date: 'дата', sum: 'сумма', price: 'цена', cost: 'закупка', qty: 'кол-во', amount: 'сумма', paid: 'оплачено', no: 'не получено', ret: 'возврат', receipt: 'чек', order: 'наряд', memo: 'примечание', advice: 'рекомендации', reason: 'причина', sup: 'поставщик', art: 'артикул', brand: 'бренд', who: 'кто', how: 'как', type: 'тип', cars: 'машины', works: 'работы', cid: 'клиент (связь)', qtyBase: 'остаток (поправка)', oilCost: 'закупка масла', oilReserve: 'запас масла, %', carId: 'машина (связь)', num: 'номер', what: 'что' };
   Object.assign(LOG_F, {
     completedDate: 'дата выполнения', finalized: 'наряд заблокирован', from: 'источник', receivedDate: 'дата приёмки', lateOrderPayment: 'оплата закрытого наряда', paymentRounding: 'округление при оплате',
     archived: 'в архиве', edited: 'запись исправлена', docNum: 'номер наряда с чеком', preliminaryNum: 'предварительный номер', reservedDoc: 'резерв номера по первой оплате с чеком', rc: 'оплата с чеком',
@@ -3760,7 +3775,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
         <button class="btn primary" data-act="save-order">Сохранить</button>
         </div>
       </header>
-      <div class="sheet-body${E.customerPartDraft ? ' client-part-editing' : ''}">
+      <div class="sheet-body${E.customerPartDraft ? ' client-part-editing' : ''}${E.partHistoryOpen ? ' part-history-expanded' : ''}">
         ${E.err ? `<div class="note bad">${esc(E.err)}</div>` : ''}${(() => { const sv = D.orders.find(x => x.id === o.id), m = sv && sv.doneDate ? S.monthOf(sv.doneDate) : null; return m && isLockedM(m) ? `<div class="note">🔒 <span><b>${esc(S.monthLabel(m))} закрыт</b> — наряд только для просмотра. Принять оплату долга сегодняшним днём можно. Исправить сам наряд: «Отчёт» → «Открыть для правки».</span></div>` : ''; })()}
         ${E.closedMetadata ? `<div class="note"><label class="f">Дата закрытия<input id="e-closure-date" type="date" data-ed="doneDate" value="${esc(o.doneDate || '')}"></label><span class="muted small">Только в пределах того же месяца. Даты и суммы оплат не меняются.</span></div>` : ''}
         <section class="block" aria-label="Клиент и машина">
@@ -3790,7 +3805,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
         <section class="block">
           <div class="block-head"><h3>Запчасти</h3><span class="muted">${rub(t.parts)}${t.waiting ? ` · <span class="warn">не выдано: ${t.waiting}</span>` : ''}</span></div>
           <div class="lines${ui.dense ? ' dense' : ''}">
-          ${ui.dense ? E.parts.map((p, i) => partRowC(E, p, i, sups)).join('') : E.parts.map((p, i) => `
+          ${orderPartsRows(E, (p, i) => ui.dense || p.returnStartedOn ? partRowC(E, p, i, sups) : `
             <div class="line part${p.no ? ' is-no' : ''}${p.ret ? ' is-ret' : ''}">
               <label class="f">Откуда<select id="p-sup-${i}" data-p="${i}" data-k="sup">${opt(sups.includes(p.sup) ? sups : [...sups, p.sup], p.sup)}</select></label>
               <label class="f">Артикул<input id="p-art-${i}" class="mono" value="${esc(p.art)}" data-p="${i}" data-k="art" ${p.sup === 'Склад' ? 'list="dl-stock"' : ''} autocomplete="off"></label>
@@ -3810,7 +3825,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
                   : `<button class="x" data-act="del-part" data-i="${i}" aria-label="Удалить запчасть" title="Удалить запчасть">×</button>`}
               </div>
               ${E.delAsk === p.id ? `<div class="note" style="flex:1 1 100%"><span><b>Удалить «${esc(p.name || p.art || 'запчасть')}» совсем?</b> Она пропадёт из наряда и из учёта.</span><div class="actions"><button class="btn small danger" data-act="del-part-yes" data-i="${i}">Удалить</button><button class="btn small ghost" data-act="del-part-no">Нет</button></div></div>` : ''}
-            </div>`).join('')}
+            </div>`)}
           </div>
           ${E.paste ? pastePanel() : ''}
           ${E.attach ? attachPanel() : ''}
@@ -3996,7 +4011,19 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       <b class="cr-sum">${rub(w.sum || 0)}</b>
       <button class="x sm" data-act="del-work" data-i="${i}" aria-label="Удалить работу">×</button></div>`;
   }
+  function orderPartsRows(E, renderRow) {
+    const active = [], past = [];
+    E.parts.forEach((p,i) => (p.ret && (p.retDone || p.retNo || X.returnOutcomes.has(String(p.id))) &&
+      !isEd(E,'p',i) && E.delAsk !== p.id ? past : active).push([p,i]));
+    return active.map(args => renderRow(...args)).join('') +
+      (past.length ? `<div><button type="button" class="link part-history-head" data-act="part-history-toggle" aria-expanded="${!!E.partHistoryOpen}">${E.partHistoryOpen ? '▾' : '▸'} Обработанные возвраты (${past.length})</button>
+        ${E.partHistoryOpen ? `<div class="lines part-history-lines">${past.map(args => renderRow(...args)).join('')}</div>` : ''}</div>` : '');
+  }
   function partTogglesC(E, p, i) {
+    if (p.returnStartedOn) return `<span class="cr-tg">${returnOutcomeLabel(p) || '<span class="tg on">Ждём деньги</span>'}
+      ${pendingReturn(p) && !isLockedM(S.monthOf(p.returnStartedOn)) && !E.orig.doneDate && !E.orig.completedDate ?
+        `<button class="tg sm on" data-act="part-ret" data-i="${i}" title="Отменить возврат" aria-label="Отменить возврат">↩</button>` : ''}</span>`;
+
     return `<span class="cr-tg">
       <button class="tg sm${p.no ? ' on warn' : ''}" data-act="part-no" data-i="${i}" aria-pressed="${p.no}" title="«НЕТ»: не пришла или ещё не выдана — не идёт в доход">${p.no ? 'НЕТ' : 'Есть'}</button>
       <button class="tg sm${p.ret ? ' on' : ''}" data-act="part-ret" data-i="${i}" aria-pressed="${p.ret}" title="Возврат">↩</button>
@@ -4010,7 +4037,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const cls = `${p.no ? ' is-no' : ''}${p.ret ? ' is-ret' : ''}`;
     const empty = !(p.name || '').trim() && !(p.art || '').trim() && !p.price;
     const ask = E.delAsk === p.id ? `<div class="note cr-ask"><span><b>Удалить «${esc(p.name || p.art || 'запчасть')}» совсем?</b> Она пропадёт из наряда и из учёта.</span><div class="actions"><button class="btn small danger" data-act="del-part-yes" data-i="${i}">Удалить</button><button class="btn small ghost" data-act="del-part-no">Нет</button></div></div>` : '';
-    if (isEd(E, 'p', i) || empty) return `<div class="cr cr-p editing${cls}">
+    if (!p.returnStartedOn && (isEd(E, 'p', i) || empty)) return `<div class="cr cr-p editing${cls}">
       <select id="p-sup-${i}" data-p="${i}" data-k="sup" aria-label="Откуда" title="Откуда">${opt(sups.includes(p.sup) ? sups : [...sups, p.sup], p.sup)}</select>
       <input id="p-art-${i}" class="mono" value="${esc(p.art)}" data-p="${i}" data-k="art" ${p.sup === 'Склад' ? 'list="dl-stock"' : ''} autocomplete="off" placeholder="Артикул" aria-label="Артикул" title="Артикул">
       <input id="p-name-${i}" value="${esc(p.name)}" data-p="${i}" data-k="name" placeholder="Название" aria-label="Название" title="Название">
@@ -4021,8 +4048,10 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       <b class="cr-sum">${rub(p.sum)}</b>
       ${partTogglesC(E, p, i)}</div>${ask}`;
     const meta = [p.brand ? esc(p.brand) : '', p.art ? `<span class="mono">${esc(p.art)}</span>` : '', p.sup ? esc(p.sup) : ''].filter(Boolean).join(' · ');
-    return `<div class="cr cr-p${cls}" data-act="row-edit" data-t="p" data-i="${i}" title="Нажми, чтобы изменить">
-      <button type="button" class="cr-name order-row-name" title="${esc([p.name, p.brand, p.art, p.sup].filter(Boolean).join(' · '))}"><b>${esc(p.name || p.art || '—')}</b>${meta ? ` <span class="muted">${meta}</span>` : ''}</button>
+    const label = `<b>${esc(p.name || p.art || '—')}</b>${meta ? ` <span class="muted">${meta}</span>` : ''}`;
+    return `<div class="cr cr-p order-part-view${cls}" ${p.returnStartedOn ? '' : `data-act="row-edit" data-t="p" data-i="${i}" title="Нажми, чтобы изменить"`}>
+      ${p.returnStartedOn ? `<span class="cr-name">${label}</span>` :
+        `<button type="button" class="cr-name order-row-name" title="${esc([p.name, p.brand, p.art, p.sup].filter(Boolean).join(' · '))}">${label}</button>`}
       <span class="cr-q">${units ? unitBreakdown(units) : fmt(p.qty, p.qty % 1 ? 2 : 0) + ' × ' + fmt(p.price || 0, (p.price || 0) % 1 ? 2 : 0)}</span>
       <b class="cr-sum">${rub(p.sum)}</b>
       ${partTogglesC(E, p, i)}</div>${ask}`;
@@ -4746,7 +4775,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const snapshots = [saved, E.origParts, E.parts];
     const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
     for (const p of saved) {
-      if (!p.id || !p.ret || !p.date || !isLockedM(S.monthOf(p.date)) ||
+      if (!p.id || !p.ret || !p.date || (!(preserveOnly && p.returnStartedOn) && ![S.monthOf(p.date),p.month].some(isLockedM)) ||
           (!preserveOnly && (!pendingReturn(p) || isLockedM(S.partPeriod(p,X)) || low(p.sup) === 'склад')) ||
           (E.detached || []).some(row => row.id === p.id)) continue;
       if (D.parts.filter(row => row.id === p.id).length !== 1 || !D.parts.includes(p)) continue;
@@ -6604,8 +6633,88 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   function sourceLocked(p) {
     return [S.partPeriod(p, X), p.month, S.monthOf(p.date)].some(isLockedM);
   }
+  const returnMonthLocked = (data, m) => !!(m && data.cfg.closed?.[m] && !data.cfg.closed[m].unlocked);
+  function openPastReturnOrder(data, p) {
+    const owners = p.order == null ? [] : data.orders.filter(o => String(o.num) === String(p.order));
+    const o = owners[0];
+    return owners.length === 1 && !o.doneDate && !o.finalized && !o.completedDate && !o.completionPrice ? o : null;
+  }
+  function canCancelPastReturn(data,p) {
+    return p.returnStartedOn && p.ret && !p.retDone && !p.retNo &&
+      openPastReturnOrder(data,p) && !returnMonthLocked(data,S.monthOf(p.returnStartedOn)) &&
+      !returnMonthLocked(data,NOW_M()) && !(data.returnOutcomes || []).some(r => String(r.sourceId) === String(p.id));
+  }
+  function pastReturnRow(p,start) {
+    const row = {...p, ret:!!start};
+    if (start) row.returnStartedOn=S.todayISO(); else delete row.returnStartedOn;
+    return row;
+  }
+  function pastReturnAccountingProblem(data,p,row) {
+    const next = {...data, parts:data.parts.map(x=>x===p ? row : x)}, before = S.index(data), after = S.index(next);
+    for (const [m,x] of Object.entries(data.cfg.closed || {})) {
+      if (!x || x.unlocked) continue;
+      if (JSON.stringify(S.monthReport(data,before,m)) !== JSON.stringify(S.monthReport(next,after,m)))
+        return 'Возврат изменил бы отчёт закрытого месяца. Изменения не сохранены.';
+    }
+    const a = S.today(data,before), b = S.today(next,after);
+    if (!Number.isFinite(a.check) || !Number.isFinite(b.check) || Math.abs(a.check - b.check) > .005 ||
+        JSON.stringify(a.mon) !== JSON.stringify(b.mon))
+      return 'Возврат изменил бы «Сверку» или кассу. Изменения не сохранены.';
+    const order = openPastReturnOrder(next,row);
+    const total = order && S.orderTotals(order,after);
+    if (row.ret && total && total.paid > 0 && total.debt < -.005) return 'После возврата появится переплата. Сначала проверь оплату клиента.';
+    return '';
+  }
+  function protectedPastReturns(before,after) {
+    const outcomes = new Set((after.returnOutcomes || []).map(x => String(x.sourceId)));
+    const key = p => { const r = {...p}; delete r.returnStartedOn; delete r.ret; return Object.keys(r).sort().map(k=>[k,r[k]]); };
+    const left = new Map(before.parts.map(p=>[p.id,p])), right = new Map(after.parts.map(p=>[p.id,p]));
+    for (const id of new Set([...left.keys(), ...right.keys()])) {
+      const a=left.get(id), b=right.get(id);
+      if (!a?.returnStartedOn && !b?.returnStartedOn) continue;
+      if (a && b && a.ret===b.ret && a.returnStartedOn===b.returnStartedOn && JSON.stringify(key(a))===JSON.stringify(key(b))) continue;
+      if (!a || !b || JSON.stringify(key(a))!==JSON.stringify(key(b)) ||
+          (a.returnStartedOn && b.returnStartedOn) ||
+          (a.returnStartedOn && (!canCancelPastReturn(before,a) || !openPastReturnOrder(after,b) || outcomes.has(String(id)) || b.ret)) ||
+          (!a.returnStartedOn && (a.ret || !b.ret || !openPastReturnOrder(before,a) || !openPastReturnOrder(after,b))))
+        return 'Исходная закупка по возврату защищена. Проверь наряд и возврат.';
+      if (!a.returnStartedOn && b.returnStartedOn) {
+        const t = S.orderTotals(openPastReturnOrder(after,b),S.index(after));
+        if (t.paid > 0 && t.debt < -.005) return 'Возврат и оплата конфликтуют: после объединения появится переплата.';
+      }
+    }
+    return '';
+  }
+  function togglePastOrderReturn(E, draft) {
+    if (isRO() || returnMonthLocked(D,NOW_M())) { toast('Текущий месяц закрыт или доступен только для просмотра.'); return; }
+    if (editorDirty(E)) { toast('Сначала сохрани изменения в наряде, затем отметь возврат.'); return; }
+    const matches = D.parts.filter(p=>p.id === draft.id);
+    const p = matches[0], saved = p && openPastReturnOrder(D,p);
+    if (!p || matches.length!==1 || !saved || saved.id!==E.order.id || JSON.stringify(p)!==JSON.stringify(draft)) {
+      toast('Открой сохранённый наряд в работе. Если он выполнен, сначала верни его в работу.'); return;
+    }
+    const start = !p.returnStartedOn;
+    if (start) {
+      if (p.ret || p.retDone || p.retNo || p.no || !p.date || !p.sup || p.kind || p.keepMonth ||
+          ![S.monthOf(p.date),p.month].some(m=>returnMonthLocked(D,m)) || S.partPeriod(p,X)!=='work' ||
+          p.receivedDate || p.blk || p.link || p.stockIn || p.fromSale || p.saleWas || p.paid ||
+          p.oilArt || p.oilCost != null || p.fundArt || p.fundMonth || p.packLitres || p.receiptLitres ||
+          low(p.sup)==='склад' || !Number.isFinite(p.cost) || p.cost<=0 || !(p.qty>0) ||
+          X.returnOutcomes.has(String(p.id))) {
+        toast('У этой закупки есть особые условия учёта. Возврат не начат.'); return;
+      }
+    } else if (!canCancelPastReturn(D,p)) { toast('Возврат уже обработан или месяц начала возврата закрыт.'); return; }
+    const row = pastReturnRow(p,start), issue = pastReturnAccountingProblem(D,p,row);
+    if (issue) { toast(issue); return; }
+    const scroll = $('#editor .sheet-body')?.scrollTop || 0;
+    D.parts[D.parts.indexOf(p)] = row;
+    if (changed(start ? 'Начат возврат закупки прошлого месяца' : 'Отменён возврат закупки прошлого месяца') === false) return;
+    openOrder(saved.id);
+    const body = $('#editor .sheet-body'); if (body) body.scrollTop=scroll;
+    toast(start ? 'Возврат отмечен текущей датой. Решение поставщика отметь во вкладке «Ждём».' : 'Возврат отменён. Деталь снова в наряде.');
+  }
   function recordReturn(p, kind, itemId) {
-    if (sourceLocked(p)) {
+    if (p.returnStartedOn || sourceLocked(p)) {
       (D.returnOutcomes ||= []).push({ id: 'return:' + p.id, sourceId: p.id, kind, date: S.todayISO(), itemId });
     } else if (kind === 'refund') p.retDone = true;
     else { p.retNo = kind; p.retNoDate = S.todayISO(); }
@@ -6641,7 +6750,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       <div class="retno-opts">
         <button class="btn small" data-act="ret-no" data-how="sto" data-id="${esc(String(p.id))}">Списать в расходы СТО</button><span class="muted small">брак, выбросил — ${c} в расходы СТО этого месяца</span>
         <button class="btn small" data-act="ret-no" data-how="stock" data-id="${esc(String(p.id))}">Положить на склад</button><span class="muted small">как покупка на склад: ${c} в расходы СТО сейчас, продашь — вся цена в прибыль</span>
-        ${p.order != null || p.client ? `<button class="btn small" data-act="ret-no" data-how="client" data-id="${esc(String(p.id))}">Вернуть клиенту</button><span class="muted small">${o && !lockedSrc ? 'возврат отменится — деталь снова в наряде ' + receiptNumber(o, numTxt(o)) + ', клиент за неё платит' : 'месяц наряда закрыт — сегодня появится покупка без наряда на ' + rub(p.sum || 0) + ', клиент за неё должен'}</span>` : ''}
+        ${p.order != null || p.client ? `<button class="btn small" data-act="ret-no" data-how="client" data-id="${esc(String(p.id))}">Вернуть клиенту</button><span class="muted small">${o && (!lockedSrc || canCancelPastReturn(D,p)) ? 'возврат отменится — деталь снова в наряде ' + receiptNumber(o, numTxt(o)) + ', клиент за неё платит' : 'месяц наряда закрыт — сегодня появится покупка без наряда на ' + rub(p.sum || 0) + ', клиент за неё должен'}</span>` : ''}
       </div><button class="link small" data-act="ret-no-open" data-id="${esc(String(p.id))}">Отмена</button></div>`;
   }
   function retNoApply(p, how) {
@@ -6665,6 +6774,13 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       return how === 'stock' ? 'Деталь на складе, ' + rub(c) + ' в расходах СТО за ' + S.monthLabel(m).toLowerCase() : 'Списано в расходы СТО: ' + rub(c);
     }
     const o = p.order != null && X.ordersByNum[p.order];
+    if (canCancelPastReturn(D,p)) {
+      const row = pastReturnRow(p,false);
+      const err = pastReturnAccountingProblem(D,p,row);
+      if (err) return err + ' Возврат остался в ожидании.';
+      D.parts[D.parts.indexOf(p)] = row;
+      return 'Возврат отменён — деталь снова в наряде';
+    }
     if ((o || p.order == null) && !sourceLocked(p)) { p.ret = false; p.retDone = false; return 'Возврат отменён — клиент снова платит за деталь'; }
     const id = uid('p');
     D.parts.push(Object.assign({ id, sup: '', price: p.price || 0, sum: p.sum || 0, client: o ? o.client : p.client, cid: (o && o.cid) || p.cid || undefined, car: o ? o.car || '' : p.car || '', note: 'Возврат не приняли (' + from + ')', blk: id, link: uid('k'), paid: 0 }, base, { car: o ? o.car || '' : p.car || '' }));
@@ -8294,7 +8410,13 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       case 'del-part-no': E.delAsk = null; paintEditor(); break;
       case 'del-part-yes': E.parts.splice(+b.dataset.i, 1); E.delAsk = null; E.edRow = null; paintEditor(); break;
       case 'part-no': { const p = E.parts[+b.dataset.i]; p.no = !p.no; paintEditor(); break; }
-      case 'part-ret': { const p = E.parts[+b.dataset.i]; if (X.returnOutcomes.has(String(p.id)) || sourceLocked(p)) { toast('Закрытый возврат обрабатывается во вкладке «Ждём»'); break; } p.ret = !p.ret; if (!p.ret) p.retDone = false; paintEditor(); break; }
+      case 'part-history-toggle': if (E) { E.partHistoryOpen = !E.partHistoryOpen; paintEditor(); } break;
+      case 'part-ret': {
+        const p = E?.parts[+b.dataset.i]; if (!p) break;
+        if (p.returnStartedOn || (!p.ret && sourceLocked(p))) { togglePastOrderReturn(E,p); break; }
+        if (X.returnOutcomes.has(String(p.id)) || sourceLocked(p)) { toast('Решение по уже начатому возврату отметь во вкладке «Ждём»'); break; }
+        p.ret = !p.ret; if (!p.ret) p.retDone = false; paintEditor(); break;
+      }
       case 'part-retdone': { const p = E.parts[+b.dataset.i]; if (X.returnOutcomes.has(String(p.id)) || sourceLocked(p)) { toast('Закрытый возврат обрабатывается во вкладке «Ждём»'); break; } p.retDone = !p.retDone; paintEditor(); break; }
       case 'paste-open': E.paste = { items: null, sup: (D.cfg.suppliers || [])[0] || '', no: true }; paintEditor(); rkAuto('ed'); setTimeout(() => { const t = $('#paste-box'); if (t) t.focus(); }, 30); break;
       case 'paste-close': E.paste = null; paintEditor(); break;
@@ -9295,7 +9417,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       if ([mine,theirs,out].some(d => d.cfg.closed?.[month] && !d.cfg.closed[month].unlocked))
         throw new Error('Дата закрытия не изменена: месяц уже закрыт.');
     }
-    const issue = lockedOrderChange(mine,out) || lockedOrderChange(theirs,out) || invalidOrderBalance(out); if (issue) throw new Error(issue);
+    const issue = protectedPastReturns(mine,out) || protectedPastReturns(theirs,out) || lockedOrderChange(mine,out) || lockedOrderChange(theirs,out) || invalidOrderBalance(out); if (issue) throw new Error(issue);
     const internal = new Map();
     for (const o of out.orders || []) if (o.num != null) {
       const key = String(o.num), other = internal.get(key);
