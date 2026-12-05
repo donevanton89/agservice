@@ -445,7 +445,18 @@ body.rep-dragging #rep-grid .rep-col { outline: 2px dashed var(--line); outline-
 .chart .lbl-strong { fill: var(--ink); font-weight: 700; }
 .chart .lbl-on { fill: var(--ink); font-size: 13px; font-weight: 700; font-family: var(--f-body); }
 
-#toast { pointer-events:none; position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 30; background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 99px; font-weight: 600; font-size: 14px; max-width: calc(100% - 32px); }
+#toast {
+  pointer-events: none; position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 30;
+  background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 14px;
+  font-weight: 600; font-size: 14px; line-height: 1.4; box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - max(8px, env(safe-area-inset-left, 0px)) - max(8px, env(safe-area-inset-right, 0px)));
+  overflow-wrap: anywhere; white-space: pre-wrap;
+}
+@media (min-width: 761px) {
+  #toast { max-width: calc(100% - max(16px, env(safe-area-inset-left, 0px)) - max(16px, env(safe-area-inset-right, 0px))); }
+}
 
 html, body { margin: 0; }
 .fname { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
@@ -1080,7 +1091,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
 <div id="saleEd" class="overlay" hidden></div>
 <div id="ck-alert" hidden></div>
 <div id="wt-ask" hidden></div>
-<div id="toast" hidden></div>
+<div id="toast" role="status" hidden></div>
 <datalist id="dl-clients"></datalist>
 <datalist id="dl-works"></datalist>
 <datalist id="dl-stock"></datalist>
@@ -2408,7 +2419,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     if (ui.editor || ui.sale) { toast('Сначала закрой наряд или продажу'); return; }
     const e = from[from.length-1];
     const next = JSON.parse(e.json);
-    const guard = advanceImmutable(D,next);
+    const guard = advanceImmutable(D,next) || closedWorkUndoProblem(D,next) || closedPayUndoProblem(D,next) || closedDetailsUndoProblem(D,next);
     if (guard) { toast(guard); return; }
     from.pop();
     const L = D.log, prev = hist.cur;
@@ -2517,7 +2528,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       try {
         const previous = JSON.parse(hist.cur);
         const issue = advanceImmutable(previous,D) || protectedPastReturns(previous,D) || lockedOrderChange(previous,D) || invalidOrderBalance(D);
-        if (issue) { D = normalize(previous); reindex(); ui.editor = null; render(); paintEditor(); toast(issue); return false; }
+        if (issue) { const log=D.log; D=normalize(previous);D.log=log;reindex(); ui.editor = null; render(); paintEditor(); toast(issue); return false; }
         const issueMonth = S.monthOf(S.todayISO());
         const previousParts = new Map(previous.parts.map(p => [p.id, p]));
         for (const p of D.parts) {
@@ -2783,14 +2794,14 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     const j = D.log.findIndex(x => x.id === id); if (j < 0) return;
     const steps = D.log.slice(j);
     if (steps.some(x => !x.rev)) { toast('Так далеко назад не получится — восстанови из ежедневной копии'); return; }
-    const e = D.log[j], L = D.log;
+    const e = D.log[j], L = D.log, before=clone(D);
     try { for (let i = L.length - 1; i >= j; i--) logApplyRev(L[i].rev); }
-    catch (er) { toast('Не получилось откатить: ' + er.message); return; }
+    catch (er) { D=before; reindex(); render(); toast('Не получилось откатить: ' + er.message); return; }
     D = normalize(D); D.log = L;
     if (ui.cdraft) { const c = ui.cdraft.id && D.clients.find(x => x.id === ui.cdraft.id); ui.cdraft = c ? clone(c) : null; ui.cmove = null; ui.cpick = null; ui.cmvSale = null; ui.cmvSaleOpen = null; }
     ui.logAsk = null;
     const cut = t => (t.length > 45 ? t.slice(0, 43) + '…' : t);
-    changed('Откат на ' + steps.length + ' ' + (steps.length === 1 ? 'действие' : steps.length < 5 ? 'действия' : 'действий') + ' назад, до «' + cut(e.label) + '» ' + new Date(e.at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }));
+    if(changed('Откат на ' + steps.length + ' ' + (steps.length === 1 ? 'действие' : steps.length < 5 ? 'действия' : 'действий') + ' назад, до «' + cut(e.label) + '» ' + new Date(e.at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))===false)return;
     toast('Готово. Если передумал — откати и это действие в журнале.');
   }
 
@@ -2857,12 +2868,32 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     if (cEdit) { const ci = gs.findIndex(x => gKind(x) === 'c'); if (ci > 0) gs.unshift(gs.splice(ci, 1)[0]); }
     jgCache.set(ck, gs); return gs;
   }
+  function journalOrder(g,e) {
+    if(gKind(g)!=='o')return null;
+    const id=g.slice(2);
+    const current=id[0]==='#'?X.ordersByNum[id.slice(1)]:X.ordersById[id];
+    if(current)return current;
+    const matches=o=>id[0]==='#'?String(o.num)===id.slice(1):o.id===id;
+    const records=[...jRecs(e || {}).filter(r=>r.k==='orders').flatMap(r=>[r.now,r.old])].filter(o=>o&&matches(o));
+    if(records.some(o=>o.docNum))return records.find(o=>o.docNum);
+    // Fallback for deleted orders: take a captured annual number only for this exact stable ID.
+    if(id[0]!=='#')for(const el of [...(D.log||[])].reverse()) {
+      const old=el.rev?.orders;
+      const snapshot=[...(old?.ch || []),...(old?.rm || []).map(x=>x.r)].find(o=>o.id===id&&o.docNum);
+      if(snapshot)return snapshot;
+    }
+    return records[0] || null;
+  }
   /* заголовок записи: «Наряд № 416 · Вова Агент, DAEWOO Lanos» */
   function gTitle(g, e) {
     if (gKind(g) === '?') return (e && e.label) || 'Изменение';
     const [kd, id] = [gKind(g), g.slice(g.indexOf(':') + 1)];
     const findRec = (k, pred) => { let r = (D[k] || []).find(pred); if (r) return r; for (const x of jRecs(e || {})) { if (x.k === k && x.old && pred(x.old)) return x.old; } return null; };
-    if (kd === 'o') { const o = id[0] === '#' ? null : findRec('orders', x => x.id === id); const num = o ? o.num : id.slice(1); return 'Наряд № ' + (num != null && num !== '' ? num : 'б/н') + (o ? ' · ' + [o.client, o.car].filter(Boolean).join(', ') : ''); }
+    if (kd === 'o') {
+      const o=journalOrder(g,e), fallback=id[0]==='#' ? id.slice(1) : null;
+      const number=numTxt(o,fallback).replace(/^№\s*/, '');
+      return (number==='б/н'?'Наряд б/н':'Наряд № '+number)+(o?' · '+[o.client,o.car].filter(Boolean).join(', '):'');
+    }
     if (kd === 's') { const p = findRec('parts', x => (x.blk || x.id) === id); return 'Продажа' + (p ? ' · ' + [p.client, p.car].filter(Boolean).join(', ') + (p.date ? ' (' + dshort(p.date) + ')' : '') : ''); }
     if (kd === 'x') { const p = findRec('parts', x => (x.link || x.blk || x.id) === id); const y = !p && findRec('pays', x => x.link === id); return 'Расход СТО' + (p ? ' · ' + (p.name || '') + (p.date ? ' (' + dshort(p.date) + ')' : '') : y ? ' · ' + (y.note || y.name || '') : ''); }
     if (kd === 'y') { const y = findRec('pays', x => x.id === id); return 'Деньги' + (y ? ' · ' + (y.name || '') + (y.date ? ' (' + dshort(y.date) + ')' : '') : ''); }
@@ -3034,10 +3065,20 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   /* закрытые месяцы, которых коснётся возврат */
   function jClosedMonths(gs, steps) {
     const cl = D.cfg.closed || {}, ms = new Set(), G = new Set(gs);
-    const see = (k, r) => { if (!r) return; [r.date, r.start, r.doneDate, r.month && r.month + '-01'].forEach(d => { if (d && /^\d{4}-\d{2}/.test(d)) { const m = d.slice(0, 7); if (cl[m]) ms.add(m); } }); };
+    const seeDay = d => { if (d && /^\d{4}-\d{2}/.test(d)) { const m = d.slice(0,7); if(cl[m])ms.add(m); } };
+    const seen = (k,a,b) => {
+      if(k==='orders') {
+        seeDay(a?.doneDate);seeDay(b?.doneDate);
+        if(a?.start!==b?.start){seeDay(a?.start);seeDay(b?.start);}
+        const w=a?.works || [],z=b?.works || [];
+        for(let i=0;i<Math.max(w.length,z.length);i++) if(JSON.stringify(w[i])!==JSON.stringify(z[i])) {
+          seeDay(w[i]?.done);seeDay(z[i]?.done);
+        }
+      } else for(const r of [a,b]) if(r) [r.date,r.start,r.doneDate,r.month && r.month+'-01'].forEach(seeDay);
+    };
     const MF = { orders: ['works', 'doneDate', 'start', 'num', 'paid', 'adj'], parts: ['sum', 'price', 'cost', 'qty', 'no', 'ret', 'retDone', 'retNo', 'kind', 'order', 'month', 'keepMonth', 'paid', 'oilCost', 'date', 'client', 'sup'], pays: ['amount', 'type', 'receipt', 'date', 'name', 'order'] };
     const money = x => (MF[x.k] ? lockMoneyDiff(x.k, x.old, x.now) : false);
-    steps.forEach(e => jRecs(e).forEach(x => { if (x.cfg || !money(x)) return; if (G.has(groupOf(x.k, x.old)) || G.has(groupOf(x.k, x.now))) { see(x.k, x.old); see(x.k, x.now); } }));
+    steps.forEach(e => jRecs(e).forEach(x => { if (x.cfg || !money(x)) return; if (G.has(groupOf(x.k, x.old)) || G.has(groupOf(x.k, x.now))) { seen(x.k,x.old,x.now); } }));
     return [...ms].sort();
   }
   /* «Вернуть как было до этого»: группа g к состоянию до правки журнала id */
@@ -3050,6 +3091,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     if (lockedMs.length) { toast(lockedMs.map(m => S.monthLabel(m)).join(', ') + ' — закрыт. Открой его для правки в «Отчёте».'); return; }
     if (steps.some(e => !e.rev)) { toast('Так далеко назад не получится — восстанови из ежедневной копии'); return; }
     const title = gTitle(g, L[j]), at = new Date(L[j].at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const before = clone(D);
     let renum = null;
     try {
       if (onlyRm) revFiltered(L[j].rev, g, true);
@@ -3057,16 +3099,23 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       if (relPlan.length) jRelApply(relPlan);
       /* восстановленный наряд, а его номер уже занят другим — даём новый номер */
       if (gKind(g) === 'o') { const oid = g.slice(2), o = D.orders.find(x => x.id === oid); if (o && o.num != null && D.orders.some(x => x !== o && x.num === o.num)) { const old = o.num, nn = nextNum(); D.parts.forEach(p => { if (p.order === old && groupOf('parts', Object.assign({}, p)) === g) p.order = nn; }); o.num = nn; renum = [old, nn]; } }
-    } catch (er) { toast('Не получилось: ' + er.message); return; }
+    } catch (er) { D=before; reindex(); render(); toast('Не получилось: ' + er.message); return; }
     D = normalize(D); D.log = L;
+    try {
+      const problem=advanceImmutable(before,D) || protectedPastReturns(before,D) || lockedOrderChange(before,D) || invalidOrderBalance(D);
+      if(problem){ D=before; ui.jAsk=null;reindex();render();toast(problem);return; }
+    } catch (er) { D=before;ui.jAsk=null;reindex();render();toast('Не получилось проверить откат: '+er.message);return; }
     const hides = steps.filter(e => jGroups(e).every(x => x === g || rel.includes(x) || x.startsWith('cfg:'))).map(e => e.id);
-    hides.forEach(hid => { const e = L.find(x => x.id === hid); if (e) e.hid = true; });
     ui.jAsk = null;
     if (ui.cdraft) { const c = ui.cdraft.id && D.clients.find(x => x.id === ui.cdraft.id); ui.cdraft = c ? clone(c) : null; ui.cmove = null; ui.cpick = null; ui.cmvSale = null; ui.cmvSaleOpen = null; }
     const n0 = L.length;
-    changed((onlyRm ? 'Восстановлено: ' : 'Возвращено как было ' + at + ': ') + title);
+    if (changed((onlyRm ? 'Восстановлено: ' : 'Возвращено как было ' + at + ': ') + title) === false) return;
+    hides.forEach(hid => { const e = L.find(x => x.id === hid); if (e) e.hid = true; });
     const ne = L.length > n0 ? L[L.length - 1] : null;
     if (ne) { ne.hides = hides; ne.hid = true; ne.g = g; }
+    render();
+    persist();
+    if (!cloud) idb.set('backup', JSON.stringify(D));
     toast((onlyRm ? 'Восстановлено: ' : 'Вернул как было ' + at + ': ') + title + (rel.length ? ` и связанное (${rel.length})` : '') + (renum ? ` (номер ${renum[0]} занят — теперь № ${renum[1]})` : '') + '. Передумал — ↶');
   }
   /* что отменится при возврате: фразы всех правок группы после id */
@@ -3921,7 +3970,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
 
         <div class="actions">
           ${E.isNew || E.closedMetadata ? '' : advanceButton('order',o.id)}
-          ${o.doneDate ? `<button class="btn" data-act="reopen">Вернуть в работу</button>`
+          ${closedCorrectionButton(E)}
+          ${o.doneDate ? (E.orig.finalized && o.completionStep===50 ? '' : `<button class="btn" data-act="reopen">Вернуть в работу</button>`)
             : `${o.completedDate ? '<button class="btn" data-act="reopen">Вернуть в работу</button>' : ''}<button class="btn ok" data-act="close-order">${o.completedDate ? 'Закрыть наряд' : 'Выполнен'}</button>`}
           <span class="grow"></span>
           ${E.isNew ? '' : E.confirmDelete
@@ -3931,12 +3981,9 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       </div>
     </div>`);
     if (E.orig.finalized) {
-      host.querySelectorAll('.sheet-body button:not([data-act="go-client"]):not([data-act="cp-toggle"]):not([data-act="advance-open"]), .sheet-body input, .sheet-body select, .sheet-body textarea, [data-act="save-order"]').forEach(el => el.disabled = true);
+      host.querySelectorAll('.sheet-body button:not([data-act="go-client"]):not([data-act="cp-toggle"]):not([data-act="advance-open"]):not([data-act="closed-work-edit"]), .sheet-body input, .sheet-body select, .sheet-body textarea, [data-act="save-order"]').forEach(el => el.disabled = true);
       const reopen = host.querySelector('[data-act="reopen"]');
-      reopen.disabled = !!E.closedMetadata;
-      if (o.completionStep === 50) reopen.textContent = 'Редактировать сведения';
-      else if (!E.closedMetadata && !isRO()) reopen.insertAdjacentHTML('beforebegin',
-        '<button class="btn" data-act="closed-date-edit">Исправить дату закрытия</button>');
+      if (reopen) reopen.disabled = !!E.closedMetadata;
       if (E.closedMetadata && !isRO()) {
         for (const field of closedMetadataFields) {
           if (field !== 'doneDate' && o.completionStep !== 50) continue;
@@ -4737,6 +4784,30 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     return esc(text).replace(/(наряд(?:а|е|у|ом)?\s+№\s*)(\d+(?:\/\d+)?)/gi,
       (_, prefix, num) => prefix + receiptNumber(X.ordersByNum[num], num));
   }
+  function journalRefs(text,g,e,render) {
+    const context=journalOrder(g||'?',e);
+    const pattern=/(наряд(?:а|е|у|ом)?\s+№\s*)(\d+\/(?:\d+|[хx]+)|\d+)(?![\d/а-яёa-z])/giu;
+    const raw=String(text ?? '');
+    const resolve=token=>{
+      if(token.includes('/')) {
+        const o=context && numTxt(context).toUpperCase()===token.toUpperCase()?context:
+          D.orders.find(o=>numTxt(o).toUpperCase()===token.toUpperCase());
+        return [o, token];
+      }
+      const o=context && String(context.num)===token ? context : X.ordersByNum[token];
+      return [o, o ? numTxt(o).replace(/^№\s*/,'') : token];
+    };
+    if(!render)return raw.replace(pattern,(_,prefix,token)=>prefix+resolve(token)[1]);
+    let out='', last=0;
+    for(const match of raw.matchAll(pattern)) {
+      const [o,number]=resolve(match[2]);
+      out+=esc(raw.slice(last,match.index)+match[1])+receiptNumber(o,number);
+      last=match.index+match[0].length;
+    }
+    return out+esc(raw.slice(last));
+  }
+  const journalRefsText=(text,g,e)=>journalRefs(text,g,e,false);
+  const journalRefsHTML=(text,g,e)=>journalRefs(text,g,e,true);
   function orderNumberHTML(o) {
     return esc(numTxt(o));
   }
@@ -8039,7 +8110,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   function viewLog() {
     const w = low(ui.logQ || '').split(' ').filter(Boolean);
     const vis = D.log.filter(e => !e.hid).map(e => ({ e, g: jGroups(e)[0] || '?:' + e.id }));
-    const hay = x => low(x.e.label + ' ' + gTitle(x.g, x.e) + ' ' + jPhrases(x.e).join(' '));
+    const hay = x => low([x.e.label,gTitle(x.g,x.e),journalOrder(x.g,x.e)?.num,journalRefsText(jPhrases(x.e).join(' '),x.g,x.e)].join(' '));
     const list = (w.length ? vis.filter(x => w.every(t => hay(x).includes(t))) : vis).reverse();
     const dayKey = at => { const d = new Date(at); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); };
     const dayName = at => { const d = new Date(at), t = new Date(), y = new Date(Date.now() - 864e5); if (dayKey(at) === dayKey(t)) return 'Сегодня'; if (dayKey(at) === dayKey(y)) return 'Вчера'; return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', weekday: 'short' }); };
@@ -8058,22 +8129,22 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       const ph = jPhrases(e), all = ui.logAll && ui.logAll.has(e.id), cut = all ? ph : ph.slice(0, 6);
       const delG = jRecs(e).some(x => x.t === '-' && groupOf(x.k, x.old) === g && !x.now && (x.k !== 'parts' || gKind(g) !== 'o' || jRecs(e).some(y => y.k === 'orders' && y.t === '-')));
       const isAsk = A && A.id === e.id && A.g === g;
-      return `<li><span class="lg-t">${hm(e.at)}</span><div class="lg-ph">${cut.length ? `<ul>${cut.map(p => `<li>${orderRefsHTML(p)}</li>`).join('')}</ul>` : `<span class="muted">${esc(e.label)}</span>`}${ph.length > cut.length ? `<button class="link small" data-act="log-all" data-id="${esc(e.id)}">ещё ${ph.length - cut.length}</button>` : ''}
+      return `<li><span class="lg-t">${hm(e.at)}</span><div class="lg-ph">${cut.length ? `<ul>${cut.map(p => `<li>${journalRefsHTML(p,g,e)}</li>`).join('')}</ul>` : `<span class="muted">${journalRefsHTML(e.label,g,e)}</span>`}${ph.length > cut.length ? `<button class="link small" data-act="log-all" data-id="${esc(e.id)}">ещё ${ph.length - cut.length}</button>` : ''}
         ${e.syncAudit ? '' : isAsk ? jAskHTML(g, e) : `<div class="lg-acts">${delG ? `<button class="btn small" data-act="j-ask" data-g="${esc(g)}" data-id="${esc(e.id)}" data-rm="1">Восстановить</button>` : `<button class="link small" data-act="j-ask" data-g="${esc(g)}" data-id="${esc(e.id)}" title="Вернуть только эту запись к тому, как она была до ${hm(e.at)}. Остальное не тронется.">Вернуть как было до ${hm(e.at)}</button>`}</div>`}</div></li>`;
     };
     const jLockedFor = (g, e) => { const { steps } = jSteps(g, e.id, A.rm), rel = A.rel === false ? [] : jRelated(g, steps); return jClosedMonths([g].concat(rel), steps).some(isLockedM); };
     const relHTML = (g, e) => {
       const { steps } = jSteps(g, e.id, A.rm), rel = jRelated(g, steps), cm = jClosedMonths([g].concat(A.rel === false ? [] : rel), steps);
-      return (rel.length ? `<div class="lg-rel"><span>Эти действия задели ещё:</span><ul>${rel.slice(0, 10).map(h => `<li>${orderRefsHTML(gTitle(h, e))}</li>`).join('')}${rel.length > 10 ? `<li class="muted">и ещё ${rel.length - 10}</li>` : ''}</ul>
+      return (rel.length ? `<div class="lg-rel"><span>Эти действия задели ещё:</span><ul>${rel.slice(0, 10).map(h => `<li>${journalRefsHTML(gTitle(h, e),h,e)}</li>`).join('')}${rel.length > 10 ? `<li class="muted">и ещё ${rel.length - 10}</li>` : ''}</ul>
           <label class="f chk"><input type="checkbox" data-jrel="1" ${A.rel === false ? '' : 'checked'}> Вернуть и их тоже — только то, что поменяли эти действия</label></div>` : '')
         + (cm.some(isLockedM) ? `<div class="lg-warn">🔒 <b>${cm.filter(isLockedM).map(m => esc(S.monthLabel(m).toLowerCase())).join(', ')}</b> — ${cm.filter(isLockedM).length > 1 ? 'закрыты' : 'закрыт'}. Вернуть нельзя, пока не откроешь месяц: «Отчёт» → «Открыть для правки».</div>` : '')
         + (cm.some(m => !isLockedM(m)) ? `<div class="lg-warn">⚠ ${cm.filter(m => !isLockedM(m)).map(m => esc(S.monthLabel(m).toLowerCase())).join(', ')} открыт для правки. После возврата проверь сверку и закрой месяц снова.</div>` : '');
     };
     const jAskHTML = (g, e) => {
-      if (A.rm) return `<div class="lg-ask"><span>Восстановить <b>${orderRefsHTML(gTitle(g, e))}</b> — как было до удаления?</span>${relHTML(g, e)}<div class="actions">${jLockedFor(g, e) ? '' : '<button class="btn small primary" data-act="j-yes">Да, восстановить</button>'}<button class="btn small ghost" data-act="j-no">Нет</button></div></div>`;
+      if (A.rm) return `<div class="lg-ask"><span>Восстановить <b>${journalRefsHTML(gTitle(g, e),g,e)}</b> — как было до удаления?</span>${relHTML(g, e)}<div class="actions">${jLockedFor(g, e) ? '' : '<button class="btn small primary" data-act="j-yes">Да, восстановить</button>'}<button class="btn small ghost" data-act="j-no">Нет</button></div></div>`;
       const pv = jPreview(g, e.id);
-      return `<div class="lg-ask"><span><b>${orderRefsHTML(gTitle(g, e))}</b> станет как было до ${hm(e.at)}${dayName(e.at) !== 'Сегодня' ? ' (' + esc(dayName(e.at)) + ')' : ''}. Отменятся только её изменения:</span>
-        <ul>${pv.slice(0, 12).map(p => `<li><span class="muted">${esc(new Date(p.at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}</span> ${orderRefsHTML(p.ph.join('; ') || '—')}</li>`).join('')}${pv.length > 12 ? `<li class="muted">и ещё ${pv.length - 12}</li>` : ''}</ul>
+      return `<div class="lg-ask"><span><b>${journalRefsHTML(gTitle(g, e),g,e)}</b> станет как было до ${hm(e.at)}${dayName(e.at) !== 'Сегодня' ? ' (' + esc(dayName(e.at)) + ')' : ''}. Отменятся только её изменения:</span>
+        <ul>${pv.slice(0, 12).map(p => `<li><span class="muted">${esc(new Date(p.at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}</span> ${journalRefsHTML(p.ph.join('; ') || '—',g,e)}</li>`).join('')}${pv.length > 12 ? `<li class="muted">и ещё ${pv.length - 12}</li>` : ''}</ul>
         ${relHTML(g, e)}<span class="muted small">Остальные наряды, оплаты и записи не изменятся. Если передумаешь — ↶.</span>
         <div class="actions">${jLockedFor(g, e) ? '' : '<button class="btn small primary" data-act="j-yes">Да, вернуть</button>'}<button class="btn small ghost" data-act="j-no">Нет</button></div></div>`;
     };
@@ -8088,7 +8159,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         const key = d.k + '|' + g, open = (ui.logOpen && ui.logOpen.has(key)) || (A && A.g === g && es.some(e => e.id === A.id));
         const last = es[0], ph = jPhrases(last, g);
         const sum = gKind(g) === '?' ? '' : es.length > 1 ? `${es.length} ${es.length < 5 ? 'изменения' : 'изменений'}` : (ph[0] || last.label) + (ph.length > 1 ? ` и ещё ${ph.length - 1}` : '');
-        out += `<li class="${open ? 'is-open' : ''}"><div class="lg-row" role="button" tabindex="0" data-act="log-toggle" data-id="${esc(key)}"><span class="arr" aria-hidden="true">${open ? '▾' : '▸'}</span><span class="lg-t">${hm(last.at)}</span><span class="lg-l"><b>${orderRefsHTML(gTitle(g, last))}</b><span class="lg-sum">${orderRefsHTML(sum)}</span></span></div>
+        out += `<li class="${open ? 'is-open' : ''}"><div class="lg-row" role="button" tabindex="0" data-act="log-toggle" data-id="${esc(key)}"><span class="arr" aria-hidden="true">${open ? '▾' : '▸'}</span><span class="lg-t">${hm(last.at)}</span><span class="lg-l"><b>${journalRefsHTML(gTitle(g, last),g,last)}</b><span class="lg-sum">${journalRefsHTML(sum,g,last)}</span></span></div>
           ${open ? `<ul class="lg-ents">${es.map(e => entryHTML(g, e)).join('')}</ul>` : ''}</li>`;
       });
       out += '</ul>';
@@ -8747,13 +8818,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         if (E.order.completedDate) saveOrder(null, false, true);
         else saveOrder(null, false, false, true);
         break;
-      case 'closed-date-edit': {
-        const stored = X.ordersById[E.order.id];
-        if (!stored?.finalized || !stored.doneDate || isRO()) break;
-        if (isLockedM(S.monthOf(stored.doneDate))) { toast('Месяц закрытия наряда на замке.'); break; }
-        if (activeAdvanceRows(D).some(x => advanceSame(advanceRef(x,'from'),{kind:'order',id:stored.id}))) { toast('Аванс уже зачтён в другом наряде.'); break; }
-        E.closedMetadata = true; paintEditor(); break;
-      }
+      case 'closed-work-edit': openClosedWorkCorrection(E); break;
       case 'reopen': {
         const stored = X.ordersById[E.order.id];
         if (!stored) break;
@@ -8761,10 +8826,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
           if (isLockedM(S.monthOf(stored.doneDate))) { toast('Месяц закрытия наряда на замке.'); break; }
           const transfer = activeAdvanceRows(D).find(x => advanceSame(advanceRef(x,'from'),{kind:'order',id:stored.id}));
           if (transfer) { toast('Часть аванса уже перенесена. Сначала отмени перевод в «Деньгах».'); break; }
-          if (stored.completionStep === 50 && stored.finalized) {
-            if (!isRO()) { E.closedMetadata = true; paintEditor(); }
-            break;
-          }
+          if (stored.completionStep === 50 && stored.finalized) { openClosedWorkCorrection(E); break; }
           if (!confirm('Вернуть наряд ' + numTxt(stored) + ' в работу? Оплаты сохранятся, прибыль будет пересчитана.')) break;
           reopenOrderState(stored);
           if (changed('Наряд возвращён в работу') !== false) openOrder(stored.id);
@@ -9497,6 +9559,292 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     for (const w of o.works) if (w.done === o.doneDate) w.done = null;
     o.doneDate = null; delete o.completedDate; delete o.finalized;
   }
+  const closedWorkFields = ['name','sub','nik'];
+  const closedWorkMonthOpen = (day,data) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '') || day > S.todayISO()) return false;
+    const parsed = new Date(day+'T00:00:00Z');
+    if (!Number.isFinite(+parsed) || parsed.toISOString().slice(0,10)!==day) return false;
+    const c=data.cfg.closed?.[S.monthOf(day)]; return !c || !!c.unlocked;
+  };
+  function closedWorkEditable(w,data) { return !!w && !w.kind && closedWorkMonthOpen(w.done,data); }
+  function closedWorkOnly(a,b,before,after) {
+    if (!a?.finalized || !b?.finalized || !a.doneDate || !b.doneDate || !Array.isArray(b.works) || a.works.length!==b.works.length ||
+      ![before,after].every(d=>closedWorkMonthOpen(a.doneDate,d)&&closedWorkMonthOpen(b.doneDate,d))) return false;
+    const same=(x,y)=>JSON.stringify(x)===JSON.stringify(y);
+    const other={...b,works:a.works};
+    if (!same(a,other) && !(closedMetadataOnly(a,other,before) && closedMetadataOnly(a,other,after) &&
+      !activeAdvanceRows(after).some(r=>advanceSame(advanceRef(r,'from'),{kind:'order',id:a.id})))) return false;
+    let changed=false;
+    for (let i=0;i<a.works.length;i++) {
+      const x=a.works[i], y=b.works[i]; if(same(x,y)) continue;
+      if (!y || !closedWorkEditable(x,before) || !closedWorkEditable(x,after)) return false;
+      const copy={...x};
+      for(const field of closedWorkFields) {
+        if(x[field]===y[field]) continue;
+        if(field==='name' ? (typeof y[field]!=='string'|| !y[field].trim() || y[field].length>300)
+           : (!Number.isFinite(y[field]) || y[field]<0 || r2(y[field])!==y[field] || !Number.isSafeInteger(Math.round(y[field]*100)))) return false;
+        copy[field]=y[field]; changed=true;
+      }
+      if(!same(copy,y)) return false;
+    }
+    return changed;
+  }
+  function closedWorkAccountingProblem(data,a,b) {
+    const projected={...data,orders:data.orders.map(o=>o.id===a.id ? {...o,works:b.works} : o)},
+      x=S.index(data),y=S.index(projected), old=S.today(data,x), now=S.today(projected,y);
+    if (!Number.isFinite(old.check)||old.check!==now.check || JSON.stringify(old.mon)!==JSON.stringify(now.mon))
+      return 'Правка изменила бы кассу или «Сверку». Изменения не сохранены.';
+    for(const [m,c] of Object.entries(data.cfg.closed || {})) if(c && !c.unlocked &&
+      (JSON.stringify(S.monthReport(data,x,m))!==JSON.stringify(S.monthReport(projected,y,m)) ||
+       JSON.stringify(S.workers(data,x,m))!==JSON.stringify(S.workers(projected,y,m))))
+      return 'Правка изменила бы отчёт закрытого месяца. Изменения не сохранены.';
+    return '';
+  }
+  function closedWorkUndoProblem(before,after) {
+    const byId=new Map(after.orders.map(o=>[o.id,o]));
+    for(const o of before.orders) {
+      const n=byId.get(o.id);
+      if(!o.finalized||!n?.finalized||o.doneDate!==n.doneDate||JSON.stringify(o.works)===JSON.stringify(n.works)) continue;
+      if(!closedWorkOnly(o,n,before,after)) return 'Исправление закрытого наряда нельзя отменить в закрытом месяце.';
+      const err=closedWorkAccountingProblem(before,o,n); if(err)return err;
+    }
+    return '';
+  }
+  const closedPayTypes = ['Наличные','Карта','QR'];
+  function closedPayOwner(p,data) {
+    if (!p?.id || data.pays.filter(x=>x.id===p.id).length!==1 || p.order == null || !p.app || p.to || p.supPay || p.refund || p.tr || p.trFrom || p.close ||
+        p.link || !Number.isFinite(p.amount) || p.amount<=0 || !closedPayTypes.includes(p.type) ||
+        typeof p.receipt!=='boolean' || !closedWorkMonthOpen(p.date,data)) return null;
+    const matches=data.orders.filter(o=>o.num!=null && String(o.num)===String(p.order));
+    return matches.length===1 && matches[0].finalized && closedWorkMonthOpen(matches[0].doneDate,data) ? matches[0] : null;
+  }
+  function closedPayOnly(p,q,before,after) {
+    const a=closedPayOwner(p,before), b=closedPayOwner(q,after);
+    return !!a && !!b && a.id===b.id && p.type!==q.type && closedWorkMonthOpen(a.doneDate,after) &&
+      closedWorkMonthOpen(p.date,after) && Object.keys({...p,...q}).every(k=>k==='type'||JSON.stringify(p[k])===JSON.stringify(q[k]));
+  }
+  function closedPayAccounting(data, rows) {
+    const projected={...data,pays:data.pays.map(p=>rows.get(p.id) || p)}, x=S.index(data),y=S.index(projected);
+    const old=S.today(data,x), now=S.today(projected,y);
+    const sum=t=>r2(t.mon.cash+t.mon.ip);
+    const other=t=>{const {cash,ip,...rest}=t.mon;return rest;};
+    if (!Number.isFinite(old.check)||old.check!==now.check || sum(old)!==sum(now) ||
+        JSON.stringify(other(old))!==JSON.stringify(other(now)) || JSON.stringify(old.sups)!==JSON.stringify(now.sups))
+      return 'Исправление изменило бы «Сверку», общий остаток денег или расчёты с поставщиками.';
+    const affected=new Set([...rows.values()].map(p=>S.monthOf(p.date)));
+    for(const m of affected) {
+      const asOf=m+'-01';
+      if(S.today(data,x,asOf).check!==S.today(projected,y,asOf).check)
+        return 'Исправление изменило бы «Сверку» за месяц оплаты.';
+    }
+    for(const [m,c] of Object.entries(data.cfg.closed || {})) if(c && !c.unlocked &&
+      (JSON.stringify(S.monthReport(data,x,m))!==JSON.stringify(S.monthReport(projected,y,m)) ||
+       JSON.stringify(S.money(data,x,m))!==JSON.stringify(S.money(projected,y,m))))
+      return 'Исправление изменило бы закрытый отчёт или остаток на конец закрытого месяца.';
+    return '';
+  }
+  function closedPayUndoProblem(before,after) {
+    const afterPays=new Map(after.pays.map(p=>[p.id,p])), touched=new Map();
+    for(const p of before.pays) {
+      const q=afterPays.get(p.id);
+      if(!q||p.type===q.type||p.order==null||!before.orders.some(o=>o.finalized&&String(o.num)===String(p.order)))continue;
+      if(!closedPayOnly(p,q,before,after))return 'Исправление оплаты нельзя отменить: месяц закрыт или оплата изменилась.';
+      touched.set(p.id,q);
+    }
+    return touched.size ? closedPayAccounting(before,touched) : '';
+  }
+  const closedDetailLabels = {doneDate:'Дата закрытия',start:'Дата начала',reason:'Причина обращения',advice:'Рекомендации',memo:'Примечание'};
+  function allowedClosedDetails(o) {
+    if (activeAdvanceRows(D).some(r=>advanceSame(advanceRef(r,'from'),{kind:'order',id:o.id}))) return [];
+    return Object.keys(closedDetailLabels).filter(k=>k==='doneDate'||(o.completionStep===50&&(k!=='start'||closedWorkMonthOpen(o.start,D))));
+  }
+  function closedCorrectionButton(E) {
+    return E?.orig.finalized && E.orig.doneDate && !E.closedMetadata && !isRO()
+      ? '<button class="btn" data-act="closed-work-edit">Редактировать сведения</button>' : '';
+  }
+  function sameMonthDateBounds(old,first,last) {
+    const m=S.monthOf(old);
+    if (!m) return ['', ''];
+    const end=m+'-'+String(new Date(+m.slice(0,4),+m.slice(5,7),0).getDate()).padStart(2,'0');
+    return [[m+'-01',first].filter(Boolean).sort().at(-1),[end,last,S.todayISO()].filter(Boolean).sort()[0]];
+  }
+  function closedDetailsUndoProblem(before,after) {
+    for(const o of before.orders) {
+      if(!o.finalized||!o.doneDate)continue;
+      const n=after.orders.find(x=>x.id===o.id);
+      if(!n?.finalized||!n.doneDate||!closedMetadataFields.some(k=>o[k]!==n[k]))continue;
+      const a={...o,works:n.works};
+      if(!closedWorkMonthOpen(o.doneDate,before)||!closedWorkMonthOpen(o.doneDate,after)||
+        !closedMetadataOnly(a,n,before)||!closedMetadataOnly(a,n,after))
+        return 'Сведения закрытого наряда нельзя изменить этим откатом.';
+    }
+    return '';
+  }
+  function openClosedWorkCorrection(E) {
+    if (!closedCorrectionButton(E) || $('#closed-work-dialog')) return;
+    const original=X.ordersById[E.order.id];
+    if (!original?.finalized || !closedWorkMonthOpen(original.doneDate,D)) { toast('Месяц закрытия наряда на замке.'); return; }
+    const details=allowedClosedDetails(original);
+    const rows=original.works.map((w,i)=>({w,i})).filter(({w})=>closedWorkEditable(w,D));
+    const pays=clone((X.paysByOrder[original.num] || []).filter(p=>closedPayOwner(p,D)?.id===original.id));
+    if (!rows.length && !pays.length && !details.length) { toast('Нет сведений, доступных для исправления.'); return; }
+    const originalJSON=JSON.stringify(original);
+    const d=document.createElement('dialog'); d.id='closed-work-dialog'; d.className='close-draft advance-dialog';
+    d.setAttribute('aria-labelledby','closed-work-title');
+    const orderId=original.id;
+    d.innerHTML=`<h3 id="closed-work-title">Редактировать сведения</h3>
+      <p class="muted small">Наряд останется закрытым. Сумма для клиента, даты оплат и отметки о чеке не меняются.</p>
+      <form class="advance-form">
+        <label class="f">Что исправить<select name="row">
+          ${rows.length?`<optgroup label="Работы">${rows.map(({w,i})=>`<option value="w${i}">${esc(w.name || 'Без названия')} · ${rub(w.sum || 0)}</option>`).join('')}</optgroup>`:''}
+          ${pays.length?`<optgroup label="Оплаты">${pays.map((p,i)=>`<option value="p${i}">${dshort(p.date)} · ${rub(p.amount)} · ${p.type}</option>`).join('')}</optgroup>`:''}
+          ${details.length?`<optgroup label="Сведения наряда">${details.map(k=>`<option value="m${k}">${closedDetailLabels[k]}</option>`).join('')}</optgroup>`:''}</select></label>
+        <div class="advance-form" data-corr-meta hidden style="display:none">
+          <label class="f" data-detail-date><span>Дата</span><input name="metaDate" type="date"></label>
+          <label class="f" data-detail-text><span>Текст</span><textarea name="metaText" rows="3"></textarea></label>
+        </div>
+        <div class="advance-form" data-corr-work>
+          <label class="f">Наименование<input name="workName" maxlength="300"></label>
+          <div class="grid g2"><label class="f">Подрядчик, ₽<input name="sub" inputmode="decimal"></label><label class="f">Никита, ₽<input name="nik" inputmode="decimal"></label></div>
+        </div>
+        <div class="advance-form" data-corr-pay hidden style="display:none">
+          <label class="f">Фактический способ оплаты<select name="payType">${closedPayTypes.map(x=>`<option value="${x}">${x}</option>`).join('')}</select></label>
+          <p class="muted small">Исправляется запись в AGservice, не чек в Эвоторе. Деньги не переводятся.</p>
+        </div>
+        <label class="f">Причина исправления<input name="reason" required maxlength="160" placeholder="Например: выбрал не тот способ оплаты"></label>
+        <p data-preview class="muted small" style="overflow-wrap:anywhere" aria-live="polite"></p>
+        <p class="neg small" role="alert" hidden></p>
+        <div class="actions"><button class="btn primary" type="submit">Сохранить</button><button class="btn ghost" type="button">Отмена</button></div>
+      </form>`;
+    const f=d.querySelector('form'), el=f.elements, issue=f.querySelector('[role="alert"]');
+    const preview=f.querySelector('[data-preview]');
+    const fail=msg=>{issue.textContent=msg;issue.hidden=false;};
+    const parse=v=>{const s=v.trim().replace(/\s/g,'').replace(',','.'); if(!s)return 0; const n=+s;
+      return /^\d+(?:\.\d{1,2})?$/.test(s) && Number.isSafeInteger(Math.round(n*100)) ? r2(n) : null;};
+    const selected=()=>{const v=el.row.value;return {pay:v[0]==='p',meta:v[0]==='m',field:v.slice(1),i:Number(v.slice(1))};};
+    const fee=(t,m)=>{const a=S.monthReport(t,S.index(t),m);return r2((a.fixed?.acqCard || 0)+(a.fixed?.acqQr || 0));};
+    const show=()=>{
+      const sel=selected();
+      if(sel.meta) {
+        const date=sel.field==='doneDate'||sel.field==='start', old=original[sel.field] || '', value=date?el.metaDate.value:el.metaText.value.trim();
+        const showValue=v=>date?(v?dshort(v):'Не указано'):(v || 'Пусто');
+        preview.textContent=value===old?'Пока нет изменений.':closedDetailLabels[sel.field]+': '+showValue(old)+' → '+showValue(value);
+      } else if(sel.pay) {
+        const p=pays[sel.i], type=el.payType.value, m=S.monthOf(p.date);
+        if(type===p.type){preview.textContent='Выбери фактический способ оплаты.';return;}
+        const nc={...p,type}, next={...D,pays:D.pays.map(x=>x.id===p.id?nc:x)}, x=S.index(D), y=S.index(next);
+        const old=S.money(D,x,m), now=S.money(next,y,m), a=fee(D,m), z=fee(next,m);
+        const delta=v=>(v>0?'+':v<0?'−':'')+rub(Math.abs(v));
+        const shifts=`Касса: ${delta(r2(now.cash-old.cash))}; счёт ИП: ${delta(r2(now.ip-old.ip))}.`;
+        preview.textContent=`${p.type} → ${type}. ${shifts} ${a!==z?'Расчётный эквайринг за месяц: '+rub(a)+' → '+rub(z)+'.':''}`;
+      } else {
+        const w=original.works[sel.i], name=el.workName.value.trim(), sub=parse(el.sub.value), ni=parse(el.nik.value), changes=[];
+        if(name!==String(w.name || ''))changes.push(`Работа: «${w.name || 'Без названия'}» → «${name}»`);
+        if(sub!=null&&sub!==(w.sub||0))changes.push(`Подрядчик: ${rub(w.sub||0)} → ${rub(sub)}`);
+        if(ni!=null&&ni!==(w.nik||0))changes.push(`Никита: ${rub(w.nik||0)} → ${rub(ni)}`);
+        preview.textContent=changes.join('; ') || 'Пока нет изменений.';
+      }
+      issue.hidden=true;
+    };
+    const fill=()=>{
+      const sel=selected(), work=f.querySelector('[data-corr-work]'), pay=f.querySelector('[data-corr-pay]'), meta=f.querySelector('[data-corr-meta]');
+      const showGroup=(e,on)=>{e.hidden=!on;e.style.display=on?'':'none';};
+      showGroup(work,!sel.pay&&!sel.meta); showGroup(pay,sel.pay); showGroup(meta,sel.meta);
+      el.metaDate.disabled=true;el.metaText.disabled=true;
+      if(sel.meta) {
+        const key=sel.field, date=key==='doneDate'||key==='start';
+        const dh=meta.querySelector('[data-detail-date]'), th=meta.querySelector('[data-detail-text]');
+        showGroup(dh,date);showGroup(th,!date);
+        (date?dh:th).querySelector('span').textContent=closedDetailLabels[key];
+        if(date){
+          el.metaDate.disabled=false;
+          const [min,max]=key==='doneDate' ? sameMonthDateBounds(original.doneDate,original.start,'') :
+            sameMonthDateBounds(original.start,'',original.completedDate || original.doneDate);
+          el.metaDate.min=min;el.metaDate.max=max;el.metaDate.value=original[key] || '';
+        } else {el.metaText.disabled=false;el.metaText.value=original[key] || '';}
+      } else if(sel.pay)el.payType.value=pays[sel.i].type;
+      else {const w=original.works[sel.i];el.workName.value=w.name || '';
+        for(const k of ['sub','nik'])el[k].value=w[k]==null?'':String(w[k]).replace('.',',');}
+      show();
+    };
+    el.row.addEventListener('change',fill);
+    f.addEventListener('input',e=>{if(e.target!==el.row&&e.target!==el.reason)show();});
+    fill();
+    f.querySelector('[type=button]').addEventListener('click',()=>d.close());
+    d.addEventListener('keydown',e=>e.stopPropagation());
+    d.addEventListener('close',()=>d.remove(),{once:true});
+    f.addEventListener('submit',e=>{
+      e.preventDefault(); const actual=X.ordersById[orderId], sel=selected(), reason=el.reason.value.trim();
+      if(!reason || reason.length>160)return fail('Укажи причину исправления.');
+      if(isRO()||JSON.stringify(actual)!==originalJSON||!closedWorkMonthOpen(actual.doneDate,D))return fail('Наряд или месяц изменился. Открой исправление заново.');
+      let label;
+      if(sel.meta) {
+        const key=sel.field;
+        if(!allowedClosedDetails(actual).includes(key))return fail('Это поле нельзя исправить в этом наряде.');
+        const date=key==='doneDate'||key==='start', value=date?el.metaDate.value:el.metaText.value.trim();
+        if (key==='doneDate') { const message=closedDateProblem(actual,value,D);if(message)return fail(message); }
+        if (date && (!value || !el.metaDate.validity.valid)) return fail('Укажи дату в пределах исходного открытого месяца.');
+        if ((actual[key] || '')===value){d.close();return;}
+        const nc={...actual,[key]:value};
+        if(!closedMetadataOnly(actual,nc,D))return fail('Укажи дату в допустимом диапазоне.');
+        label=`Наряд ${numTxt(actual)}: ${preview.textContent}. Причина: ${reason}`;
+        D.orders=D.orders.map(o=>o.id===actual.id?nc:o);
+      } else if(sel.pay) {
+        const p=pays[sel.i], actualPay=D.pays.find(y=>y.id===p.id), type=el.payType.value;
+        if(!actualPay || JSON.stringify(actualPay)!==JSON.stringify(p))return fail('Оплата изменилась на другом устройстве. Открой исправление заново.');
+        if(type===p.type){d.close();return;}
+        const next={...p,type};
+        if(!closedPayOnly(p,next,D,D))return fail('Способ этой оплаты нельзя исправить.');
+        const msg=closedPayAccounting(D,new Map([[p.id,next]]));if(msg)return fail(msg);
+        label=`Наряд ${numTxt(actual)}: ${rub(p.amount)}, ${p.type} → ${type}. Причина: ${reason}`;
+        D.pays=D.pays.map(y=>y.id===p.id?next:y);
+      } else {
+        const i=sel.i, w=actual.works[i];
+        if(!closedWorkEditable(w,D))return fail('Месяц выполнения этой работы закрыт.');
+        const name=el.workName.value.trim(), sub=parse(el.sub.value), nik=parse(el.nik.value);
+        if(!name||name.length>300||sub==null||nik==null)return fail('Укажи название и суммы неотрицательными числами с точностью до копейки.');
+        const changedRow={...w}; if(name!==(w.name || ''))changedRow.name=name;
+        if(sub!==(w.sub || 0))changedRow.sub=sub; if(nik!==(w.nik || 0))changedRow.nik=nik;
+        if(JSON.stringify(changedRow)===JSON.stringify(w)){d.close();return;}
+        const next={...actual,works:actual.works.map((r,j)=>j===i?changedRow:r)};
+        if(!closedWorkOnly(actual,next,D,D))return fail('Изменение не разрешено для закрытого наряда.');
+        const msg=closedWorkAccountingProblem(D,actual,next); if(msg)return fail(msg);
+        label=`Наряд ${numTxt(actual)}: ${preview.textContent}. Причина: ${reason}`;
+        D.orders=D.orders.map(o=>o.id===actual.id?next:o);
+      }
+      const scroll=$('#editor .sheet-body')?.scrollTop || 0;
+      if(changed(label)===false){d.close();return;}
+      d.close();openOrder(orderId);const body=$('#editor .sheet-body');if(body)body.scrollTop=scroll;
+      toast('Исправление сохранено. Наряд остаётся закрытым.');
+    });
+    document.body.append(d);d.showModal();
+  }
+  // Undo the final closure only. Completion, prices, identification and payment stay in place.
+  function undoFinalizationOnly(beforeOrder,afterOrder,before,after) {
+    const a=beforeOrder,b=afterOrder;
+    if(!a?.finalized || a.completionStep!==50 || !a.doneDate || !a.completedDate || !b ||
+      b.finalized || b.doneDate || b.completedDate!==a.completedDate ||
+      ![before,after].every(d=>closedWorkMonthOpen(a.doneDate,d)) ||
+      !Array.isArray(b.works)||a.works.length!==b.works.length ||
+      [before,after].some(d=>activeAdvanceRows(d).some(r=>['from','to'].some(side=>advanceSame(advanceRef(r,side),{kind:'order',id:a.id}))))) return false;
+    const same=(x,y)=>JSON.stringify(x)===JSON.stringify(y);
+    const aFields=Object.keys({...a,...b}).filter(k=>!['doneDate','finalized','works'].includes(k));
+    if(aFields.some(k=>!same(a[k],b[k])))return false;
+    for(let i=0;i<a.works.length;i++) {
+      const row=a.works[i], next=b.works[i];
+      if(!next)return false;
+      if(same(row,next))continue;
+      if(row.done!==a.doneDate||next.done||!Object.keys({...row,...next}).every(k=>k==='done'||same(row[k],next[k])))return false;
+    }
+    const ids=d=>({payments:d.pays.filter(x=>x.order===a.num),parts:d.parts.filter(x=>x.order===a.num)});
+    if(!same(ids(before),ids(after)))return false;
+    const next={...before,orders:before.orders.map(x=>x.id===a.id?b:x)}, x=S.index(before), y=S.index(next);
+    const old=S.today(before,x), now=S.today(next,y);
+    if(!Number.isFinite(old.check)||old.check!==now.check || !same(old.mon,now.mon))return false;
+    for(const [m,c] of Object.entries(before.cfg.closed || {})) if(c && !c.unlocked &&
+      (!same(S.monthReport(before,x,m),S.monthReport(next,y,m)) || !same(S.workers(before,x,m),S.workers(next,y,m))))return false;
+    return true;
+  }
   function lockedOrderChange(previous, next) {
     const nextOrders = new Map(next.orders.map(o => [o.id,o]));
     for (const o of previous.orders) {
@@ -9510,21 +9858,27 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
     if (locked.some(o => {
       if (same(o,rows.get(o.id))) return false;
+      if (closedWorkOnly(o,rows.get(o.id),previous,next)) return !!closedWorkAccountingProblem(previous,o,rows.get(o.id));
       if (previous.cfg.closed?.[S.monthOf(o.doneDate)] && !previous.cfg.closed[S.monthOf(o.doneDate)].unlocked || activeAdvanceRows(next).some(row=>advanceSame(advanceRef(row,'from'),{kind:'order',id:o.id}))) return true;
       if (closedMetadataOnly(o, rows.get(o.id), previous)) return false;
-      if (o.completionStep === 50) return true;
+      if (o.completionStep === 50) return !undoFinalizationOnly(o,rows.get(o.id),previous,next);
       const reopened = clone(o); reopenOrderState(reopened);
       return !same(reopened,rows.get(o.id));
-    })) return 'Закрытый наряд заблокирован.';
+    })) return 'Закрытый наряд защищён: можно отменить только отдельное исправление или само закрытие, если расчёты и закрытые месяцы не меняются.';
+    const payCorrections=new Map();
     for (const key of ['parts','pays']) {
       const byId = new Map(next[key].filter(r => nums.has(r.order)).map(r => [r.id,r]));
       for (const old of previous[key]) if (nums.has(old.order)) {
-        if (!same(old,byId.get(old.id))) return 'Позиции и оплаты закрытого наряда заблокированы.';
+        const modified=byId.get(old.id);
+        if (!same(old,modified)) {
+          if (key==='pays' && closedPayOnly(old,modified,previous,next)) payCorrections.set(old.id,modified);
+          else return 'Позиции и оплаты закрытого наряда заблокированы.';
+        }
         byId.delete(old.id);
       }
       if (byId.size) return 'Закрытый наряд заблокирован.';
     }
-    return '';
+    return payCorrections.size ? closedPayAccounting(previous,payCorrections) : '';
   }
   function invalidOrderBalance(data) {
     const idx = S.index(data), all = data.creditTransfers || [], byId = new Map(), reversed = new Set();
