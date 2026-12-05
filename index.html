@@ -216,6 +216,9 @@ h3.sec { margin: 6px 2px -4px; font-size: 15px; display: flex; gap: 8px; align-i
 .f.chk input { width: 18px; height: 18px; }
 .f.inline { display: flex; align-items: center; gap: 8px; }
 .f.inline input { width: auto; }
+.order-start-field { grid-template-columns: minmax(0, 1fr) auto; column-gap: 6px; }
+.order-start-field > label { grid-column: 1 / -1; }
+.order-start-field > .order-start-clear { min-width: 40px; min-height: 36px; padding: 0 8px; font-size: 19px; line-height: 1; }
 .f.ro b { padding: 8px 0; font-size: 15px; color: var(--ink); }
 .f.num input { text-align: right; }
 
@@ -3938,7 +3941,10 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         <label class="f">Гос. номер<input id="e-plate" value="${esc(o.plate)}" data-ed="plate" placeholder="А000АА180">${/^[\s+()\d-]{9,}$/.test(o.plate || '') && /\d{9,}/.test(String(o.plate).replace(/\D/g, '')) ? '<span class="small warn-t">похоже на телефон, а не госномер</span>' : ''}</label>
         <label class="f">VIN<input id="e-vin" value="${esc(o.vin)}" data-ed="vin" class="mono"></label>
         <label class="f">Пробег, км<input id="e-mil" value="${esc(o.mileage ?? '')}" data-ed="mileage" inputmode="numeric"></label>
-        <label class="f">Дата начала<input id="e-start" type="date" value="${esc(o.start || '')}" data-ed="start"></label>`;
+        ${E.isNew && !isRO() && !E.schedId ? `<div class="f order-start-field">
+          <label for="e-start">Дата начала</label><input id="e-start" type="date" value="${esc(o.start || '')}" data-ed="start">
+          <button type="button" class="btn small order-start-clear" data-act="clear-order-start" aria-label="Очистить дату начала" title="Очистить дату начала">×</button>
+        </div>` : `<label class="f">Дата начала<input id="e-start" type="date" value="${esc(o.start || '')}" data-ed="start"></label>`}`;
     if (E.picking) {
       const res = clientSearch(E.pickQ || '');
       return `<div class="picker">
@@ -5040,6 +5046,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (o.doneDate) o.works.forEach(w => { if (!w.done) w.done = o.doneDate; });
     const touched = markEdited(o, E.parts);
     if (preservedReturns.size || keepPurchase.size) for (const block of touched) if (!block) touched.delete(block);
+    // Новый наряд без даты можно сохранить до приезда машины.
+    if (E.isNew && !E.schedId && !o.start && o.awaitingVisit !== false && !o.completedDate && !o.doneDate) o.awaitingVisit = true;
     const old = D.orders.find(x => x.id === o.id);
     const oldNum = old ? old.num : null;
     if (oldNum != null) { D.parts = D.parts.filter(p => p.order !== oldNum || keepReturn(p)); D.pays = D.pays.filter(p => p.order !== oldNum); }
@@ -8362,6 +8370,13 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       case 'go-client-nosave': { const id = ui.editor && ui.editor.goClient; if (id) goClient(id); break; }
       case 'go-client-save': { const id = ui.editor && ui.editor.goClient; if (!id) break; ui.editor.goClient = null; saveOrder(id); break; }
       case 'late-pay': if (E) latePaymentDialog(E); break;
+      case 'clear-order-start': {
+        if (!E?.isNew || E.schedId || isRO()) break;
+        const input = $('#e-start');
+        if (input) input.value = '';
+        E.order.start = '';
+        break;
+      }
       case 'visit-wait':
         if (E?.isNew && E.order.awaitingVisit !== false && !isRO()) { E.order.awaitingVisit = true; paintEditor(); }
         break;
