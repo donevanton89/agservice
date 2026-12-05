@@ -6379,6 +6379,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     return strip(E.order) !== strip(E.orig) || strip(E.parts) !== strip(E.origParts) || strip(E.pays) !== strip(E.origPays);
   }
   function goClient(id) {
+    if (!X.clientById[id]) return;
+    if (!ui.returnSale) rememberMobileView('clients', id);
     ui.editor = null; paintEditor();
     ui.tab = 'clients'; try { localStorage.setItem('sto.tab', ui.tab); } catch (er) {}
     openClient(id);
@@ -8393,7 +8395,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         break;
       }
       case 'theme': ui.theme = b.dataset.k; applyTheme(ui.theme); try { localStorage.setItem('sto.theme', ui.theme); } catch (er) {} render(); break;
-      case 'tab': ui.tab = b.dataset.k; try { localStorage.setItem('sto.tab', ui.tab); } catch (er) {} render(); window.scrollTo(0, 0); break;
+      case 'tab': rememberMobileView(b.dataset.k, b.dataset.k === 'clients' ? ui.cdraft?.id : null); ui.tab = b.dataset.k; try { localStorage.setItem('sto.tab', ui.tab); } catch (er) {} render(); window.scrollTo(0, 0); break;
       case 'search-all-orders': ui.orderMonth = ''; ui.filter = 'all'; ui.limit = 40; render(); break;
       case 'toggle-month':
         if (b.getAttribute('aria-expanded') === 'true') closeMonthMenu(true);
@@ -8784,7 +8786,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         render(); paintSale(true);
         break;
       }
-      case 'cl-open': openClient(b.dataset.id); break;
+      case 'cl-open': rememberMobileView('clients', b.dataset.id); openClient(b.dataset.id); break;
       case 'cl-new': ui.cdraft = { id: null, name: '', nick: '', phone: '', cars: [{ id: uid('a'), car: '', plate: '', vin: '' }] }; ui.cerr = ''; render(); break;
       case 'cl-back': ui.cdraft = null; ui.cerr = ''; ui.cmove = null; ui.cpick = null; ui.cmvSale = null; ui.cmvSaleOpen = null; render(); break;
       case 'cl-save': saveClient(); break;
@@ -9335,19 +9337,62 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       history.replaceState(null, '', location.pathname + location.search);
     }
   })();
-  /* Телефон: «Назад» (кнопка или свайп) — сначала наверх страницы (или открытого наряда/продажи).
-     Уже наверху — подсказка; второй «Назад» за 2 секунды — обычный выход. */
-  (function backToTop() {
-    if (!matchMedia('(pointer: coarse)').matches) return;
-    const arm = () => { try { history.pushState({ stoBack: 1 }, ''); } catch (e) {} };
-    let lastAt = 0;
+  /* Телефон: системное «Назад» возвращает к предыдущему виду, а не закрывает AGservice. */
+  const mobileBack = matchMedia('(pointer: coarse)');
+  const mobileViews = [];
+  function mobileView() {
+    return { tab: ui.tab, client: ui.tab === 'clients' ? ui.cdraft?.id || null : null,
+      y: window.scrollY, clientQuery: ui.cq, clientOrderQuery: ui.clQ };
+  }
+  function sameMobileView(a,b) { return a.tab === b.tab && a.client === b.client; }
+  function rememberMobileView(tab, client) {
+    if (!mobileBack.matches || !D) return;
+    const from = mobileView(), to = {tab,client:client || null};
+    if (sameMobileView(from,to)) return;
+    mobileViews.push({from,to});
+    if (mobileViews.length > 40) mobileViews.shift();
+  }
+  function goBackInApp() {
+    if (!D) return;
+    const dialog = Array.from(document.querySelectorAll('dialog:modal')).pop();
+    if (dialog) {
+      if (dialog.dispatchEvent(new Event('cancel', {cancelable:true}))) dialog.close();
+      return;
+    }
+    if (ui.sale) { requestFormClose('sale'); return; }
+    if (ui.editor) { requestFormClose('editor'); return; }
+    if (ui.tab === 'clients' && ui.cdraft) {
+      if ((clDraftDirty() || !ui.cdraft.id) && !confirm('Выйти из карточки без сохранения изменений?')) return;
+      if (ui.returnSale) { $('[data-act="resume-client-sale"]')?.click(); return; }
+    }
+    const here = mobileView();
+    while (mobileViews.length && !sameMobileView(mobileViews.at(-1).to,here)) mobileViews.pop();
+    const back = mobileViews.pop()?.from;
+    if (back) {
+      ui.tab = back.tab;
+      if (back.tab === 'clients' && back.client && X.clientById[back.client] && back.client !== here.client) openClient(back.client);
+      if (back.tab === 'clients' && (!back.client || !X.clientById[back.client])) ui.cdraft = null;
+      if (here.tab === 'clients' && ui.tab !== 'clients') ui.cdraft = null;
+      if (back.tab === 'clients') { ui.cq = back.clientQuery; ui.clQ = back.clientOrderQuery; }
+      lsSet('sto.tab',ui.tab);
+      render(); window.scrollTo({top:back.y,behavior:'instant'});
+      return;
+    }
+    if (ui.tab === 'clients' && ui.cdraft) { $('[data-act="cl-back"]')?.click(); return; }
+    if (window.scrollY > 4) window.scrollTo({top:0,behavior:'smooth'});
+  }
+  (function keepMobileBack() {
+    if (!mobileBack.matches) return;
+    try { history.scrollRestoration = 'manual'; } catch (e) {}
+    const arm = () => {
+      if (history.state?.stoBack) return;
+      try { history.pushState({stoBack:1}, ''); } catch (e) {}
+    };
     arm();
     window.addEventListener('popstate', () => {
-      const boxes = ['#editor:not([hidden]) .sheet-body', '#saleEd:not([hidden]) .sheet-body'].map(q => $(q)).filter(Boolean);
-      const sc = boxes.length ? boxes[boxes.length - 1] : (document.scrollingElement || document.documentElement);
-      if (sc.scrollTop > 4) { sc.scrollTo({ top: 0, behavior: 'smooth' }); arm(); return; }
-      if (Date.now() - lastAt < 2000) { history.back(); return; }
-      lastAt = Date.now(); toast('Нажми «Назад» ещё раз, чтобы выйти'); arm();
+      if (history.state?.stoBack) return;
+      arm();
+      goBackInApp();
     });
   })();
   function yaLogin() {
