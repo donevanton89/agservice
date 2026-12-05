@@ -4849,7 +4849,9 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       exact:true, closed:false, rows, label:'Покупка без наряда · '+dshort(p.date)+' · '+(rows.find(x=>!x.kind)?.name || 'запчасти') };
   }
   function advanceFree(e, idx) {
-    if (!e?.exact || e.debt >= 0 || (e.ref.kind === 'order' && !e.closed)) return 0;
+    // Незакрытый наряд тоже может быть источником, но только в пределах
+    // переплаты после всех сохранённых работ, запчастей и прежних переносов.
+    if (!e?.exact || e.debt >= 0) return 0;
     if (e.rows.some(p=>p.ret && !p.retDone && !p.retNo && !idx.returnOutcomes.has(String(p.id)))) return 0;
     return r2(-e.debt);
   }
@@ -9956,7 +9958,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       }
       const from=advanceEndpoint(data,idx,advanceRef(row,'from')), to=advanceEndpoint(data,idx,advanceRef(row,'to'));
       if (!from || !to || !data.clients.some(c=>c.id===row.cid) || from.cid!==row.cid || to.cid!==row.cid ||
-          advanceSame(from.ref,to.ref) || (from.ref.kind==='order' && !from.closed) || from.debt>0) return err;
+          advanceSame(from.ref,to.ref) || from.debt>0) return err;
     }
     for (const order of data.orders) if (order.finalized && (!order.doneDate || S.orderTotals(order,idx).debt > 0))
       return 'У закрытого наряда ' + numTxt(order) + ' появился долг.';
