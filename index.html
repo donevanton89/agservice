@@ -3864,7 +3864,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
             ${!o.doneDate && !o.completedDate && !isRO() ? (awaitsVisit(o) ? '<button class="btn small primary" data-act="visit-accept">Принять в работу</button>' : E.isNew && o.awaitingVisit !== false ? '<button class="link small" data-act="visit-wait">Машина ещё не приехала</button>' : '') : ''}
           </div></div>
           ${clientBlock(E, o)}
-          ${(!o.doneDate && !o.completedDate && !isRO() && (awaitsVisit(o) || o.awaitingVisit === false)) ? `<label class="f">Дата визита<input id="e-visit" type="date" min="1000-01-01" max="9999-12-31" data-ed="visitDate" value="${esc(visitDate(o,E))}"></label>` : visitDate(o,E) ? `<p class="muted small">Дата визита · ${dshort(visitDate(o,E))}</p>` : ''}
+          ${awaitsVisit(o) && !isRO() ? `<label class="f">Запись на<input id="e-visit" type="date" min="1000-01-01" max="9999-12-31" data-ed="visitDate" value="${esc(visitDate(o,E))}"></label>` : awaitsVisit(o) && visitDate(o,E) ? `<p class="muted small">Запись на ${dshort(visitDate(o,E))}</p>` : ''}
         </section>
 
         <section class="block">
@@ -4007,7 +4007,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         <label class="f">Гос. номер<input id="e-plate" value="${esc(o.plate)}" data-ed="plate" placeholder="А000АА180">${/^[\s+()\d-]{9,}$/.test(o.plate || '') && /\d{9,}/.test(String(o.plate).replace(/\D/g, '')) ? '<span class="small warn-t">похоже на телефон, а не госномер</span>' : ''}</label>
         <label class="f">VIN<input id="e-vin" value="${esc(o.vin)}" data-ed="vin" class="mono"></label>
         <label class="f">Пробег, км<input id="e-mil" value="${esc(o.mileage ?? '')}" data-ed="mileage" inputmode="numeric"></label>
-        ${E.isNew && !isRO() && !E.schedId ? `<div class="f order-start-field">
+        ${awaitsVisit(o) ? '' : E.isNew && !isRO() && !E.schedId ? `<div class="f order-start-field">
           <label for="e-start">Дата начала</label><input id="e-start" type="date" value="${esc(o.start || '')}" data-ed="start">
           <button type="button" class="btn small order-start-clear" data-act="clear-order-start" aria-label="Очистить дату начала" title="Очистить дату начала">×</button>
         </div>` : `<label class="f">Дата начала<input id="e-start" type="date" value="${esc(o.start || '')}" data-ed="start"></label>`}`;
@@ -5411,7 +5411,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   function visitInputReady() {
     const el = $('#e-visit');
     if (!visitInputInvalid(el)) return true;
-    toast('Введи полную дату визита с четырёхзначным годом или очисти поле.');
+    toast('Введи полную дату записи с четырёхзначным годом или очисти поле.');
     el.focus();
     return false;
   }
@@ -8687,10 +8687,17 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       case 'visit-accept': {
         if (!E || isRO() || E.order.doneDate || E.order.completedDate || E.order.finalized) break;
         if (!awaitsVisit(E.order) || !visitInputReady()) break;
-        E.order.awaitingVisit = false;
-        // Приём сохраняется сразу; остальные правки остаются в черновике наряда.
+        // Запланированный визит остаётся в записи; начало — день фактического приёма.
         const saved = D.orders.find(o => o.id === E.order.id);
-        if (saved && !saved.doneDate && !saved.completedDate && !saved.finalized) {
+        if (!E.isNew && (!awaitsVisit(saved) || saved.finalized)) {
+          toast('Наряд уже изменился. Открой его заново и проверь статус.');
+          break;
+        }
+        const start = S.todayISO();
+        E.order.awaitingVisit = false;
+        E.order.start = start;
+        // Приём и дата начала сохраняются вместе; остальные правки остаются в черновике.
+        if (saved) {
           const appointment = linkedVisit(saved);
           if (appointment && E.linkedVisitDraft != null) {
             appointment.date = E.linkedVisitDraft;
@@ -8701,9 +8708,11 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
           }
           saved.awaitingVisit = false;
           E.orig.awaitingVisit = false;
+          saved.start = E.orig.start = start;
           if (E.openedState) {
             const original = JSON.parse(E.openedState);
             original[0].awaitingVisit = false;
+            original[0].start = start;
             original[0].visitDate = E.orig.visitDate;
             E.openedState = JSON.stringify(original);
           }
