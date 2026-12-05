@@ -310,6 +310,12 @@ ul.plain.ret-rows > li.sel { background: var(--accent-soft); }
 .bb-more { margin-top: 10px; }
 .bb-more > summary { cursor: pointer; color: var(--muted); font-size: 14px; }
 .bb-more[open] > summary { margin-bottom: 6px; }
+#sync-help-short[hidden] { display: none; }
+#sync-help { scroll-margin-block-start: 120px; }
+#sync-help h4 { margin: 14px 0 4px; }
+#sync-help p, #sync-help ol { margin: 6px 0; }
+#sync-help ol { padding-inline-start: 1.4em; }
+#sync-help li + li { margin-top: 5px; }
 .rl-box { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
 .rl-list li { display: grid; grid-template-columns: 140px 90px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
 @media (max-width: 560px) { .rl-list li { grid-template-columns: 1fr auto; } .rl-list li > .muted { grid-column: 1 / -1; } }
@@ -1099,7 +1105,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   </div>
 </header>
 <div id="login" hidden></div>
-<main class="wrap"><div id="view"><p class="muted">Загружаю…</p></div></main>
+<main class="wrap"><div id="sync-help-short" class="note" hidden><span id="sync-help-short-text"></span><button type="button" class="btn small" data-act="sync-help-open" aria-controls="sync-help">Что делать</button></div><div id="view"><p class="muted">Загружаю…</p></div></main>
 <div id="editor" hidden></div>
 <div id="printArea"></div>
 <div id="saleEd" class="overlay" hidden></div>
@@ -3413,6 +3419,13 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     else t = 'Сохранено' + (ui.savedAt ? ' ' + ui.savedAt.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : '');
     el.className = 'status ' + c; el.textContent = t; if (!cloud) el.title = t; else if (!el.title.startsWith(t)) el.title = t + ' — ' + el.title;
     $('#fname').textContent = D ? ui.fileName : '';
+    const guide=$('#sync-help-short');
+    const tip=D && cloud && !cl.busy && !cl.err && !cl.needLogin && !cl.recoveryStale ?
+      (cl.offline && cl.pending ? 'Связи нет. Изменения ещё не отправлены.' :
+       cl.diskWait ? 'Отправка ждёт своей очереди.' : '') : '';
+    guide.hidden=!tip;
+    if (tip) $('#sync-help-short-text').textContent=tip;
+    guide.querySelector('button').setAttribute('aria-expanded',!!ui.syncHelp);
     const ck = $('#ckbadge'), wb = $('#waitbadge');
     if (!D || !X || !X.T) { ck.hidden = true; if (wb) wb.hidden = true; return; }
     if (wb) { const n = waitList().length; wb.hidden = !n; wb.textContent = 'Ждём: ' + n; wb.title = 'Запчасти, которые ещё не пришли от поставщиков'; }
@@ -3422,15 +3435,41 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     ck.textContent = ok ? 'Сверка ✓' : 'Сверка ' + (v > 0 ? '+' : '−') + fmt(Math.abs(Math.round(v))) + ' ₽';
     ck.title = (ok ? 'Сверка сходится' : 'Сверка не сходится') + (X.issues.length ? ' · подозрительных записей: ' + X.issues.length : '');
   }
+  const syncHelpButton = (label='Что делать') => `<button type="button" class="btn small" data-act="sync-help-open" aria-controls="sync-help" aria-expanded="${!!ui.syncHelp}">${label}</button>`;
+  function syncHelpHTML() {
+    return `<section class="block" id="sync-help" aria-labelledby="sync-help-title">
+  <div class="block-head"><h3 id="sync-help-title" tabindex="-1">Что делать, если база не отправилась</h3><button type="button" class="x" data-act="sync-help-close" aria-label="Закрыть инструкцию">×</button></div>
+  <h4>«Нет связи» или «Ждёт отправки»</h4>
+  <p>Проверь интернет и дождись «На Диске». Если нужно срочно продолжить на другом устройстве, учитывай, что там ещё может не быть последних правок. Не вноси ту же оплату или возврат повторно, не сверив чек, выписку или кассу.</p>
+  <h4>«Ошибка Диска» или отправка не заканчивается</h4>
+  <ol>
+    <li>На устройстве, где ты делал правки, закончи работу в открытой форме. Если правки нужны, нажми «Сохранить» и закрой форму.</li>
+    <li>Нажми <b>«Скачать копию с устройства»</b>. Если кнопки нет: <b>Настройки → База и копии → Скачать базу файлом</b>. Оставь файл в личной папке, отдельно от рабочей базы на Диске.</li>
+    <li>Когда связь есть, один раз нажми <b>«Попробовать сейчас»</b> рядом с ошибкой или <b>«Отправить сейчас»</b> в разделе «База и копии». Если появится «На Диске», переход на другую копию не нужен.</li>
+  </ol>
+  <p>Если сказано <b>«Результат предыдущей записи не подтверждён»</b> или предыдущая запись не завершилась, отправка остановлена для защиты данных. Сохрани копию и запиши точный текст ошибки. Не удаляй служебную папку, не очищай данные браузера и не нажимай «Заменить базу на Диске файлом».</p>
+  <h4>Если программа предлагает «Подготовить переход»</h4>
+  <ol>
+    <li>Нажми <b>«Подготовить переход» → «1. Скачать аварийный архив»</b>.</li>
+    <li>Нажми <b>«2. Проверить скачанный архив»</b> и выбери тот же файл. Программа проверит его на устройстве, ничего не отправляя на Диск.</li>
+    <li>Когда увидишь «Архив проверен», нажми <b>«3. Продолжить с базы на Диске»</b>. Рабочая копия откроется с Диска, а неотправленные правки останутся в архиве. Они не будут отправлены автоматически.</li>
+    <li>Открой <b>«Разбор синхронизации» → «Открыть список»</b>. Сверь спорные оплаты и возвраты по документам. «Связать» только отмечает найденное совпадение. Если деньги уже прошли, не возвращай их и не пробивай чек повторно. Если обычная форма не разрешает исправление закрытого наряда или месяца, оставь запись на разборе.</li>
+  </ol>
+  <h4>Если наверху «Обнови вкладку»</h4>
+  <p>В другом окне уже переключили базу. Если в этой вкладке остались нужные изменения, сначала скачай копию с устройства. Только потом обнови эту вкладку.</p>
+  <p class="muted small">«На Диске» относится к открытой рабочей базе. Это не означает, что правки из аварийного архива разобраны.</p>
+</section>`;
+  }
   function banners() {
     let h = '';
     if (ui.error) h += `<div class="note bad"><span>${esc(ui.error)}</span><button class="link" data-act="clear-error">Скрыть</button></div>`;
     if (ui.conflict) h += `<div class="note bad"><span>Файл базы изменился снаружи: его сохранили на другом компьютере или его обновило облако. Сейчас автосохранение остановлено.</span>
       <div class="actions"><button class="btn" data-act="reload-base">Открыть новую версию (мои последние правки пропадут)</button><button class="btn danger" data-act="force-save">Записать мою версию поверх</button></div></div>`;
     if (ui.draftOffer) { const d = ui.draftOffer; h += `<div class="note"><span>Остался несохранённый ${d.kind === 'order' ? 'наряд' + (d.num != null ? ' ' + receiptNumber(X.ordersByNum[d.num], numTxt(X.ordersByNum[d.num], d.num)) : '') : 'продажа'}${d.who ? ' (' + esc(d.who) + ')' : ''} от ${new Date(d.at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} — например, отключили свет.</span><div class="actions"><button class="btn small primary" data-act="draft-restore">Восстановить</button><button class="btn small ghost" data-act="draft-drop">Не нужен</button></div></div>`; }
-    if (cloud && cl.needLogin) h += `<div class="note bad"><span>Яндекс просит войти заново. Все изменения сохранены на этом устройстве и уйдут на Диск после входа.</span><button class="btn small primary" data-act="ya-login">Войти через Яндекс</button></div>`;
-    if (cloud && cl.err && !cl.needLogin) h += `<div class="note bad"><span>Не получилось отправить на Яндекс Диск: ${esc(cl.err)}. Изменения сохранены на этом устройстве, программа попробует ещё раз.</span><div class="actions"><button class="btn small" data-act="cloud-sync">Попробовать сейчас</button>${D && cl.pending ? '<button class="btn small" data-act="download">Скачать копию с устройства</button>' : ''}</div></div>`;
-    if (cloud && cl.diskReleaseWarning) h += `<div class="note"><span>Не подтверждено освобождение места для записи на Диске. Проверь синхронизацию перед следующей оплатой.</span><button class="btn small" data-act="cloud-sync">Попробовать сейчас</button></div>`;
+    if (cloud && cl.needLogin) h += `<div class="note bad"><span>Яндекс просит войти заново. Все изменения сохранены на этом устройстве и уйдут на Диск после входа.</span><button class="btn small primary" data-act="ya-login">Войти через Яндекс</button>${syncHelpButton()}</div>`;
+    if (cloud && cl.err && !cl.needLogin) h += `<div class="note bad"><span>Не получилось отправить на Яндекс Диск: ${esc(cl.err)}. Изменения сохранены на этом устройстве, программа попробует ещё раз.</span><div class="actions"><button class="btn small" data-act="cloud-sync">Попробовать сейчас</button>${D && cl.pending ? '<button class="btn small" data-act="download">Скачать копию с устройства</button>' : ''}${syncHelpButton()}</div></div>`;
+    if (cloud && cl.diskReleaseWarning) h += `<div class="note"><span>Не подтверждено освобождение места для записи на Диске. Проверь синхронизацию перед следующей оплатой.</span><div class="actions"><button class="btn small" data-act="cloud-sync">Попробовать сейчас</button>${syncHelpButton()}</div></div>`;
+    if (cloud && D && ui.syncHelp) h += syncHelpHTML();
     if (cloud && D) h += recoveryBanners();
     if (ui.cloudReplace) h += cloudReplaceHTML();
     if (!handle && !cloud && D) h += `<div class="note"><span>Этот браузер не умеет сохранять прямо в файл. После работы нажми «Скачать базу» и замени старый файл в облаке. Удобнее работать в Chrome или Edge.</span><button class="btn small" data-act="download">Скачать базу</button></div>`;
@@ -3463,14 +3502,14 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       ${C && C.needPerm ? `<div class="note"><span>Браузер просит разрешение записывать копии в папку «${esc(C.name)}».</span><div class="actions"><button class="btn small primary" data-act="copy-perm">Разрешить</button></div></div>` : ''}
       ${C && C.err ? `<p class="neg small">Не получилось сделать копию на компьютере: ${esc(C.err)}</p>` : ''}
       <div class="actions"><button class="btn" data-act="copy-both">Сделать копию сейчас</button><button class="btn" data-act="restore-open">Восстановить из копии…</button><button class="btn" data-act="download">Скачать базу файлом</button></div>
-      <div class="actions"><label class="btn small file">Открыть аварийный архив для разбора<input type="file" accept=".agbackup,.json" data-act="recovery-import"></label></div>
+      <div class="actions"><label class="btn small file">Открыть аварийный архив для разбора<input type="file" accept=".agbackup,.json" data-act="recovery-import"></label>${syncHelpButton('Что делать при сбое')}</div>
       ${RL ? restoreListHTML(RL) : ''}
       <details class="bb-more"><summary>Ещё (редко нужно)</summary><div class="actions">
         <label class="btn ghost file">Заменить базу на Диске файлом…<input type="file" accept=".json" data-act="cloud-upload"></label>
         ${hasFS ? '<button class="btn ghost" data-act="open-base">Открыть другую базу (файл)</button>' : ''}
         ${typeof window.showDirectoryPicker === 'function' ? `<button class="btn ghost" data-act="copy-pick">Папка для копий на компьютере${C && C.name ? ' («' + esc(C.name) + '»)' : ''}…</button>` : ''}
         <button class="btn ghost" data-act="ya-logout">Выйти из Яндекса на этом устройстве</button></div>
-        <p class="muted small">Изменения сначала сохраняются на этом устройстве и через пару секунд уходят на Диск; с двух устройств программа объединит сама. Раз в день копия кладётся на Диск (папка «Приложения/AGservice/Копии») и в папку на компьютере, хранятся последние ${CLOUD_KEEP}.${C && C.name ? ' Плюс на компьютере файл «' + esc(MIRROR_NAME) + '» — переписывается через пару минут после изменений.' : ''}</p></details>
+        <p class="muted small">Изменения сначала сохраняются на этом устройстве и через пару секунд уходят на Диск; если изменения с двух устройств нельзя безопасно объединить, отправка остановится. Раз в день копия кладётся на Диск (папка «Приложения/AGservice/Копии») и в папку на компьютере, хранятся последние ${CLOUD_KEEP}.${C && C.name ? ' Плюс на компьютере файл «' + esc(MIRROR_NAME) + '» — переписывается через пару минут после изменений.' : ''}</p></details>
     </section>`;
   }
   function restoreListHTML(RL) {
@@ -4475,7 +4514,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   }
   /* заказ «не внесён», если в базе нашлись не все его строки (отказы не в счёт) */
   /* в «Не внесено» считаем только живые строки: заказан, в пути, получено, на складе Rossko. Отказы, возвраты и прочие статусы — нет */
-  const RK_LIVE = new Set([0, 1, 2, 6]);
+  const RK_LIVE = new Set([0, 1, 2, 3, 6]);
   function rkLive(o) { return (o.parts || []).filter(x => RK_LIVE.has(x.status) && (+x.price || 0) > 0); }
   function rkLeft(o) {
     if ((D.cfg.rkHidden || []).includes(String(o.id)) || !((+o.total || 0) > 0)) return false;
@@ -8605,6 +8644,18 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       case 'ya-logout': yaLogout(); break;
       case 'cloud-open': lsSet('ag.mode', 'cloud'); cloudOpen(); break;
       case 'cloud-sync': if (!cl.recoveryDraft && !cl.recoveryStale) { cl.err = ''; cloudSync(); render(); } break;
+      case 'sync-help-open': {
+        if (!cloud || !D) break;
+        ui.syncHelp=true; render();
+        requestAnimationFrame(()=>$('#sync-help-title')?.focus());
+        break;
+      }
+      case 'sync-help-close': {
+        ui.syncHelp=false; render();
+        const controls=[...document.querySelectorAll('[data-act=sync-help-open]')];
+        controls.find(node=>!!node.getClientRects().length)?.focus();
+        break;
+      }
       case 'recovery-start': recoveryBegin(); break;
       case 'recovery-cancel': if (!cl.busy) { cl.recoveryDraft=null; render(); } break;
       case 'recovery-switch': recoverySwitch(); break;
@@ -10629,7 +10680,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   function recoveryBanners() {
     let html='';
     const p=cl.recoveryDraft;
-    if (cl.recoveryStale) html+=`<div class="note bad"><span>В другой вкладке переключили базу. Эта вкладка ничего не отправит. Если в ней остались новые правки, скачай копию, затем обнови страницу.</span><button class="btn small" data-act="download">Скачать копию с устройства</button></div>`;
+    if (cl.recoveryStale) html+=`<div class="note bad"><span>В другой вкладке переключили базу. Эта вкладка ничего не отправит. Если в ней остались новые правки, скачай копию, затем обнови страницу.</span><button class="btn small" data-act="download">Скачать копию с устройства</button>${syncHelpButton()}</div>`;
     if (p) html+=`<div class="note"><span><b>Переход на базу с Диска</b><br>Скачай аварийный архив и выбери этот же файл для проверки. Это не загрузка базы на Диск.</span><div class="actions">
       <button class="btn small" data-act="recovery-download">1. Скачать аварийный архив</button>
       <label class="btn small file">2. Проверить скачанный архив<input type="file" accept=".agbackup,.json" data-act="recovery-verify"></label>
