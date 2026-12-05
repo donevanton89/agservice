@@ -36,6 +36,8 @@
   --work: #f2b14e; --work-soft: #3a2c14; --ok: #5fd39b; --ok-soft: #14352a; --bad: #ff8a7a; --bad-soft: #3d1c1a; color-scheme: dark }
 
 * { box-sizing: border-box; }
+/* Длинные и короткие вкладки используют одну ширину при обычной полосе прокрутки. */
+@media screen { html { scrollbar-gutter: stable; } }
 body { background: var(--bg); color: var(--ink); font: 15px/1.45 var(--f-body); font-variant-numeric: tabular-nums; }
 body.locked { overflow: hidden; }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
@@ -51,6 +53,7 @@ header.top .wrap { display: flex; align-items: center; gap: 12px; padding-block:
 .status.wait::before { content: "● "; color: var(--work); }
 .status.bad { color: var(--bad); background: var(--bad-soft); }
 #tabs { display: flex; gap: 2px; overflow-x: auto; width: 100%; scrollbar-width: none; margin-top: 6px; justify-content: space-between; }
+@media (min-width: 1060px) { #tabs { width: calc(100% - 32px); margin-inline: auto; } }
 #tabs > .tab:first-child { padding-left: 0; } #tabs > .tab:last-child { padding-right: 0; }
 #tabs::-webkit-scrollbar { display: none; }
 .tab { border: 0; background: none; padding: 9px 12px 11px; font-weight: 600; color: var(--muted); border-bottom: 3px solid transparent; cursor: pointer; white-space: nowrap; }
@@ -3377,7 +3380,11 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   /* телефон: открытая вкладка всегда видна, справа тень — «есть ещё» */
   function tabsFit() {
     const t = $('#tabs'), a = t && t.querySelector('.tab.on'); if (!t) return;
-    if (a && t.scrollWidth > t.clientWidth) { const want = a.offsetLeft - (t.clientWidth - a.offsetWidth) / 2; if (a.offsetLeft < t.scrollLeft || a.offsetLeft + a.offsetWidth > t.scrollLeft + t.clientWidth) t.scrollLeft = want; }
+    if (a && t.scrollWidth > t.clientWidth) {
+      const rail = t.getBoundingClientRect(), item = a.getBoundingClientRect();
+      if (item.left < rail.left - 1) t.scrollLeft += Math.floor(item.left - rail.left);
+      else if (item.right > rail.right + 1) t.scrollLeft += Math.ceil(item.right - rail.right);
+    }
     t.classList.toggle('more-r', t.scrollLeft + t.clientWidth < t.scrollWidth - 4);
     if (!t.dataset.sc) { t.dataset.sc = '1'; t.addEventListener('scroll', () => t.classList.toggle('more-r', t.scrollLeft + t.clientWidth < t.scrollWidth - 4), { passive: true }); }
   }
@@ -3389,14 +3396,21 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     const a = document.activeElement;
     const keep = a && a.id && a.closest('#view') ? { id: a.id, s: a.selectionStart, e: a.selectionEnd, v: a.value } : null;
     if (!D) { $('#tabs').innerHTML = ''; $('#view').innerHTML = viewStart(); paintStatus(); paintEditor(); return; }
-    $('#tabs').innerHTML = TABS.map(([k, l]) => `<button class="tab${ui.tab === k ? ' on' : ''}" data-act="tab" data-k="${k}" ${ui.tab === k ? 'aria-current="page"' : ''}>${l}</button>`).join('');
-    tabsFit();
+    const tabs = $('#tabs');
+    if (!tabs.firstElementChild) tabs.innerHTML = TABS.map(([k, l]) => `<button type="button" class="tab" data-act="tab" data-k="${k}">${l}</button>`).join('');
+    for (const button of tabs.children) {
+      const active = ui.tab === button.dataset.k;
+      button.classList.toggle('on', active);
+      if (active) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+    }
     let html = banners() + renumNoteHTML();
     html += ({ orders: viewOrders, sales: viewSales, wait: viewWait, sched: viewSched, clients: viewClients, money: viewMoney, stock: viewStock, exps: viewExps, report: viewReport, log: viewLog, settings: viewSettings }[ui.tab] || viewOrders)();
     setHTML($('#view'), html);
     document.querySelectorAll('#view [data-mixed]').forEach(e => { e.indeterminate = true; });
     restoreFocus(keep);
     paintStatus(); paintEditor(); paintUser();
+    tabsFit();
   }
   function paintStatus() {
     const el = $('#status');
