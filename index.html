@@ -1342,6 +1342,24 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   :is(#editor,#saleEd) .line.pay:has(> .pay-fold-trigger[aria-expanded="false"]) > .x:is([data-act="del-pay"],[data-act="sy-del"]),
   :is(#editor,#saleEd) .line.pay:has(> .pay-fold-trigger) > .x:is([data-act="del-pay"],[data-act="sy-del"]):disabled {display:none}
 }
+/* Only the rates and recurring-expenses table in Settings. */
+.tbl.params.rate-params th, .tbl.params.rate-params td { padding:5px 4px; }
+.tbl.params.rate-params th {
+  white-space:normal; line-height:1.15; text-align:center; vertical-align:middle;
+}
+.tbl.params.rate-params td {text-align:center}
+.tbl.params.rate-params th:nth-child(2) {white-space:nowrap}
+.tbl.params.rate-params input {
+  width:80px; min-width:0; height:32px; box-sizing:border-box;
+  padding:4px 5px; font-variant-numeric:tabular-nums;
+}
+.tbl.params.rate-params input[data-mode="pct"] {width:52px}
+.tbl.params.rate-params input[type="month"] {width:156px; text-align:left}
+.tbl.params.rate-params .fx-h { min-width:76px; max-width:110px; white-space:normal; overflow-wrap:anywhere; }
+.tbl.params.rate-params .fx-h .x {width:20px; height:20px; margin-inline-start:2px; padding:0; font-size:15px}
+.tbl.params.rate-params td:last-child > .x {width:28px; height:28px; padding:0}
+.rate-params-scroll {overflow-x:auto}
+.rate-params-scroll:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
 </style>
 
 <header class="top">
@@ -2011,6 +2029,55 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   const isCash = t => t === 'Наличные' || t === '₽';
 
   /* Отчёт за месяц — как столбец листа «Итог_расчёт» */
+  // The VAT field opts that rate period into the bank-withholding model.
+  // An old locked month without this snapshot keeps its historical calculation.
+  function cardCommissionPolicy(cfg, month, params = paramsFor(cfg, month)) {
+    const closed = cfg.closed?.[month];
+    if (closed && !closed.unlocked) return closed.cardAcquiring || null;
+    const vat = params?.acqCardVat;
+    return Number.isFinite(vat) && vat >= 0 && vat <= 1
+      ? { rate: +params.acqCard || 0, vat } : null;
+  }
+  const cardCommission = (base, policy) => r2(base * policy.rate * (1 + policy.vat));
+  // Derived cash effect, never a new ledger payment. A separately entered
+  // acquiring charge settles the accrued card withholding instead of duplicating it.
+  function cardAcquiring(D, X) {
+    if (!D.cfg || !(D.cfg.params || []).some(p => Number.isFinite(p.acqCardVat)) &&
+        !Object.values(D.cfg.closed || {}).some(c => c.cardAcquiring)) return {};
+    const byMonth = new Map(), entry = m => {
+      if (!byMonth.has(m)) byMonth.set(m,{ card:0, manual:0 });
+      return byMonth.get(m);
+    };
+    for (const p of D.pays) {
+      const m = monthOf(p.date);
+      if (!m) continue;
+      if (p.type === 'Карта' && p.amount > 0) entry(m).card += p.amount;
+      if (!p.tr && X.fixed?.has('эквайринг') && low(p.name) === 'эквайринг') entry(m).manual -= p.amount || 0;
+    }
+    const result = {};
+    let active = false, accrued = 0, entered = 0, previous = 0;
+    for (const [month, row] of [...byMonth].sort(([a],[b]) => a.localeCompare(b))) {
+      const policy = cardCommissionPolicy(D.cfg, month);
+      if (policy) active = true;
+      if (!active) continue;
+      accrued = r2(accrued + (policy ? cardCommission(row.card, policy) : 0));
+      entered = r2(entered + row.manual);
+      const total = r2(Math.max(0, accrued - Math.max(0, entered)));
+      result[month] = { total, delta:r2(total - previous) };
+      previous = total;
+    }
+    return result;
+  }
+  function derivedCardFee(D, X, month) {
+    let cum = 0, delta = 0;
+    for (const [m,r] of Object.entries(cardAcquiring(D,X))) {
+      if (m <= month) cum = r.total;
+      if (m === month) delta = r.delta;
+    }
+    return { cum, delta };
+  }
+  STO.cardCommissionPolicy = cardCommissionPolicy;
+
   function monthReport(D, X, month, opts) {
     const cfg = D.cfg, start = taxStart(cfg), live = opts && opts.live;
     let works = 0, sub = 0, nik = 0, rnd = 0;
@@ -2094,7 +2161,8 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       const vz1 = opts && opts.noVz ? 0 : r2(0.01 * (Math.max(0, yearInc - VZ_LIM) - Math.max(0, yearBefore - VZ_LIM)));
       /* взносы за дни ИП до начала учёта (регистрация 30.10.2026 → 2 дня октября) — начисляются в первом месяце учёта */
       const vznosPre = month === start ? r2(+cfg.vznosBefore || 0) : 0;
-      const fixed = { rent: pr.rent || 0, acc: pr.acc || 0, elec: pr.elec || 0, term: pr.term || 0, vznos: (pr.vznosYear || 0) / 12 + vznosPre, acqCard: card * (pr.acqCard || 0), acqQr: qr * (pr.acqQr || 0) };
+      const policy = cardCommissionPolicy(cfg, month, pr);
+      const fixed = { rent: pr.rent || 0, acc: pr.acc || 0, elec: pr.elec || 0, term: pr.term || 0, vznos: (pr.vznosYear || 0) / 12 + vznosPre, acqCard: policy ? cardCommission(card, policy) : card * (pr.acqCard || 0), acqQr: qr * (pr.acqQr || 0) };
       /* свои виды постоянных расходов (Настройки → «+ Вид расхода»): cfg.fixedExtra [{k, name}], суммы — в строке периода pr.x[k] */
       const fixedExtra = (cfg.fixedExtra || []).map(e => ({ k: e.k, name: e.name, sum: r2(+((pr.x || {})[e.k]) || 0) }));
       fixedExtra.forEach(e => { fixed['x_' + e.k] = e.sum; });
@@ -2105,7 +2173,9 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
         if (!inMonth(p) || !X.fixed.has(low(p.name))) return;
         paidFixed -= p.amount; paidByKind[low(p.name)] = (paidByKind[low(p.name)] || 0) - p.amount;
       });
-      Object.assign(out, { params: pr, rate, vznosPre, usnTax: r2(withReceipt * rate), vz1, yearInc: r2(yearInc), vzLim: VZ_LIM, tax: r2(withReceipt * rate + vz1), fixed, fixedExtra, fixedSum: r2(fixedSum), card: r2(card), qr: r2(qr), paidFixed: r2(paidFixed), paidByKind });
+      const withheld = opts?.noVz || opts?.skipWithheld ? 0 : derivedCardFee(D, X, month).delta;
+      if (withheld) { paidFixed += withheld; paidByKind['эквайринг'] = r2((paidByKind['эквайринг'] || 0) + withheld); }
+      Object.assign(out, { params: pr, cardFeePolicy:policy, rate, vznosPre, usnTax: r2(withReceipt * rate), vz1, yearInc: r2(yearInc), vzLim: VZ_LIM, tax: r2(withReceipt * rate + vz1), fixed, fixedExtra, fixedSum: r2(fixedSum), card: r2(card), qr: r2(qr), paidFixed: r2(paidFixed), paidByKind });
       out.rest = r2(itogo - out.tax - fixedSum);
     }
     return out;
@@ -2137,7 +2207,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       }, 0);
     };
     const personal = -D.pays.reduce((s, p) => (inM(p) && low(p.name) === 'личные расходы' ? s + p.amount : s), 0);
-    return { cash: r2(cash), anton: r2(acc('Антон')), gleb: r2(acc('Глеб')), piggy: r2(acc('Копилка')), ip: r2(ip), personal: r2(personal), zpGleb: r2(zp('Глеб')), zpAnton: r2(zp('Антон')) };
+    return { cash: r2(cash), anton: r2(acc('Антон')), gleb: r2(acc('Глеб')), piggy: r2(acc('Копилка')), ip: r2(ip - derivedCardFee(D,X,month).cum), personal: r2(personal), zpGleb: r2(zp('Глеб')), zpAnton: r2(zp('Антон')) };
   }
   STO.money = money;
 
@@ -2146,10 +2216,11 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     const start = taxStart(D.cfg);
     if (!start || month < start) return null;
     let accrued = 0;
-    for (let m = start; m <= month; m = addMonths(m, 1)) { const r = monthReport(D, X, m); accrued += r.tax + r.fixedSum; }
+    for (let m = start; m <= month; m = addMonths(m, 1)) { const r = monthReport(D, X, m, {skipWithheld:true}); accrued += r.tax + r.fixedSum; }
     const eom = month + '-31', from = start + '-01';
     const paid = -D.pays.reduce((s, p) => (p.date >= from && p.date <= eom && X.fixed.has(low(p.name)) ? s + p.amount : s), 0);
-    return { accrued: r2(accrued), paid: r2(paid), left: r2(accrued - paid) };
+    const paidTotal = paid + derivedCardFee(D,X,month).cum;
+    return { accrued: r2(accrued), paid: r2(paidTotal), left: r2(accrued - paidTotal) };
   }
   STO.unpaid = unpaid;
   /* «Счёт» по каждому виду налога и постоянных расходов: долг с прошлых месяцев, начислено, оплачено, осталось.
@@ -2163,13 +2234,14 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   function fixedLedger(D, X, month) {
     const start = taxStart(D.cfg);
     if (!start || month < start) return null;
-    const kinds = new Map();
+    const kinds = new Map(), acquiring = cardAcquiring(D,X);
     const K = k => kinds.get(k) || kinds.set(k, { open: 0, acc: 0, paid: 0, q: [] }).get(k);
     for (let m = start; m <= month; m = addMonths(m, 1)) {
-      const r = monthReport(D, X, m), acc = fixedAccruals(r);
+      const r = monthReport(D, X, m, {skipWithheld:true}), acc = fixedAccruals(r);
       Object.keys(acc).forEach(k => { const v = r2(acc[k] || 0); if (!v) return; const x = K(k); x.q.push({ m, left: v }); if (m === month) x.acc = r2(x.acc + v); });
       const paid = {};
       D.pays.forEach(p => { if (monthOf(p.date) === m && X.fixed.has(low(p.name))) paid[low(p.name)] = (paid[low(p.name)] || 0) - p.amount; });
+      if (acquiring[m]?.delta) paid['эквайринг'] = (paid['эквайринг'] || 0) + acquiring[m].delta;
       Object.keys(paid).forEach(k => {
         const x = K(k); let v = r2(paid[k]); if (m === month) x.paid = r2(x.paid + v);
         for (const q of x.q) { if (v <= 0) break; const t = Math.min(q.left, v); q.left = r2(q.left - t); v = r2(v - t); }
@@ -2210,7 +2282,9 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
         if (p.amount < 0) { const k = p.name || '—'; o.out[k] = (o.out[k] || 0) + p.amount; } else o.inOther += p.amount;
       }
     });
-    o.ipStart = money(D, X, addMonths(ms[0], -1)).ip; o.ipEnd = money(D, X, ms[ms.length - 1]).ip;
+    const prior = addMonths(ms[0], -1), last = ms[ms.length - 1];
+    o.acqWithheld = r2(derivedCardFee(D,X,last).cum - derivedCardFee(D,X,prior).cum);
+    o.ipStart = money(D, X, prior).ip; o.ipEnd = money(D, X, last).ip;
     ['inc', 'usn', 'vznos', 'vz1', 'paid', 'card', 'qr', 'inOther'].forEach(k => { o[k] = r2(o[k]); });
     Object.keys(o.out).forEach(k => { o.out[k] = r2(o.out[k]); });
     o.acc = r2(o.usn + o.vznos + o.vz1); o.left = r2(o.acc - o.paid);
@@ -8389,7 +8463,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     h += `<h4>ИП карта</h4>
       ${L('На начало', P.ipStart)}
       ${L('Пришло от клиентов: карта', P.card)}${L('Пришло от клиентов: QR', P.qr)}${P.inOther ? L('Пополнения', P.inOther) : ''}
-      ${outs.map(k => L(esc(k), P.out[k])).join('') || '<p class="muted small">Списаний с карты не было.</p>'}
+      ${outs.map(k => L(esc(k), P.out[k])).join('')}${P.acqWithheld ? L('Эквайринг карты (автоучёт)', -P.acqWithheld) : !outs.length ? '<p class="muted small">Списаний с карты не было.</p>' : ''}
       ${L('На конец', P.ipEnd, 'total')}`;
     return { sum: 'осталось ' + rub(P.left), html: h };
   }
@@ -8459,7 +8533,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         <div class="muted small" style="margin:2px 0 6px">Доход ИП с начала года: ${rub(r.yearInc)}${r.yearInc < r.vzLim ? ` — до 300 000 ещё ${rub(r.vzLim - r.yearInc)}, взнос 1% не начисляется` : ' — сверх 300 000 идёт взнос 1%'}</div>
         ${line('Аренда', -r.fixed.rent, 'minus', 1)}${line('Бухгалтер', -r.fixed.acc, 'minus', 1)}${line('Электричество', -r.fixed.elec, 'minus', 1)}${line('Аренда терминала', -r.fixed.term, 'minus', 1)}
         ${line('Фиксированные взносы (за месяц)', -(r.fixed.vznos - (r.vznosPre || 0)), 'minus', 1)}${r.vznosPre ? line('Взносы за дни до начала учёта (30–31.10)', -r.vznosPre, 'minus') : ''}${(r.fixedExtra || []).map(e => line(esc(e.name), -e.sum, 'minus', 1)).join('')}
-        ${line('Эквайринг карта ' + pct(r.params.acqCard) + ' с ' + rub(r.card), -r.fixed.acqCard, 'minus', 1)}${line('Эквайринг QR ' + pct(r.params.acqQr) + ' с ' + rub(r.qr), -r.fixed.acqQr, 'minus', 1)}
+        ${line('Эквайринг карта ' + pct(r.cardFeePolicy?.rate ?? r.params.acqCard) + (r.cardFeePolicy?.vat ? ' + НДС' : '') + ' с ' + rub(r.card), -r.fixed.acqCard, 'minus', 1)}${line('Эквайринг QR ' + pct(r.params.acqQr) + ' с ' + rub(r.qr), -r.fixed.acqQr, 'minus', 1)}
         ${line('Постоянные расходы — всего', -r.fixedSum, 'sub')}
         ${line('Остаток за месяц', r.rest, 'total' + (r.rest < 0 ? ' neg' : ''))}
         ${u ? line('Налог и постоянные: не уплачено (всего)', u.left) : ''}
@@ -8595,7 +8669,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }
     const r = S.monthReport(D, X, m, { live: true });
     D.cfg.closed = D.cfg.closed || {};
-    D.cfg.closed[m] = { piggyRate: S.piggyRate(D.cfg, m), date: S.todayISO(), works: r.works, stoProfit: r.stoProfit, partsProfit: r.partsProfit, rnd: r.rnd || 0, stoExp: r.stoExp, itogo: r.itogo };
+    const cardAcquiring = S.cardCommissionPolicy(D.cfg,m);
+    D.cfg.closed[m] = { ...(cardAcquiring ? { cardAcquiring } : {}), piggyRate: S.piggyRate(D.cfg, m), date: S.todayISO(), works: r.works, stoProfit: r.stoProfit, partsProfit: r.partsProfit, rnd: r.rnd || 0, stoExp: r.stoExp, itogo: r.itogo };
     ui.confirmClose = false;
     lockSkip = true; try { changed('Закрыт месяц: ' + S.monthLabel(m)); } finally { lockSkip = false; }
     toast(S.monthLabel(m) + ' закрыт' + (P ? ', остаток раздан' : ''));
@@ -8879,7 +8954,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const ps = (D.cfg.params || []).slice().sort((a, b) => (a.from < b.from ? -1 : 1));
     const cell = (i, k, v, mode) => k === 'from'
       ? `<td><input id="pp-${i}-from" type="month" value="${esc(v || '')}" data-pp="${i}" data-k="from"></td>`
-      : `<td><input id="pp-${i}-${k}" value="${esc(mode === 'pct' ? nv(v ? v * 100 : 0) : nv(v))}" data-pp="${i}" data-k="${k}" data-mode="${mode || ''}" inputmode="decimal"></td>`;
+      : `<td><input id="pp-${i}-${k}" value="${esc(mode === 'pct' ? (k === 'acqCardVat' && v == null ? '' : nv(v ? v * 100 : 0)) : nv(v))}" data-pp="${i}" data-k="${k}" data-mode="${mode || ''}" inputmode="decimal"></td>`;
     const fxE = D.cfg.fixedExtra || [];
     const xcell = (i, e, p) => `<td><input id="pp-${i}-x-${e.k}" value="${esc(nv((p.x || {})[e.k]))}" data-pp="${i}" data-k="x" data-x="${e.k}" inputmode="decimal"></td>`;
     const mk = D.cfg.markup || S.DEFAULT_MARKUP;
@@ -8927,8 +9002,9 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       <section class="block"><div class="block-head"><h3>Налог и постоянные расходы по периодам</h3><span class="actions" style="margin:0"><button class="btn small" data-act="pp-add">+ Новый период</button><button class="btn small" data-act="fx-add-open">+ Вид расхода</button></span></div>
         ${ui.fxAdd ? `<div class="fx-add"><label class="f">Название нового расхода<input id="fx-name" value="${esc(ui.fxName || '')}" data-fxname="1" placeholder="например, Интернет" autocomplete="off"></label><button class="btn primary" data-act="fx-add">Добавить</button><button class="btn ghost" data-act="fx-add-open">Отмена</button></div>` : ''}
         <p class="muted small">Для месяца действует последняя строка, у которой «С месяца» не позже него. Новая ставка — новая строка, старые не трогай. Новый вид расхода появится колонкой во всех строках; суммы в рублях за месяц. Платить его — в «Деньгах» или «Расходах», назначение с тем же названием.</p>
-        <div class="scroll"><table class="tbl params"><thead><tr><th>С месяца</th><th class="r">УСН, %</th><th class="r">Аренда</th><th class="r">Бухгалтер</th><th class="r">Свет</th><th class="r">Взносы за год</th><th class="r">Эквайринг карта, %</th><th class="r">Эквайринг QR, %</th><th class="r">Терминал</th>${fxE.map(e => `<th class="fx-h">${esc(e.name)}<button class="x sm" data-act="fx-del" data-k="${esc(e.k)}" aria-label="Убрать вид расхода" title="Убрать «${esc(e.name)}»">×</button></th>`).join('')}<th></th></tr></thead>
-        <tbody>${ps.map((p, i) => `<tr>${cell(i, 'from', p.from)}${cell(i, 'usn', p.usn, 'pct')}${cell(i, 'rent', p.rent)}${cell(i, 'acc', p.acc)}${cell(i, 'elec', p.elec)}${cell(i, 'vznosYear', p.vznosYear)}${cell(i, 'acqCard', p.acqCard, 'pct')}${cell(i, 'acqQr', p.acqQr, 'pct')}${cell(i, 'term', p.term)}${fxE.map(e => xcell(i, e, p)).join('')}<td><button class="x" data-act="pp-del" data-i="${i}" aria-label="Удалить строку">×</button></td></tr>`).join('') || '<tr><td colspan="10" class="muted">Добавь первую строку — с неё начнётся налоговый учёт.</td></tr>'}</tbody></table></div>
+        <div class="scroll rate-params-scroll" role="region" aria-label="Таблица ставок и расходов по периодам" tabindex="0"><table class="tbl params rate-params"><thead><tr><th>С месяца</th><th class="r">УСН, %</th><th class="r">Аренда</th><th class="r">Бухгалтер</th><th class="r">Свет</th><th class="r">Взносы<br>за год</th><th class="r">Эквайринг<br>карта, %</th><th class="r" title="НДС на комиссию карты, не на сумму платежа">НДС, %</th><th class="r">Эквайринг<br>QR, %</th><th class="r">Терминал</th>${fxE.map(e => `<th class="fx-h">${esc(e.name)}<button class="x sm" data-act="fx-del" data-k="${esc(e.k)}" aria-label="Убрать вид расхода" title="Убрать «${esc(e.name)}»">×</button></th>`).join('')}<th></th></tr></thead>
+        <tbody>${ps.map((p, i) => `<tr>${cell(i, 'from', p.from)}${cell(i, 'usn', p.usn, 'pct')}${cell(i, 'rent', p.rent)}${cell(i, 'acc', p.acc)}${cell(i, 'elec', p.elec)}${cell(i, 'vznosYear', p.vznosYear)}${cell(i, 'acqCard', p.acqCard, 'pct')}${cell(i, 'acqCardVat', p.acqCardVat, 'pct')}${cell(i, 'acqQr', p.acqQr, 'pct')}${cell(i, 'term', p.term)}${fxE.map(e => xcell(i, e, p)).join('')}<td><button class="x" data-act="pp-del" data-i="${i}" aria-label="Удалить строку">×</button></td></tr>`).join('') || '<tr><td colspan="${11+fxE.length}" class="muted">Добавь первую строку — с неё начнётся налоговый учёт.</td></tr>'}</tbody></table></div>
+        <p class="muted small">НДС начисляется на комиссию карты. Чтобы учитывать её в балансе ИП-карты, заполни «НДС» в нужном периоде: 22 или 0, если НДС нет. Пустое поле оставляет прежний расчёт. QR не меняется.</p>
         <p class="muted small">Взнос 1% с дохода сверх 300 000 ₽ за год программа считает сама и прибавляет к налогу. Доход — оплаты с чеком с января.</p>
         ${(() => { const st = (D.cfg.params || []).map(p => p.from).sort()[0]; return st ? `<div class="grid g2" style="max-width:520px"><label class="f">Доход ИП в ${st.slice(0, 4)} до начала учёта в программе, ₽<input id="cfg-ipbefore" class="r" value="${esc(nv(D.cfg.ipIncomeBefore || 0))}" data-cfgip="ipIncomeBefore" inputmode="decimal"></label><label class="f">Взносы за дни ИП до начала учёта, ₽<input id="cfg-vzbefore" class="r" value="${esc(nv(D.cfg.vznosBefore || 0))}" data-cfgip="vznosBefore" inputmode="decimal"></label></div><p class="muted small">Учёт в программе начат с месяца «${esc(S.monthLabel(st))}». Если раньше в этом году у ИП уже был доход — впиши его, он засчитается в 300 000. Не было — оставь 0. Взносы за дни до начала учёта (у тебя 30–31 октября) прибавятся к взносам первого месяца.</p>` : ''; })()}
       </section>
@@ -9986,6 +10062,17 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       const p = ps[+el.dataset.pp], k = el.dataset.k;
       if (k === 'from') { if (/^\d{4}-\d{2}$/.test(el.value.trim())) p.from = el.value.trim(); else { toast('Месяц пиши так: 2027-01'); render(); return; } }
       else if (k === 'x') { const n = numIn(el.value) || 0; p.x = Object.assign({}, p.x || {}, { [el.dataset.x]: n }); }
+      else if (k === 'acqCardVat') {
+        const val = el.value.trim().replace(',', '.');
+        if (!val) delete p.acqCardVat;
+        else {
+          const n = Number(val);
+          if (!/^(?:\d+)(?:\.\d+)?$/.test(val) || !Number.isFinite(n) || n < 0 || n > 100) {
+            toast('НДС: введи число от 0 до 100'); render(); return;
+          }
+          p.acqCardVat = r2(n) / 100;
+        }
+      }
       else { const n = numIn(el.value) || 0; p[k] = el.dataset.mode === 'pct' ? r2(n) / 100 : n; }
       toast('Параметры сохранены'); changed(); return;
     }
