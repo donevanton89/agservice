@@ -654,14 +654,126 @@ html.hide-cost .cst, html.hide-cost td.cst, html.hide-cost th.cst, html.hide-cos
 .rk-other { align-self: center; }
 .tbl.wp { width: 100%; }
 .wp-head { cursor: pointer; }
+.tbl.wp thead .wp-value {padding-inline:6px}
+.tbl.wp .wp-name-cell input:not(:focus) {text-overflow:ellipsis}
+.tbl.wp .wp-record input {cursor:text}
+.tbl.wp .wp-record-open {background:var(--surface-2)}
+.wp-menu-cell,.wp-insert>td {background:var(--surface-2)}
+.wp-menu-body {display:flex;flex-wrap:wrap;gap:6px;max-width:calc(100vw - 56px)}
+.wp-insert-form {display:grid;gap:10px;width:min(100%, calc(100vw - 56px));max-width:680px;padding:3px 0}
+.wp-insert-fields {display:grid;grid-template-columns:minmax(0,1fr) 100px 100px;gap:8px}
+.tbl.wp td:first-child .wp-insert-fields input {width:100%;min-width:0}
+.wp-sort {display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:4px 3px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;line-height:1.15;cursor:pointer}
+.wp-sort:focus-visible {outline:1px solid var(--work);outline-offset:1px}
+.wp-arrows {display:grid;gap:2px;flex:none;color:var(--muted)}
+.wp-arrows i {width:0;height:0;border-left:3px solid transparent;border-right:3px solid transparent;opacity:.42}
+.wp-arrows i:first-child {border-bottom:4px solid currentColor}
+.wp-arrows i:last-child {border-top:4px solid currentColor}
+.wp-arrows i.on {opacity:1;color:var(--work)}
+@media(max-width:600px) {
+  .wp-scroll {width:100%;max-width:100%;overflow-x:auto}
+  .tbl.wp {table-layout:fixed;width:100%;min-width:400px}
+  .tbl.wp thead th {padding:3px 4px;white-space:normal}
+  .tbl.wp thead .wp-head-code,.tbl.wp thead .wp-head-price {width:62px;min-width:0;padding-inline:4px}
+  .tbl.wp thead th:last-child,.tbl.wp .wp-record .wp-delete-cell {display:none}
+  .wp-sort {min-height:32px;gap:3px;padding:2px 0}
+  .tbl.wp .wp-record td {padding:4.5px 4px;white-space:nowrap}
+  .tbl.wp .wp-record .wp-name-cell {width:auto;position:relative;padding-inline:4px}
+  .tbl.wp .wp-record .wp-name-cell input {width:100%;min-width:0;height:32px;padding:3px 6px}
+  .tbl.wp .wp-record .wp-value {width:auto;min-width:0}
+  .tbl.wp .wp-record .wp-value input {width:100%;max-width:none;height:32px}
+  .tbl.wp .wp-menu-delete {display:flex;justify-content:flex-end;flex:0 0 100%;min-width:0}
+  .tbl.wp .wp-menu-delete .x {display:inline-grid;place-items:center;width:30px;height:30px;padding:0}
+  .tbl.wp .wp-menu-cell,.tbl.wp .wp-insert>td {padding:5px}
+  .wp-menu-body,.wp-insert-form {max-width:calc(100vw - 54px)}
+  .wp-insert-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .wp-insert-fields label:first-child {grid-column:1/-1}
+}
+.wp-group-editor {display:grid;gap:8px;max-width:530px}
+.wp-group-editor .actions,.wp-group-confirm {display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.wp-group-confirm {font-size:13px}
+.wp-group-select {display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%}
+.wp-group-select select {min-width:0;max-width:min(230px, calc(100vw - 120px))}
+.tbl.wp .wp-group-head td {background:var(--surface-2);cursor:pointer}
+.tbl.wp .wp-group-actions td {padding-block:5px}
+.tbl.wp .wp-group-toggle-area {display:flex;align-items:center;min-height:25px;width:100%;padding:0 0 0 13px;position:relative;text-align:left}
+.wp-group-toggle-area:focus-visible {outline:1px solid var(--work);outline-offset:1px}
+.wp-group-arrow {position:absolute;left:0}
+.wp-group-caption {min-width:0;max-width:calc(100vw - 83px);overflow-wrap:anywhere;white-space:normal}
+.wp-group-manager-top {justify-content:space-between;margin-bottom:8px}
+.tbl.wp-manager-table {table-layout:fixed;width:100%;min-width:0}
+.wp-manager-actions-col {width:206px}
+.wp-manager-table td.wp-group-item-name {min-width:0;overflow-wrap:anywhere;white-space:normal}
+.wp-manager-table td.wp-group-item-act {text-align:left;white-space:nowrap}
+.wp-manager-table .wp-group-item-act>div {display:grid;grid-template-columns:118px minmax(0,1fr);justify-items:start;gap:2px 6px}
+.wp-manager-table .wp-group-item-act .link {min-height:27px}
+.wp-manager-edit-row td {background:var(--surface-2)}
+.wp-group-manager>.wp-group-editor {padding:8px 0}
+@media(max-width:600px) {
+  .tbl.wp .wp-group-actions td,.tbl.wp .wp-group-head td {padding-inline:6px}
+  .wp-manager-actions-col {width:125px}
+  .wp-manager-table .wp-group-item-act>div {grid-template-columns:1fr;gap:0}
+  .wp-manager-table td,.wp-manager-table th {padding:6px}
+}
+
+.tbl.wp .wp-package-hit {cursor:pointer}
+
+.tbl.wp .wp-record input[data-k="receiptCode"]:not(:placeholder-shown) {border-color:#b9480f}
+@media(min-width:601px) {
+  .tbl.wp {table-layout:fixed}
+  .tbl.wp thead th {height:40px}
+  .tbl.wp thead .wp-head-code {width:79.5px}
+  .tbl.wp thead .wp-head-price {width:71px}
+  .tbl.wp thead th:last-child {width:59.5px}
+}
+
+/* Отступ от края прайса и между соседними полями из одного размера. */
+.tbl.wp {--wp-field-gap:17px}
+.tbl.wp .wp-record :is(.wp-value,.wp-name-cell,.wp-delete-cell) {padding-inline:calc(var(--wp-field-gap) / 2)}
+.tbl.wp .wp-record td:first-child {padding-inline-start:var(--wp-field-gap)}
+.tbl.wp .wp-record .wp-delete-cell {padding-inline-end:var(--wp-field-gap)}
+@media(max-width:600px) {
+  .tbl.wp thead th {height:52px}
+  .tbl.wp thead :is(.wp-head-code,.wp-head-price) {width:79.5px}
+  .tbl.wp .wp-record td:nth-child(3) {padding-inline-end:var(--wp-field-gap)}
+}
+
+[data-act="wp-groups-toggle-all"] {display:inline-grid;place-items:center;white-space:nowrap;flex-shrink:0}
+[data-act="wp-groups-toggle-all"] > span {grid-area:1/1}
+.wp-bulk-size {visibility:hidden}
+.wp-group-select {min-width:0}
+.wp-group-trigger {display:flex;align-items:center;gap:8px;max-width:min(240px,calc(100vw - 120px))}
+.wp-group-trigger span:first-child {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.order-month-menu.wp-group-menu {width:min(420px,calc(100vw - 24px))}
+.order-month-menu.wp-group-menu button {white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+
+.tbl.wp .wp-pencil {display:inline-grid;place-items:center;padding:0;vertical-align:middle}
+.tbl.wp .wp-pencil[aria-expanded="true"] {color:var(--accent);background:var(--accent-soft)}
+.tbl.wp .wp-pencil-mobile {display:none}
+.tbl.wp .wp-menu-delete {display:flex;margin-inline-start:auto}
+@media(max-width:600px) {
+  .tbl.wp {min-width:408px}
+  .tbl.wp thead .wp-head-code {width:105.5px}
+  .tbl.wp .wp-code-tools {display:flex;align-items:center;gap:var(--wp-field-gap)}
+  .tbl.wp .wp-pencil-mobile {display:inline-grid;width:40px;height:40px;margin-inline:-15.5px}
+  .tbl.wp .wp-code-cell input {width:54px}
+}
+
+@media(min-width:601px){
+  .tbl.wp .wp-menu-cell {position:relative;padding-inline-end:calc(var(--wp-field-gap) + 42px)}
+  .tbl.wp .wp-menu-delete {position:absolute;inset-inline-end:var(--wp-field-gap);inset-block-start:50%;transform:translateY(-50%)}
+}
+
+.tbl.wp .wp-record input {display:block;margin-inline:auto}
+
 .wp-head h3 { display: flex; gap: 8px; align-items: center; }
 .tbl.wp td { vertical-align: middle; }
-.tbl.wp td:first-child { width: 100%; }
-.tbl.wp thead th, .tbl.wp td.wp-count { text-align: center; }
-.tbl.wp td:first-child input { width: 100%; min-width: 220px; }
+.tbl.wp .wp-name-cell { width: 100%; }
+.tbl.wp thead th { text-align: center; }
+.tbl.wp .wp-name-cell input { width: 100%; min-width: 0; }
 .tbl.wp .wp-value { width: 78px; min-width: 78px; text-align: center; white-space: normal; }
 .tbl.wp .wp-value input { width: 54px; min-width: 0; max-width: 100%; padding-inline: 3px; text-align: center; }
-.tbl.wp tr.wp-new td:first-child input { border-color: var(--work); }
+.tbl.wp tr.wp-new .wp-name-cell input { border-color: var(--work); }
 .tbl.stk tr.stk-row { cursor: pointer; }
 .tbl.stk tr.stk-row:hover td { background: var(--surface-2); }
 .tbl.stk tr.stk-detail > td { background: var(--surface-2); padding: 10px 14px 14px; }
@@ -9106,47 +9218,433 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (sums.length) { const mid = sums.length >> 1; typ = sums.length % 2 ? sums[mid] : (sums[mid - 1] + sums[mid]) / 2; typ = typ >= 100 ? Math.round(typ / 50) * 50 : Math.round(typ); }
     return { count: rows.length, typ };
   }
+  const wpNarrow = matchMedia('(max-width:600px)');
+  const wpSpan = () => wpNarrow.matches ? 3 : 4;
+  wpNarrow.addEventListener('change',()=>document.querySelectorAll('.wp [data-wp-span]').forEach(x=>{x.colSpan=wpSpan();}));
+  const wpColumns = [['code','Код для чека'],['name','Работа'],['price','Цена, ₽']];
+  const wpAlpha = new Intl.Collator('ru',{numeric:true,sensitivity:'base'});
+  const wpPackagesOn = wt => !!D.cfg.workCatalog && servicePackage(wt.name);
+  function wpBaseRows(all) {
+    const order=Array.isArray(D.cfg.wpOrder) ? new Map(D.cfg.wpOrder.map((n,i)=>[n,i])) : null;
+    return all.slice().sort((a,b)=>{
+      if(order) {
+        const d=(order.get(wk(a.wt.name))??Infinity)-(order.get(wk(b.wt.name))??Infinity);
+        return d || a.i-b.i;
+      }
+      const ad=wk(a.wt.name)==='диагностика', bd=wk(b.wt.name)==='диагностика';
+      return Number(bd)-Number(ad) || b.st.count-a.st.count || a.wt.name.localeCompare(b.wt.name,'ru');
+    });
+  }
+  function wpSortRows(rows) {
+    const s=ui.wpSort;
+    if(!s) return rows;
+    const value=r=>({name:r.wt.name,code:r.wt.receiptCode||null,price:r.wt.price??null})[s.key];
+    return rows.slice().sort((a,b)=>{
+      const x=value(a), y=value(b);
+      if(x==null || y==null) return (x==null)-(y==null);
+      return s.dir*(typeof x==='number' && typeof y==='number' ? x-y : wpAlpha.compare(x,y));
+    });
+  }
+  function wpColumnHTML(key,label) {
+    const dir=ui.wpSort?.key===key ? ui.wpSort.dir : 0;
+    if(key==='price') label='Цена, ₽';
+    const next=dir===0 ? 'по возрастанию' : dir===1 ? 'по убыванию' : 'вернуть порядок списка';
+    return `<th scope="col" class="wp-head-${key}${key==='code'||key==='price'?' wp-value':''}" aria-sort="${dir===1?'ascending':dir===-1?'descending':'none'}"><button type="button" class="wp-sort" data-act="wp-sort" data-k="${key}" aria-label="${label}: ${next}" title="${next}"><span>${label}</span><span class="wp-arrows" aria-hidden="true"><i class="${dir===1?'on':''}"></i><i class="${dir===-1?'on':''}"></i></span></button></th>`;
+  }
+  function wpOrderRename(oldName,newName) {
+    if(Array.isArray(D.cfg.wpOrder)) D.cfg.wpOrder=D.cfg.wpOrder.map(n=>n===wk(oldName)?wk(newName):n);
+  }
+  function wpOrderForget(name) {
+    if(Array.isArray(D.cfg.wpOrder)) D.cfg.wpOrder=D.cfg.wpOrder.filter(n=>n!==wk(name));
+  }
+  function wpStartDraft(anchor, side, groupId=null) {
+    if(isRO()) return;
+    if(ui.wpDraft) { $('#wp-new-name')?.focus(); return; }
+    if(side && !anchor) return;
+    ui.wpDraft={anchor,side,groupId:anchor?wpGroupFor(anchor)?.id:groupId,sort:ui.wpSort,q:ui.wpq};
+    ui.wpGroupEdit=null; wpGroupReveal(ui.wpDraft.groupId);
+    if(anchor && wpPackagesOn(anchor))ui.wpPackages=true;
+    ui.wpMenu=null;ui.wpSort=null;
+    // Место вставки видно по полному списку, даже если его нашли поиском.
+    ui.wpq='';
+    render();
+    const form=$('#wp-new-form');
+    if(form) {
+      form.scrollIntoView({block:'nearest',inline:'nearest'});
+      $('#wp-new-name')?.focus({preventScroll:true});
+    }
+  }
+  function wpDraftHTML(d) {
+    return `<tr class="wp-insert"><td data-wp-span colspan="${wpSpan()}"><form id="wp-new-form" class="wp-insert-form" aria-label="Новая работа">
+      <b>${d.anchor ? (d.side<0?'Вставить перед: ':'Вставить после: ')+esc(d.anchor.name) : 'Новая работа'}</b>
+      <div class="wp-insert-fields">
+      <label class="f">Работа<input id="wp-new-name" name="name" required maxlength="250" placeholder="Название работы"></label>
+      <label class="f">Код для чека<input name="code" inputmode="numeric" maxlength="24"></label>
+      <label class="f">Цена, ₽<input name="price" inputmode="decimal" maxlength="20"></label>
+      </div>
+      ${!d.anchor && wpGroups().length ? wpGroupPicker(d.groupId) : ''}
+      <div class="actions"><button type="submit" class="btn small primary">Добавить</button><button type="button" class="btn small ghost" data-act="wp-insert-cancel">Отмена</button></div>
+      <small class="neg" role="alert" hidden></small>
+    </form></td></tr>`;
+  }
+  document.addEventListener('submit',e=>{
+    const f=e.target, d=ui.wpDraft;
+    if(f.id!=='wp-new-form') return;
+    e.preventDefault();
+    if(!d || !D || isRO()) return;
+    const a=f.elements, name=a.name.value.trim(), code=a.code.value.trim(), raw=a.price.value.replace(/\s/g,'').replace(',','.');
+    let error=!name?'Введи название работы.':D.workTypes.some(x=>[x.name,...(x.aliases||[])].some(n=>wk(n)===wk(name)))?'Такая работа уже есть в прайсе.':receiptCodeProblem(code);
+    if(!error && raw && (!/^\d+(?:\.\d{1,2})?$/.test(raw) || !Number.isSafeInteger(Math.round(+raw*100)))) error='Укажи цену числом, не более двух знаков после запятой.';
+    if(!error && d.anchor && !D.workTypes.includes(d.anchor)) error='Строка, рядом с которой ты вставляешь работу, изменилась. Открой вставку заново.';
+    if(!error && d.anchor && wpPackagesOn(d.anchor)!==wpPackagesOn({name})) error=wpPackagesOn(d.anchor)?'В этом разделе можно вставить только состав «Плановое ТО».':'Состав «Плановое ТО» добавляется в отдельный раздел. Вставь его рядом с другим составом.';
+    const id=d.anchor?wpGroupFor(d.anchor)?.id:a.draftGroup?.value ?? d.groupId;
+    const group=wpGroups().find(g=>g.id===id);
+    if(!error && id && !group)error='Группа уже не существует. Открой добавление заново.';
+    if(!error && group && wpPackagesOn({name}))error='Этот состав относится к встроенной группе «Плановое ТО». Выбери «Без группы».';
+    const alert=f.querySelector('[role=alert]');
+    if(error){alert.hidden=false;alert.textContent=error;return;}
+    wpMaterializeGroups();
+    const rows=wpBaseRows(D.workTypes.map((wt,i)=>({wt,i,st:workStat(wt)})));
+    const pos=d.anchor?rows.findIndex(r=>r.wt===d.anchor)+(d.side>0?1:0):rows.length;
+    const order=rows.map(r=>wk(r.wt.name));
+    order.splice(pos,0,wk(name));
+    D.cfg.wpOrder=order;
+    D.workTypes.push({id:uid('wp'),name,price:raw?+raw:null,own:true,...(code?{receiptCode:code}:{}),...(group?{workGroupId:group.id}:{})});
+    if(wpPackagesOn({name})) ui.wpPackages=true;
+    wpGroupReveal(group?.id);
+    ui.wpDraft=null;
+    if(changed('Добавлена работа в прайс')===false)return;
+    const el=$('#wp-n-'+(D.workTypes.length-1));
+    el?.scrollIntoView({block:'nearest',inline:'nearest'});
+    toast('Работа добавлена в прайс');
+  });
+
+
+  /* Прежние категории используются только для выделения групп прайса. */
+  const wpWord = w => '(?:^|[^а-яa-z0-9])(?:' + w + ')(?:$|[^а-яa-z0-9])';
+  const wpRule = (...a) => new RegExp(a.join('|'));
+  const wpLegacyRules = [
+   [12, wpRule('диагност|осмотр|дымогенер|эндоскоп|компьютерн|замер компресс|проверк[аи] компресс|поиск неиспр')],
+   [1, wpRule('выхлоп|глушит|резонатор|гофр|при[её]?мн(ая|ой|ую) труб|примн|приемн|приёмн|обманк|катализ|лямбд|кислородн|пламегас|пламягас|паук')],
+   [5, wpRule('сцеплен', wpWord('кпп'), 'акпп|мкпп|коробк|кулис|выбор[а]? передач|вариатор|маховик|выжимн|первичн|вторичн|синхрон|селектор|переключени[яе] передач|вертолет')],
+   [6, wpRule('шрус|гранат|полуос|кардан|редуктор|раздат|дифференц|подвесн(ой|ого) подшип|крестовин|привод(?! ремн)|haldex|муфт|ступичн(ая|ой|ую) гайк')],
+   [2, wpRule('тормоз|торм\\.|колод|суппорт|барабан', wpWord('abs|абс'), 'стояноч|ручник|прокачк|вакуумн', wpWord('диск(а|и|ов)?'), 'дисков')],
+   [4, wpRule('рулев|рейк', wpWord('гур'), 'наконечник|тяг[аи] рул|насос гур')],
+   [3, wpRule('амортиз|рычаг|сайлент|стабилиз|шаров|ступиц|ступичн|пружин|стойк|стоек|балк|подвеск|ходов|развал|сход|отбойник|подрамник|рессор|опорн')],
+   [7, wpRule('охлажд|охдажд|радиатор|помп|патруб|термостат|антифриз|тосол', wpWord('ож|сож'), 'печк|отопит|расширит|вентилятор|кондиц|испарит|фреон|кипит')],
+   [8, wpRule('топлив|форсун|тнвд|дроссел|карбюр|егр', wpWord('egr|рхх'), 'инжект|бензонас|рамп[аеуы]|регулятор давлен|адсорб|свеч|катушк|зажиган|трамбл|высоковольт|бронепровод', wpWord('вв'), 'холост|педал[ьи] (газа|акселер)|бак|гбо|топлипровод|горловин', wpWord('рдт'), 'регулятор хх')],
+   [9, wpRule('генерат|стартер|датчик', wpWord('акб'), 'аккумул|фар[аыу]?(?:$|[^а-я])|предохран|разъ[её]м|проводк|фонар|электр|ламп|омыват|стеклоподъ|стеклоочист|дворник|реле|блок[а]? управлен|сигнал|клаксон|подсветк|габарит|магнитол|кнопк|поворотник|противотуман|свет', wpWord('птф'))],
+   [0, wpRule('грм|гбц|маслонасос|масл\\. насос|раскокс|капиталк')],
+   [11, wpRule(wpWord('то'), 'техобслуж|техническ(ое|ого) обслуж|масл|фильтр|доливк|долить|уровн|смазк')],
+   [10, wpRule('бампер|кузов|свар|арматур|рихтов|защит|капот|двер|зеркал|подкрыл|брызгов|порог|крыл[оа]|молдинг|багажник|замок|петл|ручк|стекл[оа]|лобов|покраск|антикор|салон(?!н)|металл|фаркоп|сиден|панел')],
+   [0, wpRule(wpWord('двс'), 'двигат|мотор|грм|ремен|гбц|клапан|сальник|прокладк|поддон|коленв|распредв|раскокс|цеп[ьи]|ремень|ремн|ролик|шкив|турбин|интеркул|коллектор|картер|квкг|фаз[аы]|компресси|vvt|блок|поршн|кольц|вкладыш|подушк|опор[аы] двиг|гидрокомп|толкат|натяжит|маслонасос|капиталк|шатун|расточк|гильз|фрезеровк|заглушк')],
+  ];
+  function wpLegacyAuto(name) { const s=(name||'').toLowerCase().replace(/ё/g,'е'); for (const [i,re] of wpLegacyRules) if (re.test(s)) return i; return 13; }
+  function wpLegacyTitle(name) {
+    if (/^(замена масла в двс|масло в двс - замена)$/i.test(name)) return 'Замена моторного масла';
+    if (/^(натяжной ролик ремня кондиционера|ролик натяжителя ремня кондиционера) - замена$/i.test(name)) return 'Замена натяжного ролика ремня кондиционера';
+    return name;
+  }
+  function wpLegacyCategory(name) {
+    const n = wk(name);
+    if (servicePackage(name) || wpLegacyTitle(name) === 'Замена моторного масла') return 'n11';
+    if (/диагност|осмотр/.test(n)) return null;
+    if (/грм/.test(n)) return 'timing';
+    if (/ремен|ремн|ремень|ролик|натяжител/.test(n) && /генератор|кондиционер|поликлин|приводн|навесн|вспомогател|гур/.test(n)) return 'accessory';
+    if (/кондицион|испарител|фреон|хладагент/.test(n)) return 'airConditioning';
+    if (/отопител|отоплен|печк/.test(n)) return 'climate';
+    if (/охлажд|термостат|антифриз|помп|водяно[йг].*насос|верхний патрубок радиатора/.test(n)) return 'cooling';
+    if (/^(замена )?(натяжн[а-я]* )?ролик[аи]?( - замена)?$/.test(n)) return 'n13';
+    return null;
+  }
+  function wpLegacyTransmission(name, oldId) {
+    const n = wk(name);
+    if (/диагност|осмотр/.test(n)) return 'n12';
+    if (/сцеплен/.test(n)) {
+      if (/цилиндр|трос|жидкост|прокач|педал|гидропривод|шланг/.test(n)) return 'clutchControl';
+      if (/замен/.test(n)) return 'clutch';
+      return 'n13';
+    }
+    if (/раздат|редуктор|дифференциал/.test(n)) return 'finalDrive';
+    if (oldId === 'n5') return 'gearbox';
+    if (/шрус|гранат|полуос|привод|кардан|крестовин|подвесн/.test(n)) return 'shafts';
+    return 'n13';
+  }
+  function wpLegacyGroupFor(wt) {
+    const name=wt.name, groups=wpGroups(), catalog=D.cfg.workCatalog, nodes=catalog?.nodes || {};
+    const ref=value=>groups.find(g=>g.id==='legacy-wg:'+value || g.name===value);
+    const category=wpLegacyCategory(name), assigned=ref(wt.node)?.id.slice(10);
+    if (nodes.gearbox) {
+      const oldId = assigned || (!category && 'n' + wpLegacyAuto(name));
+      if (oldId === 'n5' || oldId === 'n6') {
+        const key = wpLegacyTransmission(name, oldId);
+        return nodes[key] || key;
+      }
+    }
+    if (catalog?.splitNodes) {
+      if ((!assigned || assigned === 'n5') && /раздаточн|раздатк/i.test(name)) return 'n6';
+      if (assigned === 'n7' || (!assigned && !category && wpLegacyAuto(name) === 7)) {
+        if (/вентиляции картера/i.test(name)) return 'n0';
+        if (nodes[category]) return nodes[category];
+        if (/радиатор.*маслян|маслян.*радиатор/i.test(name)) return 'n13';
+        if (/бач[ое]к|бачка|ож|тосол|охлажд|термостат|антифриз|помп/i.test(name)) return nodes.cooling;
+        return 'n13';
+      }
+    }
+    return assigned || (catalog && ref(nodes[category] || category)?.id.slice(10)) ||
+      ref('n'+wpLegacyAuto(name))?.id.slice(10) || 'n13';
+  }
+  function wpAnyGroupOpen(groups,hasPackages) {
+    return (hasPackages && !!ui.wpPackages) || groups.some(g=>ui.wpGroupOpen?.has(g.id));
+  }
+  function wpGroups() {
+    if(Array.isArray(D.cfg.wpGroups)) return D.cfg.wpGroups;
+    const seen=new Set(), out=[];
+    for(const n of Array.isArray(D.cfg.nodes)?D.cfg.nodes:[]) {
+      if(!n || typeof n.id!=='string' || typeof n.name!=='string' || !n.name.trim() || seen.has(n.id)) continue;
+      seen.add(n.id);out.push({id:'legacy-wg:'+n.id,name:n.name});
+    }
+    return out;
+  }
+  function wpGroupFor(wt,groups=wpGroups()) {
+    if(wpPackagesOn(wt)||!groups.length)return null;
+    const id=Array.isArray(D.cfg.wpGroups)?wt.workGroupId:'legacy-wg:'+wpLegacyGroupFor(wt);
+    return groups.find(g=>g.id===id) || null;
+  }
+  function wpMaterializeGroups() {
+    if(Array.isArray(D.cfg.wpGroups))return;
+    const groups=wpGroups();
+    for(const wt of D.workTypes) {
+      const g=wpGroupFor(wt,groups);
+      if(g)wt.workGroupId=g.id;
+    }
+    D.cfg.wpGroups=groups;
+  }
+  function wpCatalogMergeGuard(base,mine,theirs) {
+    const grouping=d=>[d.cfg?.wpGroups ?? null,d.cfg?.wpOrder ?? null,
+      (d.workTypes||[]).filter(w=>w.workGroupId).map(w=>[w.id??w.name,w.workGroupId])];
+    const catalog=d=>[d.workTypes||[],d.cfg?.wpDeleted||[],grouping(d)];
+    const b=catalog(base),m=catalog(mine),t=catalog(theirs);
+    if((!sameCloudData(m[2],b[2]) || !sameCloudData(t[2],b[2])) &&
+        !sameCloudData(m,b) && !sameCloudData(t,b) && !sameCloudData(m,t))
+      throw new Error('Прайс работ изменён на двух устройствах. Не объединяю правки автоматически, чтобы не потерять работы или группы.');
+  }
+  function wpGroupPicker(selected, index=null) {
+    selected=selected || '';
+    const options=[{id:'',name:'Без группы'},...wpGroups()];
+    const id=index==null?'wp-draft-groups':'wp-row-groups';
+    const name=options.find(g=>g.id===selected)?.name || 'Без группы';
+    return `<div class="wp-group-select"><span class="muted small">Группа</span>
+      ${index==null?`<input type="hidden" name="draftGroup" value="${esc(selected)}">`:''}
+      <button type="button" class="chip wp-group-trigger" aria-label="${index==null?'Группа новой работы':'Группа работы'}: ${esc(name)}" aria-haspopup="menu" aria-controls="${id}" aria-expanded="false"><span>${esc(name)}</span><span aria-hidden="true">▾</span></button>
+      <div id="${id}" class="order-month-menu wp-group-menu" role="menu" aria-label="Выбор группы" ${index==null?'':`data-wpg-index="${index}"`} hidden>
+      ${options.map(g=>`<button type="button" role="menuitemradio" tabindex="-1" aria-checked="${g.id===selected}" data-wpg-value="${esc(g.id)}">${esc(g.name)}</button>`).join('')}
+      </div></div>`;
+  }
+  function wpGroupSelect(row,i) {
+    if(!wpGroups().length || wpPackagesOn(row)) return '';
+    return wpGroupPicker(wpGroupFor(row)?.id,i);
+  }
+  function wpPositionGroupPicker(menu) {
+    if(!menu) return;
+    const r=menu.previousElementSibling.getBoundingClientRect();
+    const w=document.documentElement.clientWidth;
+    const below=innerHeight-r.bottom-14, above=r.top-14;
+    const up=below<160 && above>below;
+    menu.style.left=Math.max(6,Math.min(r.left,w-menu.offsetWidth-6))+'px';
+    menu.style.maxHeight=Math.max(0,Math.min(320,up?above:below))+'px';
+    menu.style.top=(up?r.top-6-menu.offsetHeight:r.bottom+6)+'px';
+  }
+  function wpCloseGroupPicker(focus=false) {
+    const menu=$('.wp-group-menu:not([hidden])');
+    if(!menu)return;
+    const trigger=menu.previousElementSibling;
+    menu.hidden=true;trigger.setAttribute('aria-expanded','false');
+    if(focus)trigger.focus({preventScroll:true});
+  }
+  function wpOpenGroupPicker(trigger) {
+    wpCloseGroupPicker();
+    const menu=trigger.nextElementSibling;
+    menu.hidden=false;trigger.setAttribute('aria-expanded','true');
+    wpPositionGroupPicker(menu);
+    menu.querySelector('[aria-checked="true"]')?.focus({preventScroll:true});
+    menu.querySelector('[aria-checked="true"]')?.scrollIntoView({block:'nearest'});
+  }
+  for(const type of ['scroll','resize'])window.addEventListener(type,()=>wpPositionGroupPicker($('.wp-group-menu:not([hidden])')),true);
+  document.addEventListener('focusin',e=>{if(!e.target.closest('.wp-group-select'))wpCloseGroupPicker();});
+  document.addEventListener('click',e=>{
+    const trigger=e.target.closest('.wp-group-trigger'), item=e.target.closest('[data-wpg-value]');
+    if(trigger) {
+      if(trigger.getAttribute('aria-expanded')==='true')wpCloseGroupPicker(true);else wpOpenGroupPicker(trigger);
+    } else if(item) {
+      const menu=item.parentElement, trigger=menu.previousElementSibling, value=item.dataset.wpgValue;
+      wpCloseGroupPicker(true);
+      if(menu.dataset.wpgIndex!=null)wpGroupMove(+menu.dataset.wpgIndex,value);
+      else {
+        const input=trigger.parentElement.querySelector('[name="draftGroup"]');
+        input.value=value;
+        ui.wpDraft.groupId=value;
+        trigger.firstElementChild.textContent=item.textContent;
+        trigger.setAttribute('aria-label','Группа новой работы: '+item.textContent);
+        menu.querySelectorAll('button').forEach(b=>b.setAttribute('aria-checked',String(b===item)));
+      }
+    } else if(!e.target.closest('.wp-group-menu'))wpCloseGroupPicker();
+  });
+  document.addEventListener('keydown',e=>{
+    if(e.target.matches('.wp-group-trigger') && ['ArrowDown','ArrowUp'].includes(e.key)) {
+      e.preventDefault();wpOpenGroupPicker(e.target);return;
+    }
+    const menu=e.target.closest('.wp-group-menu');
+    if(!menu)return;
+    if(e.key==='Escape'||e.key==='Tab') {
+      if(e.key==='Escape')e.preventDefault();
+      wpCloseGroupPicker(true);return;
+    }
+    const items=[...menu.children],i=items.indexOf(e.target);
+    const next={Home:0,End:items.length-1,ArrowDown:(i+1)%items.length,ArrowUp:(i+items.length-1)%items.length};
+    if(e.key in next){e.preventDefault();items[next[e.key]].focus();}
+  });
+  function wpGroupManager() {
+    if(!ui.wpGroupManage || isRO())return '';
+    const counts=new Map();
+    D.workTypes.forEach(w=>{const g=wpGroupFor(w);if(g)counts.set(g.id,(counts.get(g.id)||0)+1);});
+    const groups=wpGroups();
+    const editing=ui.wpGroupEdit?.id;
+    return `<section class="wp-group-manager" id="wp-group-manager" aria-label="Управление группами">
+      <div class="toolbar wp-group-manager-top"><button type="button" class="btn ghost" data-act="wp-group-manage">‹ К прайсу</button><button type="button" class="btn" data-act="wp-group-add">+ Группа</button></div>
+      ${ui.wpGroupEdit && !editing?wpGroupEditor():''}
+      ${groups.length ? `<div class="scroll"><table class="tbl wp-manager-table">
+        <colgroup><col><col class="wp-manager-actions-col"></colgroup>
+        <thead><tr><th scope="col">Группа</th><th scope="col">Действия</th></tr></thead>
+        <tbody>${groups.map(g=>`<tr class="wp-group-item">
+        <td class="wp-group-item-name">${esc(g.name)} <small class="muted">(${counts.get(g.id)||0})</small></td>
+        <td class="wp-group-item-act"><div><button type="button" class="link small" data-act="wp-group-edit" data-id="${esc(g.id)}">Переименовать</button>
+        <button type="button" class="link small muted" data-act="wp-group-remove-ask" data-id="${esc(g.id)}">Удалить</button></div></td>
+        </tr>${editing===g.id?`<tr class="wp-manager-edit-row"><td colspan="2">${wpGroupEditor()}</td></tr>`:''}`).join('')}</tbody></table></div>` : '<p class="muted small">Своих групп пока нет.</p>'}
+    </section>`;
+  }
+  function wpGroupEditor() {
+    const d=ui.wpGroupEdit;
+    if(!d)return '';
+    const g=wpGroups().find(x=>x.id===d.id);
+    if(d.remove && g)return `<div id="wp-group-editor" class="wp-group-editor"><b>Удалить группу «${esc(g.name)}»?</b>
+      <span class="muted small">Работы останутся в прайсе, только без группы.</span>
+      <div class="actions"><button type="button" class="btn small danger" data-act="wp-group-remove">Удалить только группу</button><button type="button" class="btn small ghost" data-act="wp-group-cancel">Отмена</button></div></div>`;
+    return `<form id="wp-group-editor" class="wp-group-editor">
+      <label class="f">Название группы<input id="wp-group-name" name="groupName" maxlength="64" required placeholder="Например, Тормоза" value="${esc(g?.name || '')}"></label>
+      <div class="actions"><button type="submit" class="btn small primary">${g?'Сохранить':'Создать группу'}</button><button type="button" class="btn small ghost" data-act="wp-group-cancel">Отмена</button></div>
+      <small class="neg" role="alert" hidden></small></form>`;
+  }
+  function wpGroupForm(id,remove=false) {
+    if(isRO() || ui.wpDraft || !ui.wpGroupManage) return;
+    if(id&&!wpGroups().some(g=>g.id===id)) return;
+    ui.wpGroupEdit={id,remove};ui.wpMenu=null;render();
+    $('#wp-group-editor')?.scrollIntoView({block:'nearest'});
+    if(!remove) $('#wp-group-name')?.focus({preventScroll:true});
+  }
+  function wpGroupReveal(id) {
+    if(!id)return;
+    (ui.wpGroupOpen ||= new Set()).add(id);
+    return id;
+  }
+  function wpGroupJump(id) {
+    [...document.querySelectorAll('button[data-act="wp-group-toggle"]')].find(x=>x.dataset.id===id)?.scrollIntoView({block:'nearest',inline:'nearest'});
+  }
+  function wpGroupMove(i,value) {
+    if(isRO()||ui.wpDraft)return;
+    const wt=D.workTypes[i], g=wpGroups().find(x=>x.id===value);
+    if(!wt||wpPackagesOn(wt)||(value&&!g)||(wpGroupFor(wt)?.id||'')===value)return;
+    wpMaterializeGroups();
+    if(g)wt.workGroupId=g.id;else delete wt.workGroupId;
+    ui.wpMenu=null;wpGroupReveal(g?.id);
+    if(changed(g?'Работа перенесена в группу':'Работа убрана из группы')===false)return;
+    if(g)wpGroupJump(g.id);else $('#wp-n-'+i)?.scrollIntoView({block:'nearest',inline:'nearest'});
+  }
+  function wpGroupHTML(g,rows,renderRow) {
+    const open=!!ui.wpGroupOpen?.has(g.id);
+    const title=g.name+' ('+rows.length+')';
+    const id=esc(g.id), label=esc((open?'Свернуть группу: ':'Развернуть группу: ')+g.name);
+    return `<tr class="wp-group-head"><td data-wp-span colspan="${wpSpan()}" data-act="wp-group-toggle" data-id="${id}">
+      <button type="button" class="link wp-group-toggle-area" data-act="wp-group-toggle" data-id="${id}" aria-label="${label}" aria-expanded="${open}"><span class="wp-group-arrow" aria-hidden="true">${open?'▾':'▸'}</span><span class="wp-group-caption">${esc(title)}</span></button>
+      </td></tr>
+      ${open ? `${!rows.length?`<tr class="wp-group-actions"><td data-wp-span colspan="${wpSpan()}"><span class="muted small">Пока нет работ</span></td></tr>`:''}${rows.map(renderRow).join('')}` : ''}`;
+  }
+  function wpGroupLayout(base,sorted,groups,q,renderRow) {
+    const sets = new Map(groups.map(g=>[g.id,[]])), root=[];
+    for(const row of sorted) {
+      const g=wpGroupFor(row.wt);
+      if(g)sets.get(g.id).push(row);else root.push(row);
+    }
+    const seen=new Set(), out=[];
+    const append=g=>{
+      if(seen.has(g.id))return;
+      seen.add(g.id);
+      if(!q||sets.get(g.id).length||wk(g.name).includes(q))out.push(wpGroupHTML(g,sets.get(g.id),renderRow,q));
+    };
+    groups.forEach(append);
+    for(const row of base) {
+      const g=wpGroupFor(row.wt);
+      if(g)append(g);else out.push(renderRow(root.shift()));
+    }
+    groups.forEach(append);
+    return out.join('');
+  }
+  document.addEventListener('submit',e=>{
+    const f=e.target;
+    if(f.id!=='wp-group-editor')return;
+    e.preventDefault();
+    if(isRO()||!ui.wpGroupEdit)return;
+    const g=wpGroups().find(x=>x.id===ui.wpGroupEdit.id);
+    if(ui.wpGroupEdit.id&&!g)return;
+    const name=f.elements.groupName.value.trim().replace(/\s+/g,' '), key=wk(name), alert=f.querySelector('[role=alert]');
+    if(!key||wpGroups().some(x=>x.id!==g?.id && wk(x.name)===key) || /^плановое то(?:$|\s*·)/.test(key)){
+      alert.hidden=false;alert.textContent=!key?'Введи название группы.':'Группа с таким названием уже есть.';return;
+    }
+    const id=g?.id || uid('wg');
+    wpMaterializeGroups();
+    if(g)wpGroups().find(x=>x.id===id).name=name;else D.cfg.wpGroups.push({id,name});
+    ui.wpGroupEdit=null;
+    if(changed(g?'Группа работ переименована':'Создана группа работ')!==false) {
+      toast(g?'Группа переименована':'Группа создана');
+    }
+  });
   function priceListHTML() {
-    const q = wk(ui.wpq || ''), words = q.split(' ').filter(Boolean);
+    const q = wk(ui.wpq || '');
     const all = D.workTypes.map((wt, i) => ({ wt, i, st: workStat(wt) }));
-    const list = all.filter(x => qVars(q).some(qq => qq.split(' ').filter(Boolean).every(w => wk([x.wt.name].concat(x.wt.aliases || []).join(' ')).includes(w))))
-      .sort((a, b) => b.st.count - a.st.count || a.wt.name.localeCompare(b.wt.name, 'ru'));
-    const packages = D.cfg.workCatalog ? list.filter(x => servicePackage(x.wt.name)) : [];
-    const firstPackage = packages[0];
-    const pinned = new Set(packages);
-    const ordinary = list.filter(x => !pinned.has(x));
-    const diagnostics = ordinary.find(x => wk(x.wt.name) === 'диагностика');
-    const visible = [
-      ...(firstPackage ? [firstPackage] : []),
-      ...(diagnostics ? [diagnostics] : []),
-      ...ordinary.filter(x => x !== diagnostics)
-    ];
+    const groups = wpGroups(), matches = x=>qVars(q).some(qq=>qq.split(' ').filter(Boolean).every(w=>wk([x.wt.name,wpGroupFor(x.wt)?.name || ''].concat(x.wt.aliases||[]).join(' ')).includes(w)));
+    const base=wpBaseRows(all).filter(matches), list=wpSortRows(base);
+    const flat=!!q || !!ui.wpSort;
+    const packages=list.filter(x=>wpPackagesOn(x.wt)), ordinary=list.filter(x=>!wpPackagesOn(x.wt));
+    const baseOrdinary=base.filter(x=>!wpPackagesOn(x.wt));
+    const draft = ui.wpDraft;
     const lim = Infinity, priced = all.filter(x => x.wt.price).length;
-    const fill = all.filter(x => !x.wt.price && x.st.typ);
+    const canToggleGroups=groups.length>0 || packages.length>0;
+    const anyGroupOpen=!flat && wpAnyGroupOpen(groups,packages.length>0);
     const M = ui.wpMerge;
     const head = `<div class="block-head wp-head" role="button" tabindex="0" aria-expanded="${!!ui.wpOpen}" data-act="wp-toggle"><h3><span class="arr" aria-hidden="true">${ui.wpOpen ? '▾' : '▸'}</span> Прайс работ</h3><span class="muted small">${all.length} ${plural(all.length, 'работа', 'работы', 'работ')}, с ценой ${priced}</span></div>`;
     if (!ui.wpOpen) return `<section class="block">${head}</section>`;
+    if (ui.wpGroupManage && !isRO()) return `<section class="block">${head}${wpGroupManager()}</section>`;
     return `<section class="block">${head}
-      <div class="toolbar"><input id="wpq" class="search" type="search" placeholder="Поиск работы" value="${esc(ui.wpq || '')}" data-act="wp-search" autocomplete="off">
-        <button class="btn" data-act="wp-add">+ Работа</button>${fill.length ? `<button class="btn" data-act="${ui.wpFill ? 'wp-fill-close' : 'wp-fill-open'}">${ui.wpFill ? 'Скрыть цены из истории' : 'Цены из истории'}</button>` : ''}</div>
-      ${ui.wpFill ? `<div class="note" style="display:grid;gap:8px"><div><b>Цены из истории нарядов — для ознакомления.</b> Для работ без цены в прайсе — сколько ты обычно брал (средняя по нарядам, округлена до 50 ₽). В прайс ничего не ставится.</div>
-        <input id="wfq" class="search" type="search" placeholder="Поиск в этом списке" value="${esc(ui.wpFill.q || '')}" data-act="wf-search" autocomplete="off">
-        <div class="scroll" style="max-height:340px"><table class="tbl"><thead><tr><th>Работа</th><th class="r">Делали</th><th class="r">Обычно брали</th></tr></thead><tbody>
-        ${fill.filter(x => (ui.wpFill.q || '').trim() ? wk(ui.wpFill.q).split(' ').filter(Boolean).every(w => wk(x.wt.name).includes(w)) : true).map(x => `<tr><td>${esc(x.wt.name)}</td><td class="r">${x.st.count}</td><td class="r">${rub(x.st.typ)}</td></tr>`).join('')}
-        </tbody></table></div><div class="actions"><button class="btn ghost" data-act="wp-fill-close">Закрыть</button></div></div>` : ''}
+      <div class="toolbar"><input id="wpq" class="search" type="search" placeholder="Поиск работы" value="${esc(ui.wpq || '')}" data-act="wp-search" autocomplete="off"${draft ? ' disabled' : ''}>
+        <button class="btn" data-act="wp-add">+ Работа</button>${!isRO() ? `<button type="button" class="btn" data-act="wp-group-manage" aria-expanded="${!!ui.wpGroupManage}">Группы</button>` : ''}${canToggleGroups ? `<button type="button" class="btn" data-act="wp-groups-toggle-all"${flat ? ' title="Вернуться к группам и сбросить поиск и сортировку"' : ''}${draft ? ' disabled' : ''}><span>${anyGroupOpen ? 'Свернуть группы' : 'Развернуть группы'}</span><span class="wp-bulk-size" aria-hidden="true">Развернуть группы</span></button>` : ''}</div>
       ${M ? `<div class="note"><span>Работа «${esc(M.to)}» уже есть в прайсе. Объединить с ней «${esc(D.workTypes[M.from].name)}»? Старые наряды не меняются, просто в прайсе останется одна строка.</span>
         <div class="actions"><button class="btn small primary" data-act="wp-merge-yes">Объединить</button><button class="btn small ghost" data-act="wp-merge-no">Отмена</button></div></div>` : ''}
-      ${list.length ? `<div class="scroll"><table class="tbl wp"><thead><tr><th>Работа</th><th class="wp-value">Код для чека</th><th class="wp-value">Цена, ₽</th><th>Делали</th><th>Обычно брали</th><th></th></tr></thead><tbody>
-        ${visible.slice(0, lim).map(row => {
-          const renderRow = ({ wt, i, st }) => `<tr${wt.isNew ? ' class="wp-new"' : ''}><td><input id="wp-n-${i}" value="${esc(wt.name)}" data-wp="${i}" data-k="name" aria-label="Название работы"></td>
-          <td class="wp-value"><input data-wp="${i}" data-k="receiptCode" aria-label="Код для чека" inputmode="numeric" value="${esc(wt.receiptCode || '')}"></td>
+      ${list.length || draft || (!flat && groups.length) ? `<div class="scroll wp-scroll"><table class="tbl wp"><thead><tr>${wpColumns.map(([k,l])=>wpColumnHTML(k,l)).join('')}<th></th></tr></thead><tbody>
+        ${(() => {
+          const renderRow = ({ wt, i }) => {
+            const menu=ui.wpMenu===wt && !draft;
+            const pencil=where=>`<button type="button" class="x wp-pencil wp-pencil-${where}" data-act="wp-insert-menu" data-i="${i}" aria-label="Действия с работой" title="Действия с работой" aria-expanded="${menu}" aria-controls="wp-menu-${i}"${draft?' disabled':''}><svg viewBox="3 2 18 20" width="9" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L20 8l-4-4L4 16v4zM14 6l4 4"/></svg></button>`;
+            const form=draft?.anchor===wt ? wpDraftHTML(draft) : '';
+            return `${form && draft.side<0?form:''}<tr class="wp-record${wt.isNew?' wp-new':''}${menu?' wp-record-open':''}" aria-label="Действия рядом с «${esc(wt.name)}»"><td class="wp-value wp-code-cell"><div class="wp-code-tools">${pencil('mobile')}<input data-wp="${i}" data-k="receiptCode" aria-label="Код для чека" placeholder=" " inputmode="numeric" value="${esc(wt.receiptCode || '')}"></div></td><td class="wp-name-cell"><input id="wp-n-${i}" value="${esc(wt.name)}" data-wp="${i}" data-k="name" aria-label="Название работы"></td>
           <td class="wp-value"><input id="wp-p-${i}" value="${esc(nv(wt.price))}" data-wp="${i}" data-k="price" inputmode="decimal" aria-label="Цена"></td>
-          <td class="wp-count">${st.count || '<span class="muted">—</span>'}</td><td class="r">${st.typ ? `<button class="link small" data-act="wp-use" data-i="${i}" title="Поставить эту цену">${rub(st.typ)}</button>` : '<span class="muted">—</span>'}</td>
-          <td><button class="x" data-act="wp-del" data-i="${i}" aria-label="Удалить из прайса">×</button></td></tr>`;
-          if (row !== firstPackage) return renderRow(row);
-          return `<tr><td colspan="6"><button class="link" data-act="wp-packages" aria-expanded="${!!ui.wpPackages}">${ui.wpPackages ? '▾' : '▸'} Плановое ТО · составы (${packages.length})</button></td></tr>` + (ui.wpPackages ? packages.map(renderRow).join('') : '');
-        }).join('')}
-        </tbody></table></div>${list.length > lim ? `<button class="btn wide" data-act="wp-more">Показать ещё (${list.length - lim})</button>` : ''}` : '<p class="muted">Ничего не нашлось.</p>'}
+          <td class="wp-delete-cell">${pencil('desktop')}</td></tr>${menu?`<tr id="wp-menu-${i}" class="wp-menu-row"><td class="wp-menu-cell" data-wp-span colspan="${wpSpan()}"><div class="wp-menu-body"><button type="button" class="btn small" data-act="wp-insert" data-i="${i}" data-side="-1">Вставить выше</button><button type="button" class="btn small" data-act="wp-insert" data-i="${i}" data-side="1">Вставить ниже</button>${wpGroupSelect(wt,i)}<div class="wp-menu-delete"><button type="button" class="x" data-act="wp-del" data-i="${i}" aria-label="Удалить из прайса">×</button></div></div></td></tr>`:''}${form&&draft.side>0?form:''}`;
+          };
+          if(flat)return list.map(renderRow).join('');
+          const builtin=packages.length ? `<tr><td class="wp-package-hit" data-wp-span colspan="${wpSpan()}" data-act="wp-packages"><button class="link" data-act="wp-packages" aria-expanded="${!!ui.wpPackages}">${ui.wpPackages ? '▾' : '▸'} Плановое ТО · составы (${packages.length})</button></td></tr>` + (ui.wpPackages ? packages.map(renderRow).join('') : '') : '';
+          return builtin+wpGroupLayout(baseOrdinary,ordinary,groups,q,renderRow);
+        })()}
+        ${draft && (!draft.anchor || !list.some(x=>x.wt===draft.anchor))  ? wpDraftHTML(draft) : ''}
+</tbody></table></div>${list.length > lim ? `<button class="btn wide" data-act="wp-more">Показать ещё (${list.length - lim})</button>` : ''}` : '<p class="muted">Ничего не нашлось.</p>'}
       <p class="muted small">Цена из прайса сама подставляется в наряд, когда выбираешь работу. Новые работы из нарядов программа предлагает добавить сюда после сохранения наряда.</p>
     </section>`;
   }
@@ -9677,15 +10175,75 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       case 'undo': histGo(-1); break;
       case 'redo': histGo(1); break;
       case 'xq-all': ui.xqAll = !!b.dataset.k; render(); break;
-      case 'wp-add': D.workTypes.unshift({ name: 'Новая работа', price: null, own: true }); ui.wpq = ''; changed(); setTimeout(() => { const t = $('#wp-n-0'); if (t) { t.focus(); t.select(); } }, 50); break;
-      case 'wp-del': { const wt = D.workTypes[+b.dataset.i]; if (!wt) break; D.workTypes.splice(+b.dataset.i, 1); D.cfg.wpDeleted = (D.cfg.wpDeleted || []).concat(wk(wt.name)); toast('«' + wt.name + '» убрана из прайса'); changed(); break; }
-      case 'wp-use': { const wt = D.workTypes[+b.dataset.i]; const st = wt && workStat(wt); if (st && st.typ) { wt.price = st.typ; wpTouch(wt); toast('Цена ' + rub(st.typ) + ' поставлена'); changed(); } break; }
+      case 'wp-group-manage': {
+        if(isRO()||ui.wpDraft)break;
+        ui.wpGroupManage=!ui.wpGroupManage;ui.wpGroupEdit=null;ui.wpMenu=null;render();
+        $('[data-act="wp-group-manage"]')?.focus({preventScroll:true});
+        break;
+      }
+      case 'wp-group-add': wpGroupForm(null); break;
+      case 'wp-group-edit': wpGroupForm(b.dataset.id); break;
+      case 'wp-group-cancel': ui.wpGroupEdit=null;render();break;
+      case 'wp-group-remove-ask': wpGroupForm(b.dataset.id,true);break;
+      case 'wp-group-remove': {
+        const d=ui.wpGroupEdit, id=d?.id;
+        if(!d?.remove || isRO() || !wpGroups().some(g=>g.id===id))break;
+        wpMaterializeGroups();
+        D.cfg.wpGroups=wpGroups().filter(g=>g.id!==id);
+        D.workTypes.forEach(w=>{if(w.workGroupId===id)delete w.workGroupId;});
+        ui.wpGroupOpen?.delete(id);ui.wpGroupEdit=null;
+        if(changed('Группа удалена, работы оставлены в прайсе')!==false)toast('Группа удалена, работы остались в прайсе');
+        break;
+      }
+      case 'wp-groups-toggle-all': {
+        if(ui.wpDraft || (ui.wpGroupManage && !isRO()))break;
+        const groups=wpGroups(), hasPackages=D.workTypes.some(wpPackagesOn);
+        const flat=!!wk(ui.wpq || '') || !!ui.wpSort;
+        const open=flat || !wpAnyGroupOpen(groups,hasPackages);
+        if(flat){ui.wpq='';ui.wpSort=null;}
+        ui.wpPackages=open && hasPackages;
+        ui.wpGroupOpen=new Set(open ? groups.map(g=>g.id) : []);
+        ui.wpMenu=null;
+        render();
+        $('[data-act="wp-groups-toggle-all"]')?.focus({preventScroll:true});
+        break;
+      }
+      case 'wp-group-toggle': {
+        if(ui.wpDraft) break;
+        const id=b.dataset.id, open=(ui.wpGroupOpen ||= new Set());
+        if(open.has(id))open.delete(id);else open.add(id);
+        ui.wpMenu=null;render();break;
+      }
+      case 'wp-add': wpStartDraft(null,0); break;
+      case 'wp-insert-menu': {
+        const row=D.workTypes[+b.dataset.i];
+        if(!row || ui.wpDraft || !b.classList.contains('wp-pencil'))break;
+        const pencil=b.classList.contains('wp-pencil') ? '.'+[...b.classList].find(c=>c.startsWith('wp-pencil-'))+'[data-i="'+b.dataset.i+'"]' : '';
+        ui.wpMenu=ui.wpMenu===row?null:row; render();
+        if(pencil)$(pencil)?.focus({preventScroll:true});
+        break;
+      }
+      case 'wp-insert': wpStartDraft(D.workTypes[+b.dataset.i],+b.dataset.side); break;
+      case 'wp-insert-cancel': {
+        const d=ui.wpDraft; if(!d) break;
+        ui.wpDraft=null; ui.wpSort=d.sort; ui.wpq=d.q; render(); break;
+      }
+      case 'wp-sort-reset': if(!ui.wpDraft) {ui.wpSort=null;ui.wpMenu=null;render();} break;
+      case 'wp-sort': {
+        if(ui.wpDraft) { $('#wp-new-name')?.focus(); break; }
+        const key=b.dataset.k, s=ui.wpSort, x=b.closest('.wp-scroll')?.scrollLeft || 0;
+        ui.wpMenu=null; ui.wpSort=s?.key===key ? (s.dir===1?{key,dir:-1}:null) : {key,dir:1};
+        render();
+        const head=$('.wp [data-act="wp-sort"][data-k="'+key+'"]');
+        if($('.wp-scroll')) $('.wp-scroll').scrollLeft=x;
+        head?.focus({preventScroll:true});
+        break;
+      }
+      case 'wp-del': { const wt = D.workTypes[+b.dataset.i]; if (!wt) break; D.workTypes.splice(+b.dataset.i, 1); wpOrderForget(wt.name); D.cfg.wpDeleted = (D.cfg.wpDeleted || []).concat(wk(wt.name)); toast('«' + wt.name + '» убрана из прайса'); changed(); break; }
       case 'wp-more': ui.wpLim = (ui.wpLim || 50) + 100; render(); break;
-      case 'wp-fill-open': ui.wpFill = { off: {} }; render(); break;
-      case 'wp-fill-close': ui.wpFill = null; render(); break;
       case 'wsug-packages': showServicePackages(+b.dataset.i); break;
       case 'wsug-pick': pickWork(+b.dataset.i, b.dataset.name); break;
-      case 'wp-packages': ui.wpPackages = !ui.wpPackages; render(); break;
+      case 'wp-packages': if(ui.wpDraft) break; ui.wpPackages = !ui.wpPackages; render(); break;
       case 'wp-toggle': ui.wpOpen = !ui.wpOpen; render(); break;
       case 'wp-merge-no': ui.wpMerge = null; render(); break;
       case 'wp-merge-yes': {
@@ -9697,7 +10255,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         if (src.receiptCode && !dst.receiptCode) dst.receiptCode = src.receiptCode;
         dst.aliases = (dst.aliases || []).concat(src.name, src.aliases || []).filter((x, n, arr) => arr.indexOf(x) === n && wk(x) !== wk(dst.name));
         if (!dst.price && src.price) dst.price = src.price;
-        wpTouch(dst); D.workTypes.splice(M.from, 1);
+        wpTouch(dst); wpOrderForget(src.name); D.workTypes.splice(M.from, 1);
         toast('Объединено в «' + dst.name + '»'); changed(); break;
       }
       case 'cost-eye': setCostHidden(!document.documentElement.classList.contains('hide-cost')); break;
@@ -10320,7 +10878,6 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (a === 'wait-search') { ui.waitQ = el.value; render(); return; }
     if (a === 'xsearch') { ui.xq = el.value; render(); return; }
     if (a === 'wp-search') { ui.wpq = el.value; ui.wpLim = 50; render(); return; }
-    if (a === 'wf-search') { ui.wpFill.q = el.value; render(); return; }
     if (a === 'pay-search') { ui.payQ = el.value; render(); return; }
     if (a === 'clq-search') { ui.clQ = el.value; render(); return; }
     if (a === 'log-search') { ui.logQ = el.value; ui.logLim = 100; render(); return; }
@@ -10408,7 +10965,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       const j = D.workTypes.findIndex((x, n) => n !== i && wk(x.name) === wk(v));
       if (j >= 0) { ui.wpMerge = { from: i, to: D.workTypes[j].name, toIdx: j }; render(); return; }
       wt.aliases = (wt.aliases || []).concat(wt.name).filter((x, n, arr) => arr.indexOf(x) === n && wk(x) !== wk(v));
-      wt.name = v; wpTouch(wt); toast('Название сохранено'); changed(); return;
+      wpMaterializeGroups(); wpOrderRename(wt.name,v); wt.name = v; wpTouch(wt); toast('Название сохранено'); changed(); return;
     }
     if (el.dataset.prn) {
       const k = el.dataset.prn;
@@ -11275,6 +11832,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }
   }
   function merge3(base, mine, theirs, identifyLocked = false) {
+    wpCatalogMergeGuard(base,mine,theirs);
     monthClosingMergeGuard(base,mine,theirs);
     verifyRestoreGeneration(base,mine,theirs);
     checkPurchaseMerge(base,mine,theirs);
