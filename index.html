@@ -2811,15 +2811,18 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     u.title = nu ? 'Отменить: ' + hist.undo[nu - 1].label + ' (Ctrl+Z)' : 'Нечего отменять';
     r.title = nr ? 'Повторить: ' + hist.redo[nr - 1].label + ' (Ctrl+Y)' : 'Нечего повторять';
   }
-  function histGo(dir) {
+  function histGo(dir, journal = null) {
     const from = dir < 0 ? hist.undo : hist.redo, to = dir < 0 ? hist.redo : hist.undo;
-    if (!from.length) return;
+    if (!from.length && !journal) return;
     if (ui.editor || ui.sale) { toast('Сначала закрой наряд или продажу'); return; }
-    const e = from[from.length-1];
+    const e = journal || from[from.length-1];
     const next = JSON.parse(e.json);
-    const guard = advanceImmutable(D,next) || closedWorkUndoProblem(D,next) || closedPayUndoProblem(D,next) || closedDetailsUndoProblem(D,next);
+    const removal = dir < 0 && D.creditTransfers?.length > next.creditTransfers?.length;
+    const entry = removal && D.log.at(-1)?.id===e.lid ? D.log.at(-1) : null;
+    const guard = advanceImmutable(D,next,false,entry) || closedWorkUndoProblem(D,next) || closedPayUndoProblem(D,next) || closedDetailsUndoProblem(D,next);
     if (guard) { toast(guard); return; }
-    from.pop();
+    if (journal) { from.length=0; to.length=0; }
+    else from.pop();
     const L = D.log, prev = hist.cur;
     D = normalize(JSON.parse(e.json)); D.log = L; hist.cur = snap();
     /* журнал: отмена убирает само действие (а не пишет «Отменено»), повтор возвращает его */
@@ -3190,6 +3193,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   function logRollback(id) {
     if (ui.editor || ui.sale) { toast('Сначала закрой наряд или продажу'); return; }
     const j = D.log.findIndex(x => x.id === id); if (j < 0) return;
+    if (undoAdvanceFromJournal(id)) return;
     const steps = D.log.slice(j);
     if (steps.some(x => !x.rev)) { toast('Так далеко назад не получится — восстанови из ежедневной копии'); return; }
     const e = D.log[j], L = D.log, before=clone(D);
@@ -3483,6 +3487,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   function jRestore(g, id, onlyRm) {
     if (ui.editor || ui.sale) { toast('Сначала закрой наряд или продажу'); return; }
     const L = D.log, { j, steps } = jSteps(g, id, onlyRm); if (j < 0) return;
+    if (!onlyRm && undoAdvanceFromJournal(id)) return;
     const withRel = !ui.jAsk || ui.jAsk.rel !== false, rel = withRel ? jRelated(g, steps) : [];
     const relPlan = rel.length ? jRelPlan(rel, steps) : [];
     const lockedMs = jClosedMonths([g].concat(rel), steps).filter(isLockedM);
@@ -5636,7 +5641,44 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     });
     document.body.append(dialog);dialog.showModal();
   }
-  function advanceImmutable(before, after, merge = false) {
+  // Only an exact undo of the final journal action may remove a cancellation.
+  function journalAdvanceCancellation(data, entry) {
+    const rev = entry?.rev?.creditTransfers;
+    if (!entry || entry.hid || entry !== data.log?.at(-1) || entry.hides?.length ||
+        Object.keys(entry.rev || {}).length!==1 || rev?.ad?.length!==1 ||
+        rev.ch?.length || rev.rm?.length || rev.mv?.length || rev.ord?.length) return null;
+    return data.creditTransfers?.find(r=>r.id===rev.ad[0] && r.version===2 && r.reverses) || null;
+  }
+  function undoAdvanceFromJournal(id) {
+    const entry=D.log.at(-1);
+    const row=entry?.id===id && journalAdvanceCancellation(D,entry);
+    if (!row) return false;
+    ui.jAsk=null; ui.logAsk=null;
+    const next={...JSON.parse(snap()),creditTransfers:D.creditTransfers.filter(r=>r.id!==row.id)};
+    histGo(-1,hist.undo.at(-1)?.lid===id ? null : {json:JSON.stringify(next),lid:id,label:entry.label});
+    render();
+    return true;
+  }
+  function advanceUndoRemoval(before,after,entry,merge) {
+    const row=journalAdvanceCancellation(before,entry);
+    if (!row || (!merge && isRO()) || (merge && after.log?.some(e=>e.id===entry.id))) return null;
+    if (!sameCloudData(before.creditTransfers.filter(r=>r.id!==row.id),after.creditTransfers || [])) return null;
+    if (!merge && !sameCloudData(JSON.parse(JSON.stringify({...before,log:undefined,creditTransfers:undefined})),
+                               JSON.parse(JSON.stringify({...after,log:undefined,creditTransfers:undefined})))) return null;
+    const m=S.monthOf(row.date);
+    if (m!==NOW_M() || [before,after].some(d=>d.cfg.closed?.[m] && !d.cfg.closed[m].unlocked)) return null;
+    const orig=after.creditTransfers.find(r=>r.id===row.reverses);
+    if (!orig) return null;
+    const without={...after,creditTransfers:before.creditTransfers};
+    const idx=S.index(without);
+    const from=advanceEndpoint(without,idx,advanceRef(orig,'from'));
+    const to=advanceEndpoint(without,idx,advanceRef(orig,'to'));
+    if (!from || !to || from.cid!==orig.cid || to.cid!==orig.cid || to.closed ||
+        r2(-from.debt)<row.amount || to.debt<row.amount ||
+        invalidOrderBalance(after) || advanceFootprint(without)!==advanceFootprint(after)) return null;
+    return row.id;
+  }
+  function advanceImmutable(before, after, merge = false, journal = null) {
     const a=before.creditTransfers || [], b=after.creditTransfers || [];
     const byId=new Map(b.map(r=>[r.id,r]));
     const retained=new Map(a.map(r=>[r.id,r]));
@@ -5647,8 +5689,11 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (before.parts.some(p=>activeSales.has(p.blk) && newParts.has(p.id) &&
       (newParts.get(p.id).order!=null || newParts.get(p.id).blk!==p.blk)))
       return 'Покупку с действующим переносом аванса нельзя привязать к наряду.';
-    if (a.some(r=>(r.version===2 || reversedLegacy.has(r.id)) && !same(r,byId.get(r.id))))
-      return 'Переносы аванса нельзя менять или удалять.';
+    const changed=a.filter(r=>(r.version===2 || reversedLegacy.has(r.id)) && !same(r,byId.get(r.id)));
+    if (changed.length && (changed.length!==1 || byId.has(changed[0].id) ||
+        advanceUndoRemoval(before,after,journal,merge)!==changed[0].id))
+      return journal ? 'Отмена перевода не откатилась: проверь остаток, получателя и месяц.' :
+        'Переносы аванса нельзя менять или удалять.';
     for (const r of b) {
       if (r.version!==2 || retained.has(r.id)) continue;
       const month=S.monthOf(r.date), lock=before.cfg.closed?.[month];
@@ -11053,7 +11098,10 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       if ([mine,theirs,out].some(d => d.cfg.closed?.[month] && !d.cfg.closed[month].unlocked))
         throw new Error('Дата закрытия не изменена: месяц уже закрыт.');
     }
-    const issue = advanceImmutable(mine,out,true) || advanceImmutable(theirs,out,true) || advanceMergeLimit(mine,theirs,out) || protectedPastReturns(mine,out) || protectedPastReturns(theirs,out) || lockedOrderChange(mine,out,identifyLocked) || lockedOrderChange(theirs,out,identifyLocked) || invalidOrderBalance(out); if (issue) throw new Error(issue);
+    const cancellation=journalAdvanceCancellation(base,base.log?.at(-1));
+    const lastOn = side => cancellation && sameCloudData(base.log.at(-1),side.log?.at(-1)) &&
+      sameCloudData(cancellation,journalAdvanceCancellation(side,side.log?.at(-1))) ? side.log.at(-1) : null;
+    const issue = advanceImmutable(mine,out,true,lastOn(mine)) || advanceImmutable(theirs,out,true,lastOn(theirs)) || advanceMergeLimit(mine,theirs,out) || protectedPastReturns(mine,out) || protectedPastReturns(theirs,out) || lockedOrderChange(mine,out,identifyLocked) || lockedOrderChange(theirs,out,identifyLocked) || invalidOrderBalance(out); if (issue) throw new Error(issue);
     const internal = new Map();
     for (const o of out.orders || []) if (o.num != null) {
       const key = String(o.num), other = internal.get(key);
@@ -11780,6 +11828,14 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }
   }
   async function cloudUpload(expectedMd5) {
+    if (cl.baseJson?.includes('"reverses"')) {
+      const prior=JSON.parse(cl.baseJson);
+      const ids=new Set((D.creditTransfers || []).map(r=>r.id));
+      if (prior.creditTransfers?.some(r=>r.version===2 && !ids.has(r.id))) {
+        const problem=advanceImmutable(prior,D,true,prior.log?.at(-1));
+        if (problem) throw new Error(problem);
+      }
+    }
     if (D.orders?.some(o=>o.completionPrice?.closedPurchase) || cl.baseJson?.includes('"closedPurchase"')) {
       checkPurchaseMerge(cl.baseJson ? JSON.parse(cl.baseJson) : {}, D, D);
     }
