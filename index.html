@@ -1357,6 +1357,14 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
 .tbl.params.rate-params input[type="month"] {width:156px; text-align:left}
 .tbl.params.rate-params .fx-h { min-width:76px; max-width:110px; white-space:normal; overflow-wrap:anywhere; }
 .tbl.params.rate-params .fx-h .x {width:20px; height:20px; margin-inline-start:2px; padding:0; font-size:15px}
+.tbl.params.rate-params input:is([data-k="rent"],[data-k="acc"],[data-k="elec"],[data-k="vznosYear"],[data-k="term"],.rate-debt) {
+  width:calc(7.6ch + 11px); padding-inline:1px;
+}
+ .tbl.params.rate-params :is(th:nth-child(3),th:nth-child(4),th:nth-child(5),th:nth-child(6),th:nth-child(10),th.rate-debt),
+.tbl.params.rate-params td:has(> input:is([data-k="rent"],[data-k="acc"],[data-k="elec"],[data-k="vznosYear"],[data-k="term"],.rate-debt)) {
+  padding-inline:3px;
+}
+.tbl.params.rate-params th.rate-debt {min-width:0}
 .tbl.params.rate-params td:last-child > .x {width:28px; height:28px; padding:0}
 .rate-params-scroll {overflow-x:auto}
 .rate-params-scroll:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
@@ -8956,7 +8964,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       ? `<td><input id="pp-${i}-from" type="month" value="${esc(v || '')}" data-pp="${i}" data-k="from"></td>`
       : `<td><input id="pp-${i}-${k}" value="${esc(mode === 'pct' ? (k === 'acqCardVat' && v == null ? '' : nv(v ? v * 100 : 0)) : nv(v))}" data-pp="${i}" data-k="${k}" data-mode="${mode || ''}" inputmode="decimal"></td>`;
     const fxE = D.cfg.fixedExtra || [];
-    const xcell = (i, e, p) => `<td><input id="pp-${i}-x-${e.k}" value="${esc(nv((p.x || {})[e.k]))}" data-pp="${i}" data-k="x" data-x="${e.k}" inputmode="decimal"></td>`;
+    const xcell = (i, e, p) => `<td><input id="pp-${i}-x-${e.k}"${low(e.name) === 'долг' ? ' class="rate-debt"' : ''} value="${esc(nv((p.x || {})[e.k]))}" data-pp="${i}" data-k="x" data-x="${e.k}" inputmode="decimal"></td>`;
     const mk = D.cfg.markup || S.DEFAULT_MARKUP;
     const piggyMonth = ui.piggyMonth || (NOW_M() < '2026-12' ? '2026-12' : NOW_M());
     return `${usersHTML()}${restoreNoteHTML()}
@@ -9002,7 +9010,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       <section class="block"><div class="block-head"><h3>Налог и постоянные расходы по периодам</h3><span class="actions" style="margin:0"><button class="btn small" data-act="pp-add">+ Новый период</button><button class="btn small" data-act="fx-add-open">+ Вид расхода</button></span></div>
         ${ui.fxAdd ? `<div class="fx-add"><label class="f">Название нового расхода<input id="fx-name" value="${esc(ui.fxName || '')}" data-fxname="1" placeholder="например, Интернет" autocomplete="off"></label><button class="btn primary" data-act="fx-add">Добавить</button><button class="btn ghost" data-act="fx-add-open">Отмена</button></div>` : ''}
         <p class="muted small">Для месяца действует последняя строка, у которой «С месяца» не позже него. Новая ставка — новая строка, старые не трогай. Новый вид расхода появится колонкой во всех строках; суммы в рублях за месяц. Платить его — в «Деньгах» или «Расходах», назначение с тем же названием.</p>
-        <div class="scroll rate-params-scroll" role="region" aria-label="Таблица ставок и расходов по периодам" tabindex="0"><table class="tbl params rate-params"><thead><tr><th>С месяца</th><th class="r">УСН, %</th><th class="r">Аренда</th><th class="r">Бухгалтер</th><th class="r">Свет</th><th class="r">Взносы<br>за год</th><th class="r">Эквайринг<br>карта, %</th><th class="r" title="НДС на комиссию карты, не на сумму платежа">НДС, %</th><th class="r">Эквайринг<br>QR, %</th><th class="r">Терминал</th>${fxE.map(e => `<th class="fx-h">${esc(e.name)}<button class="x sm" data-act="fx-del" data-k="${esc(e.k)}" aria-label="Убрать вид расхода" title="Убрать «${esc(e.name)}»">×</button></th>`).join('')}<th></th></tr></thead>
+        <div class="scroll rate-params-scroll" role="region" aria-label="Таблица ставок и расходов по периодам" tabindex="0"><table class="tbl params rate-params"><thead><tr><th>С месяца</th><th class="r">УСН, %</th><th class="r">Аренда</th><th class="r">Бухгалтер</th><th class="r">Свет</th><th class="r">Взносы<br>за год</th><th class="r">Эквайринг<br>карта, %</th><th class="r" title="НДС на комиссию карты, не на сумму платежа">НДС, %</th><th class="r">Эквайринг<br>QR, %</th><th class="r">Терминал</th>${fxE.map(e => `<th class="fx-h${low(e.name) === 'долг' ? ' rate-debt' : ''}">${esc(e.name)}<button class="x sm" data-act="fx-del" data-k="${esc(e.k)}" aria-label="Убрать вид расхода" title="Убрать «${esc(e.name)}»">×</button></th>`).join('')}<th></th></tr></thead>
         <tbody>${ps.map((p, i) => `<tr>${cell(i, 'from', p.from)}${cell(i, 'usn', p.usn, 'pct')}${cell(i, 'rent', p.rent)}${cell(i, 'acc', p.acc)}${cell(i, 'elec', p.elec)}${cell(i, 'vznosYear', p.vznosYear)}${cell(i, 'acqCard', p.acqCard, 'pct')}${cell(i, 'acqCardVat', p.acqCardVat, 'pct')}${cell(i, 'acqQr', p.acqQr, 'pct')}${cell(i, 'term', p.term)}${fxE.map(e => xcell(i, e, p)).join('')}<td><button class="x" data-act="pp-del" data-i="${i}" aria-label="Удалить строку">×</button></td></tr>`).join('') || '<tr><td colspan="${11+fxE.length}" class="muted">Добавь первую строку — с неё начнётся налоговый учёт.</td></tr>'}</tbody></table></div>
         <p class="muted small">НДС начисляется на комиссию карты. Чтобы учитывать её в балансе ИП-карты, заполни «НДС» в нужном периоде: 22 или 0, если НДС нет. Пустое поле оставляет прежний расчёт. QR не меняется.</p>
         <p class="muted small">Взнос 1% с дохода сверх 300 000 ₽ за год программа считает сама и прибавляет к налогу. Доход — оплаты с чеком с января.</p>
