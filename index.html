@@ -1368,6 +1368,23 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
 .tbl.params.rate-params td:last-child > .x {width:28px; height:28px; padding:0}
 .rate-params-scroll {overflow-x:auto}
 .rate-params-scroll:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+/* Separate the transfer navigation link from its action menu. */
+.advance-menu-wrap {border:1px solid var(--line);border-radius:8px;background:var(--surface-2);min-width:0}
+.advance-menu-head {display:flex;align-items:center;gap:3px;padding-inline-end:4px}
+.advance-money .advance-link, :is(#editor,#saleEd) .advance-pay-target {text-decoration:none}
+.advance-menu-head .advance-pay {min-width:0;flex:1;background:transparent;box-shadow:none;border-color:transparent}
+.advance-menu-more {flex:none;display:inline-grid;place-items:center;min-height:36px;width:36px;padding:0;font-size:19px}
+.advance-menu-panel {text-align:right;padding:8px 10px;border-top:1px solid var(--line)}
+.advance-menu-money-panel[hidden],.advance-menu-panel[hidden] {display:none!important}
+.advance-menu-money-panel > td {padding:0!important;height:auto!important;background:var(--surface-2)}
+.advance-menu-money-panel .advance-menu-panel {border:0}
+.advance-reverse-route {display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 12px;font-size:14px}
+.advance-reverse-route dt {color:var(--muted)}
+.advance-reverse-route dd {margin:0;font-weight:650;overflow-wrap:anywhere}
+@media (max-width:560px) {
+  .tbl.pays.mf-table tr.advance-money:has(.advance-menu-more) {grid-template-columns:minmax(0,1fr) max-content max-content;grid-template-areas:"nm sum act" "route route route"}
+  .tbl.pays.mf-table tr.advance-money > .advance-act {align-self:center}
+}
 </style>
 
 <header class="top">
@@ -4469,7 +4486,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       </div>
     </div>`);
     if (E.orig.finalized) {
-      host.querySelectorAll('.sheet-body button:not([data-act="go-client"]):not([data-act="cp-toggle"]):not([data-act="advance-open"]):not([data-act="advance-pay-open"]):not([data-act="closed-work-edit"]):not([data-act="legacy-residual-toggle"]):not([data-act="pay-row-toggle"]), .sheet-body input, .sheet-body select, .sheet-body textarea, [data-act="save-order"]').forEach(el => el.disabled = true);
+      host.querySelectorAll('.sheet-body button:not([data-act="go-client"]):not([data-act="cp-toggle"]):not([data-act="advance-open"]):not([data-act="advance-pay-open"]):not([data-act="advance-actions"]):not([data-act="advance-reverse"]):not([data-act="closed-work-edit"]):not([data-act="legacy-residual-toggle"]):not([data-act="pay-row-toggle"]), .sheet-body input, .sheet-body select, .sheet-body textarea, [data-act="save-order"]').forEach(el => el.disabled = true);
       const reopen = host.querySelector('[data-act="reopen"]');
       if (reopen) reopen.disabled = !!E.closedMetadata;
       if (E.closedMetadata && !isRO()) {
@@ -5445,6 +5462,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }
     return link && (o || g) ? `<button class="link small advance-link" data-act="${o ? 'open-order' : 'sale-open'}" data-id="${esc(ref.id)}">${esc(label0)}</button>` : esc(label0);
   }
+  const advanceMenuTrigger = () => '<button type="button" class="btn small ghost advance-menu-more" data-act="advance-actions" aria-label="Действия с переводом" aria-expanded="false">⋯</button>';
+  const advanceMenuPanel = row => `<div class="advance-menu-panel" hidden><button type="button" class="link small" data-act="advance-reverse" data-id="${esc(row.id)}">Отменить перевод</button></div>`;
   function paymentTimeline(pays, kind, id, drawPay) {
     const transfers = id ? (D.creditTransfers || []).filter(r=>['from','to'].some(side=>advanceSame(advanceRef(r,side),{kind,id}))) : [];
     if (!transfers.length) return pays.map(drawPay).join('');
@@ -5461,7 +5480,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       const what = r.reverses ? 'Отмена перевода' : incoming ? 'Зачтено из' : 'Перенесено в';
       const other = r.reverses ? (incoming ? ' · Возврат из: ' : ' · Возврат в: ') : ': ';
       const note = cancelled.has(r.id) ? ' <span class="muted small">· отменён</span>' : '';
-      return { date:r.date || '', time:r.createdAt || 0, html:`<${tag}${nav} class="line pay ro-line advance-pay" data-direction="${incoming ? 'in' : 'out'}" title="${canOpen ? 'Открыть связанную запись' : 'Перевод аванса, не новый платёж'}"><span class="muted">${dshort(r.date)}</span><span class="advance-pay-detail">⇄ <b>${what}</b>${other}${target}${note}</span><b class="advance-pay-amount">${incoming ? '+' : '−'}${rub(r.amount)}</b></${tag}>` };
+      return { date:r.date || '', time:r.createdAt || 0, html:`<div class="advance-menu-wrap"><div class="advance-menu-head"><${tag}${nav} class="line pay ro-line advance-pay" data-direction="${incoming ? 'in' : 'out'}" title="${canOpen ? 'Открыть связанную запись' : 'Перевод аванса, не новый платёж'}"><span class="muted">${dshort(r.date)}</span><span class="advance-pay-detail">⇄ <b>${what}</b>${other}${target}${note}</span><b class="advance-pay-amount">${incoming ? '+' : '−'}${rub(r.amount)}</b></${tag}>${r.reverses || cancelled.has(r.id) ? '' : advanceMenuTrigger()}</div>${r.reverses || cancelled.has(r.id) ? '' : advanceMenuPanel(r)}</div>` };
     });
     return real.concat(virtual).sort((a,b)=>a.date.localeCompare(b.date) || a.time-b.time).map(x=>x.html).join('');
   }
@@ -5560,15 +5579,62 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     });
     document.body.append(dialog); refresh(true); dialog.showModal();
   }
-  function reverseAdvance(id) {
-    const row=activeAdvanceRows(D).find(r=>r.id===id);
-    if (!row || isRO() || isLockedM(NOW_M()) || ui.editor || ui.sale) return;
-    const from=advanceEndpoint(D,X,advanceRef(row,'from')), to=advanceEndpoint(D,X,advanceRef(row,'to'));
-    if (!from || !to || to.closed || from.cid!==to.cid) { toast('Нельзя отменить: получатель закрыт или записи изменились.'); return; }
-    if (!confirm('Отменить перенос '+rub(row.amount)+'? Аванс вернётся в исходную запись, касса не изменится.')) return;
-    const msg=commitAdvance({id:uid('ct'),version:2,date:S.todayISO(),createdAt:Date.now(),cid:row.cid,
-      from:to.ref.id,fromKind:to.ref.kind,fromLabel:to.label,to:from.ref.id,toKind:from.ref.kind,toLabel:from.label,amount:row.amount,reverses:row.id});
-    toast(msg || 'Перенос аванса отменён отдельной записью.');
+  function reverseAdvance(id, trigger) {
+    if ($('#advance-reverse-dialog')) return;
+    const endpoint = (row, side) => advanceEndpoint(D,X,advanceRef(row,side));
+    const find = () => activeAdvanceRows(D).find(r=>r.id===id);
+    const reason = row => {
+      if (!row) return 'Перевод уже отменён или больше не доступен.';
+      if (isRO()) return 'У этого пользователя нет прав на отмену перевода.';
+      if (isLockedM(NOW_M())) return 'Текущий месяц закрыт. Отмена проводится только в открытом месяце.';
+      const from=endpoint(row,'from'), to=endpoint(row,'to');
+      if (!from || !to || from.cid!==to.cid || from.cid!==row.cid) return 'Связанные записи изменились.';
+      if (to.closed) return 'Наряд получателя закрыт. Отменить перевод нельзя.';
+      const E=ui.editor, A=ui.sale;
+      if ((E && (E.closedMetadata || editorDirty(E))) || (A && saleState(A)!==A.openedState) ||
+          [E,A].some(d=>numIn(String(d?.calc?.given || ''))>0))
+        return 'Сначала сохрани или отмени изменения в открытой карточке.';
+      return '';
+    };
+    const first=find();
+    if (!first) { toast(reason(first)); return; }
+    const identity = r=>JSON.stringify([r.date,r.amount,r.cid,advanceRef(r,'from'),advanceRef(r,'to')]);
+    const snapshot=identity(first);
+    const dialog=document.createElement('dialog');
+    dialog.className='close-draft advance-dialog';
+    dialog.id='advance-reverse-dialog';
+    dialog.setAttribute('aria-labelledby','advance-reverse-title');
+    const why=reason(first);
+    dialog.innerHTML=`<h3 id="advance-reverse-title">Отменить перевод ${rub(first.amount)}?</h3>
+      <dl class="advance-reverse-route"><dt>Откуда вернётся</dt><dd>${advanceLabel(first,'to',false,true)}</dd>
+      <dt>Куда вернётся</dt><dd>${advanceLabel(first,'from',false,true)}</dd></dl>
+      <p class="small">Аванс вернётся отдельной записью. Исходная оплата и касса не изменятся.</p>
+      <p class="note bad advance-reverse-error" role="alert"${why?'':' hidden'}>${esc(why)}</p>
+      <form class="actions">
+      <button type="button" class="btn small ghost" data-reverse-back autofocus>Назад</button>
+      <button type="submit" class="btn small primary"${why?' disabled':''}>Отменить перевод</button></form>`;
+    dialog.querySelector('[data-reverse-back]').addEventListener('click',()=>dialog.close());
+    dialog.addEventListener('keydown',e=>e.stopPropagation());
+    dialog.addEventListener('close',()=>{dialog.remove();if(trigger?.isConnected) trigger.focus({preventScroll:true});},{once:true});
+    const error=message=>{
+      const el=dialog.querySelector('.advance-reverse-error');el.hidden=false;el.textContent=message;
+    };
+    dialog.querySelector('form').addEventListener('submit',e=>{
+      e.preventDefault();
+      const save=dialog.querySelector('[type=submit]');
+      if (save.disabled) return;
+      const row=find(), blocked=reason(row);
+      if (blocked || identity(row)!==snapshot) { error(blocked || 'Перевод изменился. Открой его заново.'); return; }
+      const from=endpoint(row,'from'),to=endpoint(row,'to');
+      save.disabled=true;
+      const message=commitAdvance({id:uid('ct'),version:2,date:S.todayISO(),createdAt:Date.now(),cid:row.cid,
+        from:to.ref.id,fromKind:to.ref.kind,fromLabel:to.label,to:from.ref.id,toKind:from.ref.kind,toLabel:from.label,amount:row.amount,reverses:row.id});
+      if (message) { error(message); save.disabled=false; return; }
+      if (ui.sale) paintSale();
+      dialog.close();
+      toast('Перенос аванса отменён отдельной записью.');
+    });
+    document.body.append(dialog);dialog.showModal();
   }
   function advanceImmutable(before, after, merge = false) {
     const a=before.creditTransfers || [], b=after.creditTransfers || [];
@@ -7701,7 +7767,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       ${[...groups].map(([day, rows])=>`<tbody>${groupHead(day)}${rows.map(p => p.advance ? (()=>{const r=p.advance, cancelled=reversed.has(r.id);
         return `<tr class="advance-money" title="Внутренний перевод: касса и выручка не меняются">
           <td>${dshort(r.date)}</td><td>${esc(D.clients.find(c=>c.id===r.cid)?.name || '')}${r.reverses ? ' <span class="muted small">Отмена</span>' : cancelled ? ' <span class="muted small">отменён</span>' : ''}</td>
-          <td class="advance-route" colspan="4">${advanceLabel(r,'from',true,true)} → ${advanceLabel(r,'to',true,true)}</td><td class="r advance-sum"><b>⇄ ${rub(r.amount)}</b></td><td class="advance-act"></td></tr>`;})() : p.id===editId ?
+          <td class="advance-route" colspan="4">${advanceLabel(r,'from',true,true)} → ${advanceLabel(r,'to',true,true)}</td><td class="r advance-sum"><b>⇄ ${rub(r.amount)}</b></td><td class="advance-act">${r.reverses || cancelled ? '' : advanceMenuTrigger()}</td></tr>${r.reverses || cancelled ? '' : `<tr class="advance-menu-money-panel" hidden><td colspan="8">${advanceMenuPanel(r).replace(' hidden','')}</td></tr>`}`;})() : p.id===editId ?
         `<tr class="mf-inline-row" data-money-id="${esc(p.id)}"><td colspan="8">${payFormHTML(ui.payForm,true)}</td></tr>` :
         `<tr class="mf-entry${p.id === ui.moneyOpenAfterEdit ? ' mf-open' : ''}" data-money-id="${esc(p.id)}" title="${esc(tipOf(p) + (payEditable(p) ? '' : '\n' + payRefWhy(p)))}"><td><span class="tip-t" title="${esc(timeTip('pays', p.id))}">${dshort(p.date)}</span><button type="button" class="mf-toggle link" aria-expanded="${p.id === ui.moneyOpenAfterEdit}" aria-label="${p.id === ui.moneyOpenAfterEdit ? 'Скрыть подробности' : 'Показать подробности'}" data-act="money-flow-detail"></button></td><td>${shareOf(p) ? esc(shLabel(shareOf(p).person, shareOf(p).dir)) : trFromOld(p) ? esc(trFromOld(p).from) + ' → ' + esc(trFromOld(p).to) : esc(p.name)}${p.tr && !p.trFrom ? ' <span class="muted small">перевод</span>' : ''}${payShownNote(p)?`<small class="mf-caption">${esc(payShownNote(p))}</small>`:''}</td><td class="muted">${esc(payShownNote(p))}</td><td>${shareOf(p) ? (shareOf(p).phys === 'Касса' ? 'Касса' : 'ИП карта') : trFromOld(p) ? 'Перевод' : p.type === '₽/безнал' ? 'Касса' : esc(TYPE_S[p.type] || p.type || '—')}</td><td>${p.receipt === true ? 'Да' : p.receipt === false ? 'Нет' : ''}</td><td>${p.order != null ? `<a class="ord-link" role="button" tabindex="0" data-act="pay-go" data-id="${esc(p.id)}">${receiptNumber(X.ordersByNum[p.order], numTxt(X.ordersByNum[p.order], p.order))}</a>` : ''}</td>
         <td class="r ${isTrRow(p) ? '' : (shareOf(p) ? shareOf(p).dir : p.amount) < 0 ? 'neg' : 'pos'}"><b>${shareOf(p) ? (shareOf(p).dir < 0 ? '−' : '+') + fmt(Math.abs(p.amount), Math.round(p.amount) === p.amount ? 0 : 2) : trFromOld(p) ? '⇄ ' + fmt(Math.abs(p.amount), Math.round(p.amount) === p.amount ? 0 : 2) : (p.amount > 0 ? '+' : '') + fmt(p.amount, Math.round(p.amount) === p.amount ? 0 : 2)}</b></td>
@@ -9650,7 +9716,15 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       case 'legacy-residual-toggle': toggleLegacyResidual(); break;
       case 'advance-pay-open': openAdvanceLink(b.dataset.kind,b.dataset.id); break;
       case 'advance-open': openAdvance(b.dataset.kind,b.dataset.id); break;
-      case 'advance-reverse': reverseAdvance(b.dataset.id); break;
+      case 'advance-actions': {
+        const card=b.closest('.advance-menu-wrap');
+        const panel=card ? card.querySelector('.advance-menu-panel') : b.closest('tr')?.nextElementSibling;
+        if (!panel) break;
+        panel.hidden=!panel.hidden;
+        b.setAttribute('aria-expanded',!panel.hidden);
+        break;
+      }
+      case 'advance-reverse': reverseAdvance(b.dataset.id, b); break;
       case 'writeoff-residual': {
         const o = X.ordersById[E.order.id];
         if (!o?.doneDate || isLockedM(NOW_M())) break;
