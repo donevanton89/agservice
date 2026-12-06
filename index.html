@@ -1307,6 +1307,41 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   .tbl.pays .mf-entry.mf-open > td:nth-child(5):not(:empty) + td:nth-child(6):not(:empty)::before { content:none }
   .tbl.pays .mf-entry td:nth-child(8):empty { display:none }
 }
+/* Редактор занимает место той же строки, сохраняя поля и обработчики «Денег». */
+.mf-table .mf-inline-row > td {padding:0;white-space:normal;height:auto;max-width:none;overflow:visible}
+.mf-inline-edit { min-width:0; padding:10px; background:var(--surface-2); color:var(--ink); }
+.mf-inline-edit:focus { outline:none }
+.mf-inline-edit .block-head {margin:0 0 8px;align-items:center}
+.mf-inline-edit h3 {margin:0;font-size:14px}
+.mf-inline-edit .grid {grid-template-columns:138px minmax(200px,1fr) 106px minmax(142px,1fr);gap:8px}
+.mf-inline-edit .f:nth-child(5) {grid-column:1/3}
+.mf-inline-edit .f:nth-child(6) {grid-column:3/-1}
+.mf-inline-edit .f {min-width:0}
+.mf-inline-edit .f :is(input,select) {background:var(--surface)}
+.mf-inline-edit .actions {margin-top:8px;gap:8px}
+.mf-inline-edit [data-act="pay-del"] {margin-inline-start:auto;background:transparent;color:var(--bad);border-color:var(--line)}
+.mf-inline-edit .pf-eff {margin-bottom:0}
+:is(#editor,#saleEd) .line.pay > .x:is([data-act="del-pay"],[data-act="sy-del"]) {
+  display:inline-grid; place-items:center; box-sizing:border-box;
+  width:30px; height:38px; padding:0; margin:0; align-self:end; justify-self:end;
+}
+:is(#editor,#saleEd) .line.pay > .x svg {display:block; pointer-events:none}
+@media (min-width:561px) and (max-width:760px) { .mf-inline-edit {max-width:calc(100vw - 32px)} }
+@media (max-width:760px) {
+  .mf-inline-edit .grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .mf-inline-edit .f:nth-child(2) {grid-column:1/-1;grid-row:1}
+  .mf-inline-edit .f:nth-child(5) {grid-column:auto}
+  .mf-inline-edit .f:nth-child(6) {grid-column:1/-1}
+}
+@media (max-width:560px) {
+  .tbl.pays tr.mf-inline-row {display:block;padding:0}
+  .tbl.pays .mf-inline-row > td {display:block;width:100%;font-size:inherit}
+}
+@media (max-width:620px) {
+  :is(#editor,#saleEd) .line.pay > .x:is([data-act="del-pay"],[data-act="sy-del"]) {height:42px}
+  :is(#editor,#saleEd) .line.pay:has(> .pay-fold-trigger[aria-expanded="false"]) > .x:is([data-act="del-pay"],[data-act="sy-del"]),
+  :is(#editor,#saleEd) .line.pay:has(> .pay-fold-trigger) > .x:is([data-act="del-pay"],[data-act="sy-del"]):disabled {display:none}
+}
 </style>
 
 <header class="top">
@@ -3610,6 +3645,9 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     return `<div class="note"><span><b>Номера нарядов изменены при объединении с другим компьютером</b> — на обоих завели новый наряд без интернета, и номера совпали:<br>${R.map(r => `№ ${r[0]} → <b>№ ${r[1]}</b>${r[2] ? ' (' + esc(r[2]) + ')' : ''}`).join('<br>')}<br>Если наряд с прежним номером уже распечатан или отправлен клиенту — перепечатай.</span><button class="link small" data-act="renum-ok">Понятно</button></div>`;
   }
   function render() {
+    const payAnchorId = ui.tab === 'money' && (ui.payForm?.id || $('#view .mf-inline-row')?.dataset.moneyId);
+    const payAnchor = payAnchorId && moneyRow(payAnchorId);
+    const payAnchorTop = payAnchor ? payAnchor.getBoundingClientRect().top : null;
     const a = document.activeElement;
     const keep = a && a.id && a.closest('#view') ? { id: a.id, s: a.selectionStart, e: a.selectionEnd, v: a.value } : null;
     if (!D) { $('#tabs').innerHTML = ''; $('#view').innerHTML = viewStart(); paintStatus(); paintEditor(); return; }
@@ -3628,6 +3666,11 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     restoreFocus(keep);
     paintStatus(); paintEditor(); paintUser();
     tabsFit();
+    const payAfter = payAnchor && moneyRow(payAnchorId);
+    if (payAfter) {
+      const delta = payAfter.getBoundingClientRect().top - payAnchorTop;
+      if (Math.abs(delta) > .5) window.scrollBy({top:delta,behavior:'instant'});
+    }
   }
   function paintStatus() {
     const el = $('#status');
@@ -4298,14 +4341,14 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
               <label class="f">Дата<input id="y-d-${i}" type="date" value="${esc(p.date)}" data-y="${i}" data-k="date"></label>
               <label class="f num">Отдал, ₽<input id="y-a-${i}" value="${esc(p.amount == null ? '' : nv(Math.abs(p.amount)))}" data-y="${i}" data-k="amount" inputmode="decimal"></label>
               <label class="f">Как отдал<select id="y-t-${i}" data-y="${i}" data-k="kind">${payKinds(true, p).map(k => `<option value="${k.k}"${payKind(p) === k.k ? ' selected' : ''}>${k.label.replace('Перевод', 'Переводом от').replace('Антону', 'Антона').replace('Глебу', 'Глеба')}</option>`).join('')}</select></label>
-              <button class="x" data-act="del-pay" data-i="${i}" aria-label="Удалить возврат">×</button>
+              <button class="x" data-act="del-pay" data-i="${i}" aria-label="Удалить возврат"><svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7m0-7l-7 7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
             </div>` : !p.app ? `
             <div class="line pay ro-line"><span>${dshort(p.date)}</span><b>${rub(p.amount)}</b><span>${esc(p.type)}</span><span>чек: ${p.receipt === true ? 'да' : p.receipt === false ? 'нет' : '—'}</span><span class="muted small">из «Платежей»</span></div>` : `
             <div class="line pay">
               <label class="f">Дата<input id="y-d-${i}" type="date" value="${esc(p.date)}" data-y="${i}" data-k="date"></label>
               <label class="f num">Сумма, ₽<input id="y-a-${i}" value="${esc(nv(p.amount))}" data-y="${i}" data-k="amount" inputmode="decimal"></label>
               <label class="f">Как платил<select id="y-t-${i}" data-y="${i}" data-k="kind">${payKinds(false, p).map(k => `<option value="${k.k}"${payKind(p) === k.k ? ' selected' : ''}>${k.label}</option>`).join('')}</select></label>
-              <button class="x" data-act="del-pay" data-i="${i}" aria-label="Удалить оплату">×</button>
+              <button class="x" data-act="del-pay" data-i="${i}" aria-label="Удалить оплату"><svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7m0-7l-7 7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
               ${payMemoField(E,p,i)}
               ${payFoldHead(p,i,'order')}
             </div>`)}
@@ -6755,7 +6798,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
               <label class="f">Дата<input id="sy-d-${i}" type="date" value="${esc(p.date)}" data-sy="${i}" data-k="date"></label>
               <label class="f num">Сумма, ₽<input id="sy-a-${i}" value="${esc(nv(p.amount))}" data-sy="${i}" data-k="amount" inputmode="decimal"></label>
               <label class="f">Как платил<select id="sy-t-${i}" data-sy="${i}" data-k="kind">${payKinds(false, p).map(k => `<option value="${k.k}"${payKind(p) === k.k ? ' selected' : ''}>${k.label}</option>`).join('')}</select></label>
-              <button class="x" data-act="sy-del" data-i="${i}" aria-label="Удалить оплату">×</button>
+              <button class="x" data-act="sy-del" data-i="${i}" aria-label="Удалить оплату"><svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7m0-7l-7 7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
               ${payMemoField(Sx,p,i,'sale')}
               ${payFoldHead(p,i,'sale')}
             </div>`)}</div>
@@ -7375,9 +7418,9 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   function pfCanon(name) { const n = low(name); for (const g of pfGroups()) for (const [v] of g[1]) if (!v.includes('|') && low(v) === n) return v; return null; }
   function pfWho(f) { const w = f.who || ''; return w.endsWith('|ЗП') ? { name: w.slice(0, -3), note: 'ЗП' } : w.endsWith('|ДОЛЯ') ? { name: w.slice(0, -5), note: (f.note || '').trim(), share: true } : { name: w, note: (f.note || '').trim() }; }
   function payEditable(p) { return p.order == null && !p.link && p.receipt == null && (!!p.trFrom || !!pfCanon(p.name)); }
-  function payFormHTML() {
-    const f = ui.payForm, tp = f.type === '₽' ? 'Наличные' : f.type;
-    return `<section class="block form"><div class="block-head"><h3>${f.id ? 'Изменить платёж' : 'Новый платёж'}</h3>${f.id ? '<button class="link" data-act="pay-cancel">Отмена</button>' : ''}</div><div class="grid g4">
+  function payFormHTML(f = ui.payForm, inline = false) {
+    const tp = f.type === '₽' ? 'Наличные' : f.type;
+    return `<section class="${inline ? 'mf-inline-edit' : 'block form'}"${inline ? ' tabindex="-1" aria-label="Изменить платёж"' : ''}><div class="block-head"><h3>${f.id ? 'Изменить платёж' : 'Новый платёж'}</h3>${f.id ? '<button class="link" data-act="pay-cancel">Отмена</button>' : ''}</div><div class="grid g4">
           <label class="f">Дата<input id="pf-date" type="date" value="${esc(f.date)}" data-pf="date"></label>
           <div class="f"><span>Деньги</span><div class="seg seg3"><button class="${f.dir > 0 ? 'on' : ''}" data-act="pf-dir" data-v="1" title="Деньги пришли в СТО: возврат от поставщика, бонус, Антон или Глеб положили свои">Пришли +</button><button class="${f.dir < 0 ? 'on' : ''}" data-act="pf-dir" data-v="-1" title="Деньги ушли из СТО: поставщику, аренда, зарплата, Антон или Глеб забрали из доли, личные расходы">Ушли −</button><button class="${f.dir === 0 ? 'on' : ''}" data-act="pf-dir" data-v="0" title="Деньги остаются в СТО: Касса ↔ ИП карта, или между Антоном, Глебом, Копилкой, Маслом. Забрал себе — это «Ушли −», Назначение «Антон — из доли»">Перевод ⇄</button></div></div>
           <label class="f">Сумма, ₽<input id="pf-amount" value="${esc(nv(f.amount))}" data-pf="amount" inputmode="decimal"></label>
@@ -7391,7 +7434,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         ${payDupHTML(f)}
         <div class="actions"><button class="btn primary" data-act="pay-save">${f.id ? 'Сохранить' : 'Записать'}</button>
         ${f.id ? (f.confirmDelete ? `<span>Удалить ${f.tr ? 'запись и связанные строки' : 'запись'}?</span><button class="btn small danger" data-act="pay-del-yes">Да, удалить</button><button class="btn small ghost" data-act="pay-del-no">Нет</button>` : '<button class="btn small danger" data-act="pay-del">Удалить запись</button>') : ''}
-        <details class="memo"><summary>Памятка</summary><ul>
+        ${inline ? '' : `<details class="memo"><summary>Памятка</summary><ul>
           <li><b>Пришли +</b> — деньги пришли в СТО. <b>Ушли −</b> — ушли из СТО. <b>Перевод ⇄</b> — остались в СТО, просто переложили: Касса ↔ ИП карта, или между Антоном, Глебом, Копилкой, Маслом.</li>
           <li><b>Касса</b> — наличные. <b>ИП карта / счёт ИП</b> — с карты или счёта ИП: поставщикам, аренда, налог, свет…</li>
           <li>Клиент заплатил сразу на баланс Rossko или Mikado — это в самом наряде или продаже: «Как платил» → «Rossko (на баланс)».</li>
@@ -7400,19 +7443,18 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
           <li><b>Копилка</b> с типом «Касса»: Ушли − — потратил деньги копилки наличными, Пришли + — положил в кассу деньги для копилки.</li>
           <li><b>Никита, Подрядчик</b> — выплата: Ушли −. Остаток видно в «Отчёте».</li>
           <li>Оплаты клиентов здесь не вносятся — только в наряде или продаже. В списке они видны для справки; номер наряда — ссылка на наряд.</li>
-        </ul></details></div>${payPreview()}</section>`;
+        </ul></details>`}</div>${payPreview(f)}</section>`;
   }
   /* «Касса» + Копилка или Личные расходы = старый тип «Касса + счёт» (меняет и кассу, и копилку) */
   const pfRealType = (type, name) => (type === 'Наличные' && ['копилка', 'личные расходы'].includes(low(name))) ? '₽/безнал' : type;
-  function payFormRows() {
-    const f = ui.payForm;
+  function payFormRows(f = ui.payForm) {
     if (f.dir === 0) return f.amount && f.from && f.to && trCanTo(f.from, f.to) ? trRows(f.from, f.to, f.amount, f.date, (f.note || '').trim(), f.tr || 'tr') : null;
     const w = pfWho(f);
     if (w.share) { if (!f.amount) return null; const ph = f.type === 'Карта' ? W_IP : 'Касса'; return f.dir < 0 ? trRows(ph, w.name, f.amount, f.date, w.note, f.tr || 'tr') : trRows(w.name, ph, f.amount, f.date, w.note, f.tr || 'tr'); }
     return f.amount && w.name ? [{ date: f.date, order: null, amount: r2(Math.abs(f.amount) * f.dir), type: pfRealType(f.type, w.name), receipt: null, name: w.name, note: w.note, app: true }] : null;
   }
-  function payPreview() {
-    const rows = payFormRows();
+  function payPreview(f = ui.payForm) {
+    const rows = payFormRows(f);
     return rows ? `<p class="pf-eff" id="pf-eff">Что изменится: <b>${esc(effText(payEffects(rows)))}</b></p>` : `<span id="pf-eff"></span>`;
   }
   const payDupKey = p => [p.date, low((p.name || '').trim()), r2(+p.amount || 0), p.type].join('|');
@@ -7492,6 +7534,9 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const match = /^y([a-z0-9]{8})[a-z0-9]{4}$/.exec(p.id);
     return match ? parseInt(match[1], 36) : 0;
   }
+  function moneyRow(id) {
+    return id == null ? null : $('#view tr[data-money-id="' + CSS.escape(String(id)) + '"]');
+  }
   function viewMoney() {
     const T = S.today(D, X);
     const m = ui.payMonth;
@@ -7539,7 +7584,19 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       const date=Number.isNaN(+dt)?day:dt.toLocaleDateString('ru-RU',{day:'numeric',month:'long'});
       return `<tr class="mf-day"><th colspan="8" scope="rowgroup"><b>${esc(date)}</b></th></tr>`;
     };
+    if (ui.payNewWhileEditing && !ui.payForm?.id) {
+      ui.payForm = ui.payNewWhileEditing;
+      ui.payNewWhileEditing = null;
+    }
     if (!ui.payForm || !ui.payForm.adv) ui.payForm = payFormNew();
+    let editId = ui.payForm.id;
+    if (editId && !list.some(p => !p.advance && p.id === editId && payEditable(p) && !isLockedM(S.monthOf(p.date)))) {
+      ui.payForm = ui.payNewWhileEditing || payFormNew();
+      ui.payNewWhileEditing = null;
+      editId = null;
+    }
+    // Keep the new-payment form and its draft in place while editing a row.
+    const topForm = editId ? `<div class="mf-new-paused" inert>${payFormHTML(ui.payNewWhileEditing || payFormNew()).replace(/ id="pf-/g, ' id="pf-paused-')}</div>` : payFormHTML();
     const card = (l, v, hint, tip) => `<div class="kpi" title="${esc(tip || '')}"><span>${l}${hint ? ` <span class="kpi-hint">${hint}</span>` : ''}</span><b class="${v < 0 ? 'neg' : ''}">${rub(v)}</b></div>`;
     const tipOf = p => {
       if (shareOf(p)) { const sh = shareOf(p); return shLabel(sh.person, sh.dir) + ' (' + (sh.phys === 'Касса' ? 'касса' : 'ИП карта') + '). Что изменилось: ' + effText(payEffects(p.tr ? D.pays.filter(y => y.tr === p.tr) : [p])); }
@@ -7553,7 +7610,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         ${card('Копилка', T.mon.piggy, '', wHint('piggy'))}${card('Масло/антифриз', T.oilFund, '', wHint('oil') + ' Сюда же прибавляется себестоимость проданного масла.')}${card(W_IP, T.mon.ip, '', wHint('ip'))}
       </div>
       ${cashChkBox()}
-      ${payFormHTML()}
+      ${topForm}
       <div class="toolbar">${monthNav(m, 'pay-month')}<div class="mf-search"><input id="pq" class="search" type="search" placeholder="Фильтр: назначение, примечание, тип или «с чеком»" value="${esc(ui.payQ)}" data-act="pay-search" autocomplete="off"><button type="button" class="chip mf-receipt${ui.moneyFlowReceipt?" on":""}" data-act="money-flow-receipt" aria-pressed="${!!ui.moneyFlowReceipt}">С чеком</button></div></div>
       <section class="mf-block" aria-label="Движение денег">
         <div class="mf-filters" aria-label="Способ оплаты">${options.map(([k,label])=>`<button type="button" class="chip${mode === k?' on':''}" data-act="money-flow" data-k="${k}" aria-pressed="${mode===k}">${label}</button>`).join('')}</div>
@@ -7562,7 +7619,9 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       ${[...groups].map(([day, rows])=>`<tbody>${groupHead(day)}${rows.map(p => p.advance ? (()=>{const r=p.advance, cancelled=reversed.has(r.id);
         return `<tr class="advance-money" title="Внутренний перевод: касса и выручка не меняются">
           <td>${dshort(r.date)}</td><td>${esc(D.clients.find(c=>c.id===r.cid)?.name || '')}${r.reverses ? ' <span class="muted small">Отмена</span>' : cancelled ? ' <span class="muted small">отменён</span>' : ''}</td>
-          <td class="advance-route" colspan="4">${advanceLabel(r,'from',true,true)} → ${advanceLabel(r,'to',true,true)}</td><td class="r advance-sum"><b>⇄ ${rub(r.amount)}</b></td><td class="advance-act"></td></tr>`;})() : `<tr class="mf-entry" title="${esc(tipOf(p) + (payEditable(p) ? '' : '\n' + payRefWhy(p)))}"><td><span class="tip-t" title="${esc(timeTip('pays', p.id))}">${dshort(p.date)}</span><button type="button" class="mf-toggle link" aria-expanded="false" aria-label="Показать подробности" data-act="money-flow-detail"></button></td><td>${shareOf(p) ? esc(shLabel(shareOf(p).person, shareOf(p).dir)) : trFromOld(p) ? esc(trFromOld(p).from) + ' → ' + esc(trFromOld(p).to) : esc(p.name)}${p.tr && !p.trFrom ? ' <span class="muted small">перевод</span>' : ''}${payShownNote(p)?`<small class="mf-caption">${esc(payShownNote(p))}</small>`:''}</td><td class="muted">${esc(payShownNote(p))}</td><td>${shareOf(p) ? (shareOf(p).phys === 'Касса' ? 'Касса' : 'ИП карта') : trFromOld(p) ? 'Перевод' : p.type === '₽/безнал' ? 'Касса' : esc(TYPE_S[p.type] || p.type || '—')}</td><td>${p.receipt === true ? 'Да' : p.receipt === false ? 'Нет' : ''}</td><td>${p.order != null ? `<a class="ord-link" role="button" tabindex="0" data-act="pay-go" data-id="${esc(p.id)}">${receiptNumber(X.ordersByNum[p.order], numTxt(X.ordersByNum[p.order], p.order))}</a>` : ''}</td>
+          <td class="advance-route" colspan="4">${advanceLabel(r,'from',true,true)} → ${advanceLabel(r,'to',true,true)}</td><td class="r advance-sum"><b>⇄ ${rub(r.amount)}</b></td><td class="advance-act"></td></tr>`;})() : p.id===editId ?
+        `<tr class="mf-inline-row" data-money-id="${esc(p.id)}"><td colspan="8">${payFormHTML(ui.payForm,true)}</td></tr>` :
+        `<tr class="mf-entry${p.id === ui.moneyOpenAfterEdit ? ' mf-open' : ''}" data-money-id="${esc(p.id)}" title="${esc(tipOf(p) + (payEditable(p) ? '' : '\n' + payRefWhy(p)))}"><td><span class="tip-t" title="${esc(timeTip('pays', p.id))}">${dshort(p.date)}</span><button type="button" class="mf-toggle link" aria-expanded="${p.id === ui.moneyOpenAfterEdit}" aria-label="${p.id === ui.moneyOpenAfterEdit ? 'Скрыть подробности' : 'Показать подробности'}" data-act="money-flow-detail"></button></td><td>${shareOf(p) ? esc(shLabel(shareOf(p).person, shareOf(p).dir)) : trFromOld(p) ? esc(trFromOld(p).from) + ' → ' + esc(trFromOld(p).to) : esc(p.name)}${p.tr && !p.trFrom ? ' <span class="muted small">перевод</span>' : ''}${payShownNote(p)?`<small class="mf-caption">${esc(payShownNote(p))}</small>`:''}</td><td class="muted">${esc(payShownNote(p))}</td><td>${shareOf(p) ? (shareOf(p).phys === 'Касса' ? 'Касса' : 'ИП карта') : trFromOld(p) ? 'Перевод' : p.type === '₽/безнал' ? 'Касса' : esc(TYPE_S[p.type] || p.type || '—')}</td><td>${p.receipt === true ? 'Да' : p.receipt === false ? 'Нет' : ''}</td><td>${p.order != null ? `<a class="ord-link" role="button" tabindex="0" data-act="pay-go" data-id="${esc(p.id)}">${receiptNumber(X.ordersByNum[p.order], numTxt(X.ordersByNum[p.order], p.order))}</a>` : ''}</td>
         <td class="r ${isTrRow(p) ? '' : (shareOf(p) ? shareOf(p).dir : p.amount) < 0 ? 'neg' : 'pos'}"><b>${shareOf(p) ? (shareOf(p).dir < 0 ? '−' : '+') + fmt(Math.abs(p.amount), Math.round(p.amount) === p.amount ? 0 : 2) : trFromOld(p) ? '⇄ ' + fmt(Math.abs(p.amount), Math.round(p.amount) === p.amount ? 0 : 2) : (p.amount > 0 ? '+' : '') + fmt(p.amount, Math.round(p.amount) === p.amount ? 0 : 2)}</b></td>
         <td class="r nowrap">${!payEditable(p) ? '' : isLockedM(S.monthOf(p.date)) ? `<span class="muted" title="${esc(S.monthLabel(S.monthOf(p.date)))} закрыт — менять нельзя. «Отчёт» → «Открыть для правки»">🔒</span>` : `<button class="link small" data-act="pay-edit" data-id="${esc(p.id)}">Изменить</button>`}</td></tr>`).join('')}</tbody>`).join('') || '<tbody><tr><td colspan="8" class="muted">По выбранным условиям операций нет.</td></tr></tbody>'}
       </table></div>`;
@@ -9628,8 +9687,22 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       case 'wt-no': wtDecide(+b.dataset.i, false); break;
       case 'wt-yes-all': wtDecide(null, true); break;
       case 'wt-no-all': wtDecide(null, false); break;
-      case 'pay-cancel': ui.payForm = payFormNew(); render(); break;
-      case 'pay-edit': { const p = D.pays.find(x => x.id === b.dataset.id); ui.payForm = payFormEdit(p); render(); window.scrollTo(0, 0); break; }
+      case 'pay-cancel': {
+        const id=ui.payForm?.id;
+        ui.payForm = payFormNew(); render();
+        moneyRow(id)?.querySelector('[data-act="pay-edit"]')?.focus({preventScroll:true});
+        break;
+      }
+      case 'pay-edit': {
+        const p = D.pays.find(x => x.id === b.dataset.id);
+        if (!p || !payEditable(p) || isLockedM(S.monthOf(p.date))) break;
+        if (!ui.payForm?.id) ui.payNewWhileEditing = ui.payForm;
+        ui.moneyOpenAfterEdit = b.closest('tr')?.classList.contains('mf-open') ? p.id : null;
+        ui.payForm = payFormEdit(p);
+        render();
+        moneyRow(p.id)?.querySelector('.mf-inline-edit')?.focus({preventScroll:true});
+        break;
+      }
       case 'pay-del': ui.payForm.confirmDelete = true; render(); break;
       case 'pay-del-no': ui.payForm.confirmDelete = false; render(); break;
       case 'pay-del-yes': {
