@@ -2259,25 +2259,45 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     const start = taxStart(D.cfg);
     if (!start || month < start) return null;
     const kinds = new Map(), acquiring = cardAcquiring(D,X);
-    const K = k => kinds.get(k) || kinds.set(k, { open: 0, acc: 0, paid: 0, q: [] }).get(k);
+    const K = k => kinds.get(k) || kinds.set(k, { open: 0, acc: 0, paid: 0, advance: 0, q: [] }).get(k);
+    const cents = n => Math.round(n * 100), net = x => x.q.reduce((sum, q) => sum + q.left, 0) - x.advance;
+    const post = (x, m, value) => {
+      if (value > 0) {
+        const used = Math.min(value, x.advance);
+        x.advance -= used;
+        if (value > used) x.q.push({ m, left: value - used });
+      } else if (value < 0) {
+        let credit = -value;
+        for (const q of x.q) {
+          const used = Math.min(q.left, credit);
+          q.left -= used; credit -= used;
+          if (!credit) break;
+        }
+        x.advance += credit;
+      }
+    };
     for (let m = start; m <= month; m = addMonths(m, 1)) {
+      if (m === month) kinds.forEach(x => { x.open = net(x); });
       const r = monthReport(D, X, m, {skipWithheld:true}), acc = fixedAccruals(r);
-      Object.keys(acc).forEach(k => { const v = r2(acc[k] || 0); if (!v) return; const x = K(k); x.q.push({ m, left: v }); if (m === month) x.acc = r2(x.acc + v); });
+      Object.keys(acc).forEach(k => {
+        const v = cents(acc[k] || 0); if (!v) return;
+        const x = K(k); post(x, m, v); if (m === month) x.acc += v;
+      });
       const paid = {};
       D.pays.forEach(p => { if (monthOf(p.date) === m && X.fixed.has(low(p.name))) paid[low(p.name)] = (paid[low(p.name)] || 0) - p.amount; });
       if (acquiring[m]?.delta) paid['эквайринг'] = (paid['эквайринг'] || 0) + acquiring[m].delta;
       Object.keys(paid).forEach(k => {
-        const x = K(k); let v = r2(paid[k]); if (m === month) x.paid = r2(x.paid + v);
-        for (const q of x.q) { if (v <= 0) break; const t = Math.min(q.left, v); q.left = r2(q.left - t); v = r2(v - t); }
-        if (v > 0) x.q.push({ m, left: -v });   /* переплата — уйдёт в счёт будущих начислений */
+        const x = K(k), v = cents(paid[k]);
+        if (m === month) x.paid += v;
+        post(x, m, -v);
       });
-      if (m === addMonths(month, -1) || (m < month && addMonths(m, 1) === month)) kinds.forEach(x => { x.openSnap = r2(x.q.reduce((a, q) => a + q.left, 0)); });
     }
     const out = [];
     kinds.forEach((x, k) => {
-      const left = r2(x.q.reduce((a, q) => a + q.left, 0)), open = month === start ? 0 : (x.openSnap || 0);
-      const debts = x.q.filter(q => q.left > 0.004 && q.m < month).map(q => ({ m: q.m, sum: q.left }));
-      out.push({ k, open, acc: x.acc, paid: x.paid, left, debts });
+      const byMonth = {};
+      x.q.forEach(q => { if (q.left) byMonth[q.m] = r2((byMonth[q.m] || 0) + q.left / 100); });
+      const debts = Object.entries(byMonth).filter(([m]) => m < month).map(([m, sum]) => ({ m, sum }));
+      out.push({ k, open: x.open / 100, acc: x.acc / 100, paid: x.paid / 100, left: net(x) / 100, debts, byMonth, advance: x.advance / 100 });
     });
     const tot = out.reduce((a, x) => ({ open: r2(a.open + x.open), acc: r2(a.acc + x.acc), paid: r2(a.paid + x.paid), left: r2(a.left + x.left) }), { open: 0, acc: 0, paid: 0, left: 0 });
     return { kinds: out, tot };
@@ -2286,16 +2306,24 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
 
   /* ИП за период (квартал/год): налоги и взносы — начислено/уплачено/сроки, движение по ИП карте */
   const IP_TAX = ['налог', 'взносы'];
-  function ipPeriod(D, X, months) {
-    const start = taxStart(D.cfg);
-    const ms = months.filter(m => start && m >= start);
-    const o = { months: ms, inc: 0, usn: 0, vznos: 0, vz1: 0, paid: 0, card: 0, qr: 0, inOther: 0, out: {}, ipStart: 0, ipEnd: 0 };
+  function ipPeriod(D, X, months, date = todayISO()) {
+    const start = taxStart(D.cfg), asOf = monthOf(date);
+    const ms = [...new Set(months)].sort().filter(m => start && m >= start);
+    const o = { months: ms, inc: 0, usn: 0, vznos: 0, vz1: 0, paid: 0, card: 0, qr: 0, inOther: 0, out: {}, ipStart: 0, ipEnd: 0, acc: 0, left: 0, futureVznos: 0 };
     if (!ms.length) return o;
-    ms.forEach(m => {
+    const actual = ms.filter(m => m <= asOf), future = ms.filter(m => m > asOf);
+    for (const m of future) {
+      const p = paramsFor(D.cfg, m);
+      o.futureVznos += r2((+p?.vznosYear || 0) / 12 + (m === start ? r2(+D.cfg.vznosBefore || 0) : 0));
+    }
+    o.futureVznos = r2(o.futureVznos);
+    if (!actual.length) return o;
+    if (D.pays.some(p => p.date > date)) { D = { ...D, pays: D.pays.filter(p => !(p.date > date)) }; X = index(D); }
+    actual.forEach(m => {
       const r = monthReport(D, X, m);
-      o.inc += r.withReceipt || 0; o.usn += r.usnTax || 0; o.vz1 += r.vz1 || 0; o.vznos += (r.fixed && r.fixed.vznos) || 0;
+      o.inc += r.withReceipt || 0; o.usn += r.usnTax || 0; o.vz1 += r.vz1 || 0; o.vznos += r2((r.fixed && r.fixed.vznos) || 0);
     });
-    const set = new Set(ms);
+    const set = new Set(actual);
     D.pays.forEach(p => {
       if (!set.has(monthOf(p.date))) return;
       const n = low(p.name);
@@ -2306,12 +2334,17 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
         if (p.amount < 0) { const k = p.name || '—'; o.out[k] = (o.out[k] || 0) + p.amount; } else o.inOther += p.amount;
       }
     });
-    const prior = addMonths(ms[0], -1), last = ms[ms.length - 1];
+    const prior = addMonths(actual[0], -1), last = actual[actual.length - 1];
     o.acqWithheld = r2(derivedCardFee(D,X,last).cum - derivedCardFee(D,X,prior).cum);
     o.ipStart = money(D, X, prior).ip; o.ipEnd = money(D, X, last).ip;
     ['inc', 'usn', 'vznos', 'vz1', 'paid', 'card', 'qr', 'inOther'].forEach(k => { o[k] = r2(o[k]); });
     Object.keys(o.out).forEach(k => { o.out[k] = r2(o.out[k]); });
-    o.acc = r2(o.usn + o.vznos + o.vz1); o.left = r2(o.acc - o.paid);
+    o.acc = r2(o.usn + o.vznos + o.vz1);
+    const cache = X._ipDebtByDate ||= new Map();
+    if (!cache.has(date)) cache.set(date,fixedLedger(D, X, asOf));
+    const ledger = cache.get(date);
+    o.left = r2((ledger?.kinds || []).filter(k => IP_TAX.includes(k.k)).reduce((sum, k) =>
+      sum + actual.reduce((sub, m) => sub + (k.byMonth[m] || 0), 0), 0));
     return o;
   }
   STO.ipPeriod = ipPeriod;
@@ -8735,20 +8768,20 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (mode === 'q') { if (q < 3) dl.push('аванс УСН — до 28.' + ['04', '07', '10'][q] + '.' + y); else dl.push('взносы — до 28.12.' + y, 'УСН за год — до 28.04.' + (y + 1)); }
     else dl.push('авансы УСН — до 28.04, 28.07, 28.10', 'взносы — до 28.12.' + y, 'УСН за год — до 28.04.' + (y + 1));
     if (P.vz1 > 0 || mode === 'y') dl.push('взнос 1% сверх 300 000 — до 01.07.' + (y + 1));
-    const reduce = Math.min(P.usn, P.vznos + P.vz1);
     let h = `<h4>${title} · налоги и взносы</h4>
       ${L('Доход ИП (оплаты с чеком)', P.inc)}
       ${L('УСН ' + pct((S.monthReport(D, X, P.months[P.months.length - 1]).params || {}).usn || 0), P.usn)}
       ${L('Фиксированные взносы', P.vznos)}
       ${L('Взнос 1% с дохода сверх 300 000', P.vz1)}
       ${L('Начислено всего', P.acc, 'sub')}
-      ${L('Уплачено («Налог», «Взносы»)', -P.paid)}
-      ${L('Осталось заплатить', P.left, 'total' + (P.left > 0.004 ? ' neg' : ''))}
+      ${L('Уплачено в периоде (по дате)', -P.paid)}
+      ${L('Осталось по начислениям периода', P.left, 'total' + (P.left > 0.004 ? ' neg' : ''))}
       <p class="muted small">Сроки: ${dl.join('; ')}.</p>
-      ${reduce > 0 ? `<p class="muted small">Работников нет — УСН можно уменьшить на взносы (уточни у бухгалтера). Тогда УСН к уплате будет ${rub(P.usn - reduce)} вместо ${rub(P.usn)}. Программа пока откладывает с запасом.</p>` : ''}`;
+      ${P.futureVznos ? L('Взносы будущих месяцев (план)', P.futureVznos) : ''}
+      <p class="muted small">Оплаты гасят старые начисления по той же статье. Платёж виден по своей дате, остаток относится к месяцу начисления. Это учёт программы, не выписка ЕНС.</p>`;
     if (mode === 'y') {
       const rows = [0, 1, 2, 3].map(k => { const Q = S.ipPeriod(D, X, qMonths(k)); const f = v => fmt(v, 0); return Q.months.length ? `<tr><td>${k + 1} кв.</td><td class="r">${f(Q.acc)}</td><td class="r">${f(Q.paid)}</td><td class="r${Q.left > 0.004 ? ' neg' : ''}">${f(Q.left)}</td></tr>` : `<tr class="muted"><td>${k + 1} кв.</td><td class="r">—</td><td class="r">—</td><td class="r">—</td></tr>`; }).join('');
-      h += `<table class="ip-q"><thead><tr><th></th><th class="r">Начислено</th><th class="r">Уплачено</th><th class="r">Осталось</th></tr></thead><tbody>${rows}</tbody></table><p class="muted small">По кварталам, ₽. «—» — учёта в программе ещё не было.</p>`;
+      h += `<table class="ip-q"><thead><tr><th></th><th class="r">Начислено</th><th class="r">Уплачено по дате</th><th class="r">Осталось по начислениям</th></tr></thead><tbody>${rows}</tbody></table><p class="muted small">По кварталам, ₽. «—» — учёта в программе ещё не было.</p>`;
     }
     const outs = Object.keys(P.out).sort((a, b) => P.out[a] - P.out[b]);
     h += `<h4>ИП карта</h4>
@@ -9259,6 +9292,23 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       $('#piggy-rate').value = S.piggyRate(D.cfg, ui.piggyMonth);
     }
   });
+  function fiscalSettingsStamp(cfg, m) {
+    const p = S.paramsFor(cfg, m), start = S.taxStart(cfg);
+    if (!p) return null;
+    const keys = ['usn','rent','acc','elec','term','vznosYear','acqQr'];
+    const card = S.cardCommissionPolicy(cfg, m, p);
+    const extras = (cfg.fixedExtra || []).map(x => [x.k,+p.x?.[x.k] || 0]).filter(row => row[1]).sort();
+    return [start, ...keys.map(k => +p[k] || 0), card?.rate ?? (+p.acqCard || 0), card?.vat ?? null,
+      extras, m === start ? +cfg.vznosBefore || 0 : 0,
+      m.slice(0,4) === start.slice(0,4) ? +cfg.ipIncomeBefore || 0 : 0];
+  }
+  function saveFiscalSettings(patch) {
+    const before = D.cfg, after = { ...before, ...patch };
+    const locked = Object.keys(before.closed || {}).sort().find(m => !before.closed[m]?.unlocked &&
+      !sameCloudData(fiscalSettingsStamp(before,m),fiscalSettingsStamp(after,m)));
+    if (locked) { toast('Изменение затронет закрытый месяц: ' + S.monthLabel(locked) + '. Для новых условий добавь новый период.'); render(); return false; }
+    D.cfg = after; return true;
+  }
   function viewSettings() {
     const ps = (D.cfg.params || []).slice().sort((a, b) => (a.from < b.from ? -1 : 1));
     const cell = (i, k, v, mode) => k === 'from'
@@ -10195,12 +10245,12 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         toast('Расход «' + e.name + '» убран'); changed(); break;
       }
       case 'pp-add': {
-        const ps = D.cfg.params || (D.cfg.params = []);
+        const ps = (D.cfg.params || []).slice();
         const last = ps.slice().sort((a, c) => (a.from < c.from ? -1 : 1)).pop();
-        ps.push(last ? Object.assign({}, last, { from: S.addMonths(NOW_M(), 1) }) : { from: NOW_M(), usn: 0.06, extra: 0, rent: 0, acc: 0, elec: 0, vznosYear: 0, acqCard: 0, acqQr: 0, term: 0 });
-        changed(); break;
+        ps.push(last ? Object.assign({}, last, { from: S.addMonths(last.from > NOW_M() ? last.from : NOW_M(), 1) }) : { from: NOW_M(), usn: 0.06, extra: 0, rent: 0, acc: 0, elec: 0, vznosYear: 0, acqCard: 0, acqQr: 0, term: 0 });
+        if (saveFiscalSettings({params:ps})) changed(); break;
       }
-      case 'pp-del': { const ps = D.cfg.params.slice().sort((a, c) => (a.from < c.from ? -1 : 1)); const x = ps[+b.dataset.i]; D.cfg.params = D.cfg.params.filter(p => p !== x); changed(); break; }
+      case 'pp-del': { const ps = D.cfg.params.slice().sort((a, c) => (a.from < c.from ? -1 : 1)); const x = ps[+b.dataset.i]; if (saveFiscalSettings({params:D.cfg.params.filter(p=>p!==x)})) changed(); break; }
     }
   });
   function focusLast(sel) { const els = document.querySelectorAll('#editor ' + sel); if (els.length) els[els.length - 1].focus(); }
@@ -10385,9 +10435,9 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       render(); return;
     }
     if (el.dataset.pp != null) {
-      const ps = D.cfg.params.slice().sort((x, y) => (x.from < y.from ? -1 : 1));
+      const ps = clone(D.cfg.params).sort((x, y) => (x.from < y.from ? -1 : 1));
       const p = ps[+el.dataset.pp], k = el.dataset.k;
-      if (k === 'from') { if (/^\d{4}-\d{2}$/.test(el.value.trim())) p.from = el.value.trim(); else { toast('Месяц пиши так: 2027-01'); render(); return; } }
+      if (k === 'from') { if (/^\d{4}-(0[1-9]|1[0-2])$/.test(el.value.trim()) && !ps.some(x => x !== p && x.from === el.value.trim())) p.from = el.value.trim(); else { toast('Укажи новый период в формате 2027-01. Повторять существующий месяц нельзя.'); render(); return; } }
       else if (k === 'x') { const n = numIn(el.value) || 0; p.x = Object.assign({}, p.x || {}, { [el.dataset.x]: n }); }
       else if (k === 'acqCardVat') {
         const val = el.value.trim().replace(',', '.');
@@ -10401,9 +10451,10 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         }
       }
       else { const n = numIn(el.value) || 0; p[k] = el.dataset.mode === 'pct' ? r2(n) / 100 : n; }
+      if (!saveFiscalSettings({params:ps})) return;
       toast('Параметры сохранены'); changed(); return;
     }
-    if (el.dataset.cfgip) { const n = numIn(el.value); D.cfg[el.dataset.cfgip] = n > 0 ? r2(n) : 0; toast('Сохранено'); changed(); return; }
+    if (el.dataset.cfgip) { const n = numIn(el.value); if (!saveFiscalSettings({[el.dataset.cfgip]:n > 0 ? r2(n) : 0})) return; toast('Сохранено'); changed(); return; }
     if (el.dataset.users) {
       const U = (D.cfg.users = D.cfg.users || { on: false, pins: {} }); U.pins = U.pins || {};
       if (el.dataset.users === 'on') {
@@ -11191,7 +11242,40 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       }
     }
   }
+  function monthClosingMergeSide(data, month) {
+    return { state: data.cfg?.closed?.[month] ?? null,
+      postings: (data.pays || []).filter(p => p.close === month).sort((a,b) => String(a.id).localeCompare(String(b.id))) };
+  }
+  function monthClosingMergeMonths(...copies) {
+    const months = new Set();
+    for (const data of copies) {
+      for (const m of Object.keys(data.cfg?.closed || {})) months.add(m);
+      for (const p of data.pays || []) if (p.close) months.add(p.close);
+    }
+    return [...months];
+  }
+  function monthClosingMergeInputs(data, month) {
+    const x = S.index(data), r = S.monthReport(data, x, month, {live:true}), p = S.closePlan(data,x,month);
+    return [r.liveItogo,r.works,r.partsProfit,r.stoExp,r.rnd,r.tax,r.fixedSum,r.oilSoldCost,p?.rows.map(row=>[row.key,row.amount])];
+  }
+  /* A closure is one operation: its snapshot and all postings must stay together.
+     Never infer equivalence from amount alone and never discard historical duplicates. */
+  function monthClosingMergeGuard(base, mine, theirs, merged = null) {
+    for (const month of monthClosingMergeMonths(base,mine,theirs)) {
+      const b = monthClosingMergeSide(base,month), m = monthClosingMergeSide(mine,month), t = monthClosingMergeSide(theirs,month);
+      const local = !sameCloudData(m,b), remote = !sameCloudData(t,b);
+      if (local && remote && !sameCloudData(m,t))
+        throw new Error(S.monthLabel(month)+': месяц меняли на двух устройствах. Не закрывай его повторно до проверки общей базы.');
+      if (!merged || !local && !remote) continue;
+      const origin = local ? mine : theirs, picked = local ? m : t;
+      if (!sameCloudData(monthClosingMergeSide(merged,month),picked))
+        throw new Error(S.monthLabel(month)+': не удалось сохранить закрытие вместе со всеми его записями. Нужна проверка.');
+      if (picked.state && !picked.state.unlocked && !sameCloudData(monthClosingMergeInputs(origin,month),monthClosingMergeInputs(merged,month)))
+        throw new Error(S.monthLabel(month)+': с другого устройства изменились суммы закрытия. Проверь общую базу перед повторным закрытием.');
+    }
+  }
   function merge3(base, mine, theirs, identifyLocked = false) {
+    monthClosingMergeGuard(base,mine,theirs);
     verifyRestoreGeneration(base,mine,theirs);
     checkPurchaseMerge(base,mine,theirs);
     for (const [local,other] of [[mine,theirs],[theirs,mine]]) {
@@ -11271,6 +11355,15 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         const o = Object.assign({}, T), b = B && typeof B === 'object' ? B : {};
         Object.keys(M).forEach(f => {
           if (same(M[f], b[f])) return;
+          if (k === 'cfg' && f === 'closed') {
+            const done = {...(T[f] || {})}, previous = b[f] || {}, local = M[f] || {};
+            for (const m of new Set([...Object.keys(previous),...Object.keys(local)])) {
+              if (sameCloudData(local[m] ?? null,previous[m] ?? null)) continue;
+              if (Object.hasOwn(local,m)) done[m]=local[m]; else delete done[m];
+            }
+            o[f]=done;
+            return;
+          }
           if (k === 'cfg' && f === 'print' && M[f] && T[f] && !same(T[f], b[f])) {
             const bp = b[f] || {}, mp = M[f], tp = T[f], print = { ...tp };
             // На разных устройствах можно менять разные поля печати, не затирая соседние.
@@ -11290,6 +11383,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       }
       disputes++; out[k] = M;
     });
+    monthClosingMergeGuard(base,mine,theirs,out);
     checkPurchaseMerge(base,out,out);
     const baseOrdersById = new Map((base.orders || []).map(o => [o.id,o]));
     for (const o of out.orders || []) {
@@ -11545,9 +11639,18 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     return rows;
   }
   function recoveryMoneyConflict(base,mine,theirs) {
+    try { monthClosingMergeGuard(base,mine,theirs); } catch (e) { return e.message; }
     const prior=recoverySupplierState(base), local=recoverySupplierState(mine), remote=recoverySupplierState(theirs);
     for (const id of new Set([...prior.keys(),...local.keys(),...remote.keys()])) {
       const b=prior.get(id), a=local.get(id), t=remote.get(id);
+      // Одинаковый отказ не означает одну проводку: устройства создают разные строки расхода/склада.
+      const wasPending = b?.flags[0] && !b.flags[1] && !b.flags[2] && !b.results.length;
+      const refusal = a?.flags[2];
+      if (wasPending && (refusal === 'sto' || refusal === 'stock') && t?.flags[2] === refusal) {
+        const part=mine.parts.find(x=>x.id===id) || theirs.parts.find(x=>x.id===id);
+        const order=recoveryParent('parts',part,mine).order;
+        return (order?'Наряд '+numTxt(order,order.num)+': ':'')+'отказ поставщика отмечен на двух устройствах. Расход или приход на склад не объединён. Проверь запись на Диске';
+      }
       if (!sameCloudData(a,b) && !sameCloudData(t,b) && !sameCloudData(a,t)) {
         const part=mine.parts.find(x=>x.id===id) || theirs.parts.find(x=>x.id===id);
         const order=recoveryParent('parts',part,mine).order;
