@@ -306,8 +306,6 @@ ul.plain.ret-rows > li.sel { background: var(--accent-soft); }
 .cc-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
 .cc-row .f { width: 200px; margin: 0; }
 .cc-row .f.cc-time { width: 130px; }
-.cc-list { display: flex; flex-wrap: wrap; gap: 6px 10px; margin: 10px 0 4px; }
-.cc-list li { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 999px; background: var(--accent-soft); font-size: 13px; }
 .base-box .bb-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .base-box .actions { margin-top: 12px; }
 .bb-more { margin-top: 10px; }
@@ -321,7 +319,7 @@ ul.plain.ret-rows > li.sel { background: var(--accent-soft); }
 #sync-help li + li { margin-top: 5px; }
 .rl-box { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
 .rl-list li { display: grid; grid-template-columns: 140px 90px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
-@media (max-width: 560px) { .rl-list li { grid-template-columns: 1fr auto; } .rl-list li > .muted { grid-column: 1 / -1; } }
+@media (max-width: 560px) { .rl-list li { grid-template-columns: minmax(0,1fr) auto; } .rl-list li > .muted { grid-area: 2 / 1; overflow-wrap:anywhere; } .rl-list li > [data-act="restore-pick"] { grid-area: 2 / 2; } }
 .chk-line { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; user-select: none; }
 .chk-line input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 
@@ -3588,16 +3586,168 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     try {
       const opt = { types: pickerTypes, multiple: false }; if (copyDir) opt.startIn = copyDir;
       const [h] = await window.showOpenFilePicker(opt); const f = await h.getFile();
-      const data = JSON.parse(await f.text());
-      if (!data || (!data.orders && !data.pays)) throw new Error('в файле нет данных учёта');
-      ui.copyRestore = { name: f.name, data }; if (ui.tab !== 'settings') ui.tab = 'log'; ui.restoreList = null; render(); window.scrollTo(0, 0);
+      await offerRestore(f.name,await gunzipText(f));
     } catch (e) { if (e.name !== 'AbortError') toast('Файл не подходит: ' + e.message); }
   }
-  function copyRestoreDo() {
-    const r = ui.copyRestore; if (!r) return;
-    if (ui.editor || ui.sale) { toast('Сначала закрой наряд или продажу'); return; }
-    const L = D.log; D = normalize(r.data); D.log = L; ui.copyRestore = null; ui.cdraft = null;
-    changed('Восстановлено из копии «' + r.name + '»');
+  // An intentional restore is not a normal edit or a three-way merge.
+  const PRE_RESTORE = /^до восстановления (\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-[\d-]+Z-[a-f0-9]{32}\.json\.gz$/;
+  const restoreGeneration = d => d?.databaseRestoreId || null;
+  function verifyRestoreGeneration(base,mine,theirs) {
+    if (restoreGeneration(base)!==restoreGeneration(mine) || restoreGeneration(base)!==restoreGeneration(theirs))
+      throw new Error('Общая база восстановлена из копии. Старые правки не объединены. Сохрани их в аварийный архив и открой базу с Диска.');
+  }
+  function restoreCandidate(text) {
+    const raw=recoveryDB(text);
+    for (const [k,label] of Object.entries(recoveryKeys)) {
+      if (!raw[k]) continue;
+      const ids=new Set();
+      for (const row of raw[k]) {
+        if ((typeof row.id!=='string' && typeof row.id!=='number') || !String(row.id).trim() || ids.has(String(row.id)))
+          throw new Error('Не удалось однозначно определить записи в разделе «'+label+'». Выбери другую копию.');
+        ids.add(String(row.id));
+      }
+    }
+    const next=normalize(raw);
+    const issue=invalidOrderBalance(next);
+    if(issue) throw new Error('В самой копии нарушены связи или расчёты: '+issue);
+    return next;
+  }
+  function restoreCaption(k,r,d,byId=null) {
+    if (!r) return '—';
+    if (k==='orders') {
+      const t=byId && S.orderTotals(r,byId);
+      return '№'+numTxt(r,r.num)+' · '+[r.client,r.car,r.doneDate?'Закрыт '+dshort(r.doneDate):r.start&&dshort(r.start),
+        t && 'итого '+rub(t.total),t && 'оплачено '+rub(t.paid)].filter(Boolean).join(' · ');
+    }
+    if (k==='stock') return [r.name,r.art,byId && 'остаток '+S.stockQty(r,d)].filter(Boolean).join(' · ') || String(r.id);
+    if (k==='pays') return [r.date&&dshort(r.date),r.name,r.type,Number.isFinite(r.amount)?rub(r.amount):null,r.order!=null?'наряд №'+numTxt(byId?.ordersByNum[r.order],r.order):null].filter(Boolean).join(' · ');
+    if (k==='creditTransfers') return [r.reverses?'Отмена перевода':'Перевод',r.amount!=null?rub(r.amount):null,
+      r.fromLabel||(r.fromKind==='sale'?'Продажа без наряда':'наряд №'+(byId?.ordersById[r.from]?.num??'?')),
+      '→',r.toLabel||(r.toKind==='sale'?'Продажа без наряда':'наряд №'+(byId?.ordersById[r.to]?.num??'?')),r.date&&dshort(r.date)].filter(Boolean).join(' ');
+    if (k==='parts' || k==='returnOutcomes') return [r.name||r.kind,r.art,r.date&&dshort(r.date),r.sum!=null?rub(r.sum):null,r.order!=null?'наряд №'+numTxt(byId?.ordersByNum[r.order],r.order):null].filter(Boolean).join(' · ') || String(r.id);
+    return [r.name||r.client||r.label,r.art,r.date&&dshort(r.date),r.amount!=null?rub(r.amount):null].filter(Boolean).join(' · ') || String(r.id);
+  }
+  function restoreDiff(before,next) {
+    const oldIdx=S.index(before), newIdx=S.index(next), groups=[];
+    const fields=(a,b)=>[...new Set([...Object.keys(a || {}),...Object.keys(b || {})])].filter(k=>!sameCloudData(a?.[k],b?.[k]));
+    function group(title,left,right,describe,describeFields) {
+      const rows={removed:[],added:[],changed:[]};
+      for (const id of new Set([...left.keys(),...right.keys()])) {
+        const a=left.get(id), b=right.get(id);
+        if (!right.has(id)) rows.removed.push(describe(a,id,oldIdx,before));
+        else if (!left.has(id)) rows.added.push(describe(b,id,newIdx,next));
+        else if (!sameCloudData(a,b)) {
+          const A=describe(a,id,oldIdx,before),B=describe(b,id,newIdx,next);
+          rows.changed.push((A===B ? A : A+' → '+B) + (describeFields ? ' ('+describeFields(fields(a,b))+')':''));
+        }
+      }
+      if (Object.values(rows).some(a=>a.length)) groups.push({title,rows});
+    }
+    const map=a=>new Map((a || []).map(r=>[String(r.id),r]));
+    for (const [k,label] of Object.entries(recoveryKeys))
+      group(LOG_COLL[k]||label,map(before[k]),map(next[k]),(r,id,idx,d)=>restoreCaption(k,r,d,idx),
+        f=>f.map(k=>LOG_F[k]||k).join(', '));
+    group('Закрытые месяцы',new Map(Object.entries(before.cfg.closed || {})),new Map(Object.entries(next.cfg.closed || {})),
+      (r,m)=>S.monthLabel(m)+(r?.unlocked?' (открыт для правки)':' (закрыт)'));
+    const settings=d=>new Map(Object.entries(d.cfg||{}).filter(([k])=>k!=='closed'));
+    group('Настройки',settings(before),settings(next),(_,k)=>LOG_F[k]||k);
+    const misc=d=>new Map(Object.entries(d).filter(([k])=>!Object.hasOwn(recoveryKeys,k)&&!['cfg','log','databaseRestoreId'].includes(k)));
+    group('Прочие данные учёта',misc(before),misc(next),(_,k)=>LOG_COLL[k]||k);
+    // Journal content is not replayed; it comes from the chosen snapshot.
+    return {groups,check:[S.today(before,oldIdx).check,S.today(next,newIdx).check]};
+  }
+  let restoreChoiceSequence=0;
+  async function offerRestore(name,text) {
+    const sequence=++restoreChoiceSequence;
+    if (!D || isRO()) throw new Error('Нет прав на восстановление базы');
+    if (!cloud) throw new Error('Безопасное восстановление доступно для общей базы на Яндекс Диске. Сначала открой её.');
+    if (cl.pending || dirty || ui.editor || ui.sale || cl.recoveryDraft || cl.recoveryStale || !cl.baseMd5)
+      throw new Error('Сначала закрой карточку, дождись отправки правок и обнови базу с Диска');
+    const next=restoreCandidate(text), current=JSON.stringify(D), md5=cl.baseMd5;
+    const originTab=ui.tab, sourceList=ui.restoreList;
+    // The local view may initialize browser preferences or lack the raw disk
+    // file after reload. Preview the actual cloud bytes, not that view.
+    if ((await yaMeta(CLOUD_FILE))?.md5!==md5) throw new Error('Диск уже обновился. Обнови базу и снова выбери копию');
+    const diskSource=await yaGet(CLOUD_FILE);
+    if ((await yaMeta(CLOUD_FILE))?.md5!==md5) throw new Error('Диск обновился во время сравнения. Обнови базу и снова выбери копию');
+    if (sequence!==restoreChoiceSequence || ui.tab!==originTab || ui.restoreList!==sourceList) return;
+    if (!cloud || isRO() || cl.pending || dirty || ui.editor || ui.sale || cl.recoveryDraft || cl.recoveryStale ||
+        cl.baseMd5!==md5 || JSON.stringify(D)!==current)
+      throw new Error('База или очередь изменилась. Открой сравнение заново');
+    const diskView=normalize(recoveryDB(diskSource));
+    ui.copyRestore={name,next,current,diskSource,md5,diff:restoreDiff(diskView,next),limits:{}};
+    if (ui.tab!=='settings') ui.tab='log';
+    ui.restoreList=null; render(); window.scrollTo(0,0);
+  }
+  async function copyRestoreDo() {
+    const r=ui.copyRestore;
+    if (!r || cl.busy || cl.waitingRecoveryLock || isRO()) return;
+    if (!navigator.locks || !crypto.subtle) { toast('Для защищённого восстановления обнови браузер'); return; }
+    const ready=()=>ui.copyRestore===r && cloud && !isRO() && !cl.pending && !dirty &&
+      !cl.recoveryDraft && !cl.recoveryStale && !ui.editor && !ui.sale && cl.baseMd5===r.md5 &&
+      !!r.md5 && JSON.stringify(D)===r.current;
+    if (!ready()) { ui.copyRestore=null;render();toast('База или очередь изменилась. Открой сравнение заново.');return; }
+    const dialog=document.createElement('dialog');
+    dialog.className='close-draft';
+    dialog.innerHTML='<p role="status">Восстанавливаю базу. Не закрывай программу.</p>';
+    dialog.addEventListener('cancel',e=>e.preventDefault());
+    document.body.append(dialog);dialog.showModal();
+    cl.busy='Проверяю базу перед восстановлением…'; paintStatus();
+    let resultConfirmed=false;
+    try {
+      await navigator.locks.request('agservice-cloud-write',async()=>{
+        if (!ready() || !await recoveryEpochOK()) throw new Error('База в этом окне изменилась');
+        await diskResumeLease();cl.diskReleaseWarning='';
+        const localEpoch=cl.recoveryEpoch;
+        const [saved,raw]=await idb.readCloud();
+        const matches=(cur,meta)=>cur===raw && !!meta && !meta.pending && meta.baseMd5===r.md5;
+        if (!matches(raw,saved) || !raw)
+          throw new Error('В другой вкладке есть изменения или копия на устройстве ещё не подтверждена');
+        // With no pending edits, storage may still hold the exact cloud copy,
+        // before the view initializes local defaults. Reject any third state.
+        const cached=normalize(recoveryDB(raw));
+        if (!sameCloudData(cached,JSON.parse(r.current)) &&
+            !sameCloudData(cached,normalize(recoveryDB(r.diskSource))))
+          throw new Error('Копия в браузере отличается и от открытой базы, и от файла на Диске');
+        const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+        const next=clone(r.next);next.databaseRestoreId=id;
+        next.log.push({id:uid('l'),at:new Date().toISOString(),label:'База восстановлена из копии',syncAudit:true,info:[]});
+        const json=JSON.stringify(next), path=CLOUD_COPIES+'/до восстановления '+new Date().toISOString().replace(/[:.]/g,'-')+'-'+id+'.json.gz';
+        const verifyLocal=async()=>{
+          if (!ready()) return false;
+          const [meta,cur,epoch]=await idb.readCloud();
+          return (epoch||null)===localEpoch && matches(cur,meta) && ready();
+        };
+        const m=await diskPublish(json,r.md5,async head=>{
+          if (!head?.md5 || !await verifyLocal()) throw new Error('База или очередь изменилась после просмотра');
+          const original=await yaGet(CLOUD_FILE);
+          if (original!==r.diskSource)
+            throw new Error('Содержимое на Диске отличается от показанного. Обнови базу и снова выбери копию');
+          cl.busy='Сохраняю и проверяю копию до восстановления…';paintStatus();
+          await yaMkdir(CLOUD_COPIES);
+          if (await yaMeta(path)) throw new Error('Имя страховочной копии уже занято');
+          await yaPut(path,original,false);
+          if (await yaGet(path)!==original) throw new Error('Не удалось проверить страховочную копию. Рабочий файл не перезаписан');
+        },verifyLocal);
+        resultConfirmed=true;
+        const last=new Date(), epoch='restore-'+id;
+        const ok=await idb.putIfCurrent(matches,[['cl.cur',json],['cl.base',json],['cl.meta',{baseMd5:m.md5,pending:false,last:last.toISOString()}],['cl.recovery.epoch',epoch]],localEpoch);
+        if (!ok) {
+          cl.recoveryStale=true;
+          throw new Error('В другой вкладке появились правки. Сохрани их отдельно, прежде чем обновлять программу');
+        }
+        cl.recoveryEpoch=epoch;lsSet('ag.recovery.epoch',epoch);
+        D=next;dirty=false;cl.baseMd5=m.md5;cl.baseJson=json;cl.last=last;cl.err='';cl.offline=false;
+        cl.recoveryConflict=null;ui.cdraft=null;ui.draftOffer=null;ui.copyRestore=null;
+        reindex();histReset();clearTimeout(cl.timer);
+        toast('База восстановлена. Страховочная копия сохранена в папке «Копии».',10000);
+      });
+    } catch(e) {
+      ui.copyRestore=null;
+      if (resultConfirmed && cl.baseMd5===r.md5) cl.recoveryStale=true;
+      toast(resultConfirmed ? 'База на Диске восстановлена, но это окно не обновлено: '+e.message :
+        'Восстановление не подтверждено: '+e.message+'. Не повторяй, пока не проверишь базу на Диске.',14000);
+    } finally { cl.busy=false;dialog.close();dialog.remove();render(); }
   }
   async function checkOutside() {
     if (!handle || saving) return;
@@ -3893,7 +4043,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   function restoreListHTML(RL) {
     const items = RL.items;
     return `<div class="rl-box"><div class="block-head"><h4>Выбери копию</h4><button class="x" data-act="restore-close" aria-label="Закрыть">×</button></div>
-      ${items.length ? `<ul class="plain rl-list">${items.map((x, i) => `<li><span>${x.date ? dshort(x.date) : esc(x.name)}${x.time ? ' <span class="muted small">' + esc(x.time) + '</span>' : ''}</span><span class="pill ${x.src === 'disk' ? 'st-sched' : 'st-done'}">${x.src === 'disk' ? 'Диск' : 'компьютер'}</span><span class="muted small">${esc(x.note || '')}</span><button class="btn small" data-act="restore-pick" data-i="${i}">Восстановить</button></li>`).join('')}</ul>` : RL.pending.size || RL.errors.length ? '' : '<p class="muted small">Копий не нашёл.</p>'}
+      ${items.length ? `<ul class="plain rl-list">${items.map((x, i) => `<li><span>${x.date ? dshort(x.date) : esc(x.name)}${x.time ? ' <span class="muted small">' + esc(x.time) + '</span>' : ''}</span><span class="pill ${x.src === 'disk' ? 'st-sched' : 'st-done'}">${x.src === 'disk' ? 'Диск' : 'компьютер'}</span><span class="muted small">${esc(x.note || '')}</span><button class="btn small" data-act="restore-pick" data-i="${i}">Сравнить</button></li>`).join('')}</ul>` : RL.pending.size || RL.errors.length ? '' : '<p class="muted small">Копий не нашёл.</p>'}
       ${[...RL.pending].map(source => `<p class="muted small">Ищу копии: ${esc(source)}…</p>`).join('')}
       ${RL.errors.map(msg => `<p class="neg small">${esc(msg)}</p>`).join('')}
       ${RL.errors.length ? '<button class="link small" data-act="restore-open">Повторить поиск</button>' : ''}
@@ -3903,13 +4053,17 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     try {
       const list = await yaApi('/resources?path=' + encodeURIComponent(CLOUD_COPIES) + '&limit=200&fields=_embedded.items.name,_embedded.items.path');
       const items = ((list && list._embedded && list._embedded.items) || []).filter(x => /^AGservice-база \d{4}-\d{2}-\d{2}\.json\.gz$/.test(x.name)).sort((a, b) => a.name.localeCompare(b.name));
-      ui.cloudCopies = { last: items.length ? items[items.length - 1].name.match(/\d{4}-\d{2}-\d{2}/)[0] : '', count: items.length, items };
+      const restores=((list && list._embedded && list._embedded.items) || []).filter(x=>PRE_RESTORE.test(x.name));
+      ui.cloudCopies = { last: items.length ? items[items.length - 1].name.match(/\d{4}-\d{2}-\d{2}/)[0] : '', count: items.length, items, restores };
     } catch (e) { ui.cloudCopies = { last: '', count: 0, items: [], err: e.message }; }
     return ui.cloudCopies;
   }
   function restoreOpen() {
-    const diskRows = cc => (cc?.items || []).map(x => ({ src: 'disk', name: x.name, path: x.path,
-      date: x.name.match(/\d{4}-\d{2}-\d{2}/)[0], note: 'копия за день' }));
+    const diskRows=cc=>[...(cc?.items || []),...(cc?.restores || [])].map(x=>{
+      const m=x.name.match(PRE_RESTORE);
+      return {src:'disk',name:x.name,path:x.path,date:x.name.match(/\d{4}-\d{2}-\d{2}/)[0],
+        time:m ? m[2]+':'+m[3] : '',note:m?'страховочная, до восстановления':'копия за день'};
+    });
     const dir = copyDir;
     const list = ui.restoreList = { items: diskRows(ui.cloudCopies).reverse(), errors: [], pending: new Set(['Яндекс Диск']) };
     if (dir) list.pending.add('компьютер');
@@ -3956,10 +4110,8 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     const x = ui.restoreList && ui.restoreList.items[i]; if (!x) return;
     try {
       toast('Загружаю копию…');
-      const text = x.src === 'disk' ? await yaGet(x.path) : await (await (await copyDir.getFileHandle(x.name)).getFile()).text();
-      const data = JSON.parse(text);
-      if (!data || (!data.orders && !data.pays)) throw new Error('в файле нет данных учёта');
-      ui.copyRestore = { name: (x.src === 'disk' ? 'Диск: ' : 'компьютер: ') + x.name, data }; ui.restoreList = null; render(); window.scrollTo(0, 0);
+      const text=x.src==='disk'?await yaGet(x.path):await gunzipText(await (await copyDir.getFileHandle(x.name)).getFile());
+      await offerRestore((x.src==='disk'?'Диск: ':'компьютер: ')+x.name,text);
     } catch (e) { toast('Не получилось открыть копию: ' + (e.message || e)); }
   }
   function cloudReplaceHTML() {
@@ -7707,10 +7859,9 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   const nowHM = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   function cashChkBox() {
     if (!ui.cashChk) return '';
-    const cc = (D.cfg.cashChecks || []).slice().sort().reverse(), v = ui.cashChkDate || S.todayISO(), tm = ui.cashChkTime || nowHM();
+    const v = ui.cashChkDate || S.todayISO(), tm = ui.cashChkTime || nowHM();
     return `<section class="block cc-box"><div class="block-head"><h3>Пересчёт кассы</h3><button class="x" data-act="cash-chk-open" aria-label="Закрыть">×</button></div>
       <div class="cc-row"><label class="f">Дата пересчёта<input id="cc-date" type="date" value="${esc(v)}" data-ccdate="1"></label><label class="f cc-time">Время<input id="cc-time" type="time" value="${esc(tm)}" data-cctime="1"></label><button class="btn primary" data-act="cash-chk-add">Отметить</button></div>
-      ${cc.length ? `<ul class="plain cc-list">${cc.map(d => `<li><span>${dshort(d.slice(0, 10))}</span><button class="x sm" data-act="cash-chk-del" data-d="${esc(d)}" aria-label="Удалить" title="Удалить отметку">×</button></li>`).join('')}</ul>` : '<p class="muted small">Отметок ещё нет.</p>'}
 </section>`;
   }
   function payRefWhy(p) {
@@ -9050,8 +9201,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       });
       out += '</ul>';
     });
-    const R = ui.copyRestore;
-    return `${R ? `<div class="note bad"><span>Восстановить базу из копии <b>«${esc(R.name)}»</b>? Всё, что внесено после неё, пропадёт из базы (этот шаг можно отменить ↶).</span><div class="actions"><button class="btn small danger" data-act="copy-restore-yes">Да, восстановить</button><button class="btn small ghost" data-act="copy-restore-no">Нет</button></div></div>` : ''}
+    return `${restoreNoteHTML()}
       <div class="toolbar"><input id="lgq" class="search" type="search" placeholder="Поиск: номер наряда, клиент, запчасть, оплата" value="${esc(ui.logQ || '')}" data-act="log-search" autocomplete="off"></div>
       <section class="block"><div class="block-head"><h3>Журнал</h3><span class="muted small">последние ${LOG_DAYS} дней · отменённое не показывается</span></div>
         <p class="muted small">Нажми на строку — увидишь все изменения этой записи за день. «Вернуть как было» и «Восстановить» меняют только эту запись, остальное не трогают.</p>
@@ -9060,8 +9210,27 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       ${cloud ? `<p class="muted small">Копии базы и восстановление из копии — в «Настройках», блок «База и копии».</p>` : `<section class="block"><div class="block-head"><h3>Ежедневные копии</h3></div>${copyStatusHTML(true)}</section>`}`;
   }
   function restoreNoteHTML() {
-    const R = ui.copyRestore; if (!R) return '';
-    return `<div class="note bad"><span>Восстановить базу из копии <b>«${esc(R.name)}»</b>? Всё, что внесено после неё, пропадёт из базы (этот шаг можно отменить ↶).</span><div class="actions"><button class="btn small danger" data-act="copy-restore-yes">Да, восстановить</button><button class="btn small" data-act="copy-restore-no">Отмена</button></div></div>`;
+    const r=ui.copyRestore;
+    if (!r) return '';
+    const words={removed:'Исчезнут',added:'Вернутся из копии',changed:'Изменятся'};
+    return `<section class="block" style="overflow-wrap:anywhere;min-width:0">
+      <div class="block-head"><h3>Что изменится при восстановлении</h3></div>
+      <p>Выбрана копия <b>${esc(r.name)}</b>. Общая база пока не изменена.</p>
+      <p>«Сверка»: сейчас <b>${rub(r.diff.check[0])}</b> · в копии <b>${rub(r.diff.check[1])}</b>.</p>
+      ${r.diff.groups.length ? r.diff.groups.map(({title,rows},i)=>{
+        const limit=r.limits[i]||25;
+        return `<details data-restore-group="${i}" style="margin:.5rem 0">
+          <summary><b>${esc(title)}</b> · ${Object.entries(rows).filter(([,xs])=>xs.length).map(([k,xs])=>words[k]+' '+xs.length).join(' · ')}</summary>
+          ${Object.entries(rows).filter(([,xs])=>xs.length).map(([k,xs])=>`<p><b>${words[k]}</b></p>
+            <ul>${xs.slice(0,limit).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`).join('')}
+          ${Object.values(rows).some(xs=>xs.length>limit)?'<button class="btn small" data-act="copy-restore-more">Показать ещё</button>':''}
+        </details>`;
+      }).join(''):'<p>В данных учёта отличий не найдено.</p>'}
+      <p class="muted small">Журнал тоже вернётся к состоянию из копии. Это не отменяется стрелкой: для обратного восстановления будет страховочная копия.</p>
+      <div class="note bad" style="display:block"><p>Будет заменена база на Яндекс Диске для всех устройств. Перед этим программа сохранит и перечитает отдельную копию текущей базы.</p>
+      <p>Перед подтверждением дождись отправки правок и закрой AGservice на других устройствах.</p>
+      <div class="actions"><button class="btn small danger" data-act="copy-restore-yes">Восстановить общую базу</button><button class="btn small" data-act="copy-restore-no">Отмена</button></div></div>
+    </section>`;
   }
   document.addEventListener('change', e => {
     if (e.target.id === 'piggy-month' && e.target.value) {
@@ -9363,6 +9532,17 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       case 'restore-close': ui.restoreList = null; render(); break;
       case 'restore-pick': restorePick(+b.dataset.i); break;
       case 'copy-restore-yes': copyRestoreDo(); break;
+      case 'copy-restore-more': {
+        const r=ui.copyRestore, section=b.closest('[data-restore-group]');
+        if (r && section) {
+          const i=+section.dataset.restoreGroup;
+          const top=window.scrollY, open=[...document.querySelectorAll('[data-restore-group][open]')].map(e=>e.dataset.restoreGroup);
+          r.limits[i]=(r.limits[i]||25)+25;render();
+          for(const j of open) document.querySelector('[data-restore-group="'+j+'"]')?.setAttribute('open','');
+          window.scrollTo(0,top);
+        }
+        break;
+      }
       case 'copy-restore-no': ui.copyRestore = null; render(); break;
       case 'download': downloadJSON(); break;
       case 'reload-base': if (handle) loadFromHandle(handle).then(() => toast('Открыта версия из файла')); break;
@@ -9583,7 +9763,6 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       case 'sy-rc': { const Sx = ui.sale; Sx.pays[+b.dataset.i].receipt = b.dataset.v === '1'; Sx.err = ''; const old = Sx.rows.filter(p => p.kind === 'rnd' && p.auto).reduce((a, p) => a + (p.sum || 0), 0); if (!hasManagedAdvance('sale',Sx.id)) rndPayAmount(Sx.pays, +b.dataset.i, r2(saleTotals().sum - old)); paintSale(); break; }
       case 'cash-chk-open': ui.cashChk = !ui.cashChk; ui.cashChkDate = null; ui.cashChkTime = null; render(); break;
       case 'cash-chk-add': { const v = (ui.cashChkDate || S.todayISO()) + ' ' + (ui.cashChkTime || nowHM()); const a = new Set(D.cfg.cashChecks || []); if (a.has(v)) { toast('Этот пересчёт уже отмечен'); break; } a.add(v); D.cfg.cashChecks = [...a].sort(); toast('Пересчёт кассы ' + dshort(v.slice(0, 10)) + ' в ' + v.slice(11, 16) + ' отмечен'); changed(); break; }
-      case 'cash-chk-del': D.cfg.cashChecks = (D.cfg.cashChecks || []).filter(d => d !== b.dataset.d); changed(); break;
       case 'stk-sale-open': ui.tab = 'sales'; try { localStorage.setItem('sto.tab', ui.tab); } catch (er) {} openSale(b.dataset.id); render(); break;
       case 'rc-all': rcAll(b.dataset.w, b.dataset.v === '1'); break;
       case 'calc-pay': calcCommit(b.dataset.w, b.dataset.m); break;
@@ -10465,8 +10644,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (body.error) throw body.error;
     return body.text;
   }
-  async function yaPut(path, text) {
-    const up = await yaApi('/resources/upload?path=' + encodeURIComponent(path) + '&overwrite=true');
+  async function yaPut(path, text, overwrite = true) {
+    const up = await yaApi('/resources/upload?path=' + encodeURIComponent(path) + '&overwrite=' + (overwrite?'true':'false'));
     let r;
     try { ({ r } = await fetchT(up.href, async () => ({ method: 'PUT', body: await gzipBlob(text) }), 120000)); }
     catch (e) { const er = new Error('нет связи с Яндексом'); er.offline = true; throw er; }
@@ -10992,6 +11171,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }
   }
   function merge3(base, mine, theirs, identifyLocked = false) {
+    verifyRestoreGeneration(base,mine,theirs);
     checkPurchaseMerge(base,mine,theirs);
     for (const [local,other] of [[mine,theirs],[theirs,mine]]) {
       for (const o of local.orders || []) {
@@ -11645,6 +11825,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
             try {
               if (!baseJson) throw new Error('Не найдена последняя общая версия базы. Нельзя безопасно объединить правки');
               const baseObj = recoveryDB(baseJson);
+              verifyRestoreGeneration(baseObj,D,theirs);
               const moneyIssue = recoveryMoneyConflict(baseObj,D,theirs);
               if (moneyIssue) throw new Error(moneyIssue);
               const mineObj = reconcileRepeats(baseObj,clone(D),theirs);
@@ -11665,14 +11846,15 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
           } else if (ui.editor || ui.sale) { cl.deferred = true; }
           else {
             const first = !D;
-            const audited = auditMoneySync(theirs, [['на устройстве', D]]);
+            const reloadedRestore=!!D && restoreGeneration(D)!==restoreGeneration(theirs);
+            const audited = !reloadedRestore && auditMoneySync(theirs, [['на устройстве', D]]);
             D = normalize(theirs); logTrim(); reindex(); histReset();
             cl.baseMd5 = meta.md5; cl.baseJson = theirsJson; cl.pending = audited; cl.last = new Date(); dirty = audited; if (audited) cl.again = true;
             cl.busy = 'Сохраняю копию на устройстве…'; paintStatus();
             await cloudStateSave(theirsJson);
             if (ui.cdraft) { const c = ui.cdraft.id && D.clients.find(x => x.id === ui.cdraft.id); ui.cdraft = c ? clone(c) : null; }
             render(); mirrorQueue();
-            if (!first) toast('Загружены изменения с другого устройства');
+            if (!first) toast(reloadedRestore?'Открыта восстановленная база с Диска':'Загружены изменения с другого устройства');
           }
         }
       }
@@ -11801,9 +11983,9 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       }
       // Статус persisted раньше запроса. После возможной потери ответа
       // освобождаем место только после подтверждения записанного файла.
-      if (stillConfirmed && !stillConfirmed()) throw new Error('В окне появилась другая правка. Замена отменена');
+      if (stillConfirmed && !await stillConfirmed()) throw new Error('В окне появилась другая правка. Замена отменена');
       await diskSaveLease({...lease,phase:'sending',digest,before});
-      if (stillConfirmed && !stillConfirmed()) {
+      if (stillConfirmed && !await stillConfirmed()) {
         await diskSaveLease(lease);
         throw new Error('В окне появилась другая правка. Замена отменена');
       }
@@ -11828,6 +12010,10 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }
   }
   async function cloudUpload(expectedMd5) {
+    if (cl.baseJson) {
+      const base=JSON.parse(cl.baseJson);
+      verifyRestoreGeneration(base,D,base);
+    }
     if (cl.baseJson?.includes('"reverses"')) {
       const prior=JSON.parse(cl.baseJson);
       const ids=new Set((D.creditTransfers || []).map(r=>r.id));
