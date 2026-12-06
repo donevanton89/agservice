@@ -494,6 +494,7 @@ html, body { margin: 0; }
 .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 14px; display: grid; gap: 2px; }
 .kpi span { font-size: 12px; color: var(--muted); font-weight: 600; }
 .kpi b { font-family: var(--f-display); font-size: 20px; font-weight: 600; }
+.money-balances > .kpi { text-align: center; }
 .paste { border: 2px dashed var(--accent); border-radius: var(--r); padding: 12px; display: grid; gap: 10px; background: var(--accent-soft); }
 .paste p { margin: 0; }
 .paste-box { width: 100%; min-height: 90px; border: 1px solid var(--line); border-radius: 8px; padding: 10px; background: var(--surface); color: var(--ink); font: inherit; }
@@ -6806,12 +6807,31 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   const rndOkPay = () => true;
   const rnd100 = v => Math.round(r2(v) / 100) * 100;
   function rndTarget(total) { const R = rnd100(total), d = r2(R - total); return Math.abs(d) > 0.004 && Math.abs(d) <= RND_MAX ? R : null; }
-  function rndAuto(lines, pays, totalNoRnd, paidSum, add) {
+  function saleRndTarget(total) {
+    const cents=Math.round(r2(total)*100), target=Math.round(cents/5000)*5000;
+    return target===cents ? null : target/100;
+  }
+  function saleRoundingFixed(Sx) {
+    if (!Sx?.id) return false;
+    const g=X.sales.find(x=>x.id===Sx.id);
+    if (!g) return false;
+    if (g.rows.some(p=>isLockedM(S.partPeriod(p,X)))) return true;
+    if (g.debt>0.004 && !g.rows.some(p=>p.kind==='rnd' || p.kind==='noch')) return false;
+    // Keep an already booked total when opening or editing non-financial details.
+    const goods=rows=>JSON.stringify(rows.filter(r=>!r.kind).map(r=>[r.id,r.sup,r.sum,!!r.ret]));
+    const paid=r2(g.rows.reduce((n,r)=>n+(r.paid || 0),0));
+    return goods(g.rows)===goods(Sx.rows) && saleTotals().cashPaid===paid;
+  }
+  function saleIsFromStock(rows) {
+    const goods=rows.filter(r=>!r.kind);
+    return goods.length>0 && goods.every(p=>low(p.sup)==='склад');
+  }
+  function rndAuto(lines, pays, totalNoRnd, paidSum, add, target = rndTarget) {
     /* lines — массив строк (работы наряда или строки продажи); убираем старое авто-округление и ставим новое, если подходит */
     for (let i = lines.length - 1; i >= 0; i--) if (lines[i].kind === 'rnd' && lines[i].auto) lines.splice(i, 1);
     const real = pays.filter(p => (+p.amount || 0) > 0 && !p.refund);
     if (!real.length || !real.every(rndOkPay)) return;
-    const R = rndTarget(totalNoRnd);
+    const R = target(totalNoRnd);
     if (R == null || Math.abs(r2(paidSum) - R) > 0.004) return;
     add(r2(R - totalNoRnd));
   }
@@ -6893,18 +6913,18 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     rndAuto(W, E.pays, totalNo, r2(t.paid - noch), d => W.push({ id: uid('w'), name: RND_LBL.rnd, kind: 'rnd', auto: true, sum: d, sub: 0, nik: 0, done: o.doneDate || null }));
   }
   function saRndSync() {
-    const Sx = ui.sale; if (!Sx || isOwn(Sx.client) || hasManagedAdvance('sale',Sx.id)) return;
+    const Sx = ui.sale; if (!Sx || isOwn(Sx.client) || hasManagedAdvance('sale',Sx.id) || saleRoundingFixed(Sx)) return;
     removeOrphanTipRounding(Sx.rows);
     const old = Sx.rows.filter(p => p.kind === 'rnd' && p.auto).reduce((a, p) => a + (p.sum || 0), 0), noch = Sx.rows.filter(p => p.kind === 'noch').reduce((a, p) => a + (p.sum || 0), 0);
     const t = saleTotals(), totalNo = r2(t.sum - old - noch);
     if (noch > 0.004 && nochFit(Sx.rows, r2(t.paid - totalNo + old), true)) return saRndSync();
     if (noch > 0.004) { if (Math.abs(old) > 0.004) { const nl = Sx.rows.find(p => p.kind === 'noch'); nl.sum = r2(nl.sum + old); nl.price = nl.sum; } for (let i = Sx.rows.length - 1; i >= 0; i--) if (Sx.rows[i].kind === 'rnd' && Sx.rows[i].auto) Sx.rows.splice(i, 1); return; }
-    rndAuto(Sx.rows, Sx.pays, totalNo, r2(t.paid - noch), d => Sx.rows.push(saleRowNew({ date: (Sx.origRows || []).some(p => { const m = S.partPeriod(p, X); return m && m !== 'work' && isLockedM(m); }) ? S.todayISO() : Sx.date, sup: '', name: RND_LBL.rnd, kind: 'rnd', auto: true, cost: 0, qty: 1, price: d, sum: d, no: false })));
+    rndAuto(Sx.rows, Sx.pays, totalNo, r2(t.paid - noch), d => Sx.rows.push(saleRowNew({ date: (Sx.origRows || []).some(p => { const m = S.partPeriod(p, X); return m && m !== 'work' && isLockedM(m); }) ? S.todayISO() : Sx.date, sup: '', name: RND_LBL.rnd, kind: 'rnd', auto: true, cost: 0, qty: 1, price: d, sum: d, no: false })), saleRndTarget);
   }
   /* при отметке «чек: нет» сумма оплаты сама округляется до сотни (и обратно при «чек: да») */
-  function rndPayAmount(pays, i, totalNo) {
+  function rndPayAmount(pays, i, totalNo, target = rndTarget) {
     const p = pays[i]; if (!p || p.refund) return;
-    const other = r2(pays.reduce((a, x, j) => a + (j !== i && !x.refund ? (+x.amount || 0) : 0), 0)), R = rndTarget(totalNo);
+    const other = r2(pays.reduce((a, x, j) => a + (j !== i && !x.refund ? (+x.amount || 0) : 0), 0)), R = target(totalNo);
     if (R == null) return;
     if (rndOkPay(p) && Math.abs((+p.amount || 0) - r2(totalNo - other)) < 0.005 && pays.every((x, j) => j === i || x.refund || !(+x.amount > 0) || rndOkPay(x))) p.amount = r2(R - other);
     else if (!rndOkPay(p) && Math.abs((+p.amount || 0) - r2(R - other)) < 0.005) p.amount = r2(totalNo - other);
@@ -6917,9 +6937,10 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   function nochAmount(where) {
     const lines = where === 'ed' ? ui.editor.order.works : ui.sale.rows, pays = where === 'ed' ? ui.editor.pays : ui.sale.pays;
     const t = where === 'ed' ? edTotals() : saleTotals(), total = where === 'ed' ? t.total : t.sum;
+    if (where==='sa' && saleRoundingFixed(ui.sale)) return r2(-t.debt);
     const sumK = k => lines.filter(x => x.kind === k && (k !== 'rnd' || x.auto)).reduce((a, x) => a + (x.sum || 0), 0);
     const totalNo = r2(total - sumK('rnd') - sumK('noch')), paidEff = r2(t.paid - sumK('noch'));
-    const real = pays.filter(p => (+p.amount || 0) > 0 && !p.refund), R = !(where === 'ed' && ui.editor.order.completionStep === 50) && real.length && real.every(rndOkPay) ? rndTarget(totalNo) : null;
+    const real = pays.filter(p => (+p.amount || 0) > 0 && !p.refund), R = !(where === 'ed' && ui.editor.order.completionStep === 50) && real.length && real.every(rndOkPay) ? (where==='ed'?rndTarget:saleRndTarget)(totalNo) : null;
     return r2(paidEff - (R != null ? R : totalNo));
   }
   /* ===== Расчёт «как на кассе»: чек — один на весь наряд/продажу; «Клиент дал» → сдача ===== */
@@ -6929,13 +6950,13 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   function payCalc(where) {
     const ed = where === 'ed', lines = ed ? ui.editor.order.works : ui.sale.rows, X0 = ed ? ui.editor : ui.sale;
     const t = ed ? edTotals() : saleTotals(), total = ed ? t.total : t.sum;
-    if (hasManagedAdvance(ed?'order':'sale',ed?X0.order.id:X0.id))
+    if (hasManagedAdvance(ed?'order':'sale',ed?X0.order.id:X0.id) || (!ed && saleRoundingFixed(X0)))
       return { t, base:total, target:total, rounded:false, noch:0, paid:t.paid, rem:t.debt };
     const sumK = k => lines.filter(x => x.kind === k && (k !== 'rnd' || x.auto)).reduce((a, x) => a + (x.sum || 0), 0);
     const noch = sumK('noch'), base = r2(total - sumK('rnd') - noch), paidEff = r2(t.paid - noch);
     /* «без сдачи» — округлять незачем: всё сверх точной суммы и так доход СТО */
     void X0; /* округляем всегда: и наличные, и карта, с чеком и без */
-    const R = !(ed && X0.order.completionStep === 50) && !(noch > 0.004) ? rndTarget(base) : null, target = R != null ? R : base;
+    const R = !(ed && X0.order.completionStep === 50) && !(noch > 0.004) ? (ed?rndTarget:saleRndTarget)(base) : null, target = R != null ? R : base;
     return { t, base, target, rounded: R != null, noch, paid: t.paid, rem: r2(target - paidEff) };
   }
   function calcHTML(where) {
@@ -6959,7 +6980,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   }
   function rcSegHTML(where) {
     const X0 = where === 'ed' ? ui.editor : ui.sale;
-    return `<div class="rc-seg"><span>Чек пробит:</span><div class="seg"><button class="${X0.rc === true ? 'on' : ''}" data-act="rc-all" data-w="${where}" data-v="1">Да</button><button class="${X0.rc === false ? 'on' : ''}" data-act="rc-all" data-w="${where}" data-v="0">Нет</button></div><span class="muted small">${X0.rc == null ? 'один раз на все оплаты' : where === 'ed' && X0.order.completionStep === 50 ? 'Итог округляется при выполнении наряда' : 'сумма округляется до сотни'}</span></div>`;
+    return `<div class="rc-seg"><span>Чек пробит:</span><div class="seg"><button class="${X0.rc === true ? 'on' : ''}" data-act="rc-all" data-w="${where}" data-v="1">Да</button><button class="${X0.rc === false ? 'on' : ''}" data-act="rc-all" data-w="${where}" data-v="0">Нет</button></div><span class="muted small">${X0.rc == null ? 'один раз на все оплаты' : where === 'ed' && X0.order.completionStep === 50 ? 'Итог округляется при выполнении наряда' : where === 'sa' ? (saleRoundingFixed(X0) ? 'сохранённый итог не пересчитывается' : 'округление до 50 ₽') : 'сумма округляется до сотни'}</span></div>`;
   }
   function calcCommit(where, mode) {
     const ed = where === 'ed', X0 = ed ? ui.editor : ui.sale, C = X0.calc || {}, c = payCalc(where);
@@ -7009,7 +7030,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     X0.rc = v; X0.err = '';
     if (ed) { ui.editor.order.rc = v; assignPreliminary(ui.editor.order, v, D.orders); } /* запоминаем в наряде, даже если оплат ещё нет */
     X0.pays.forEach(p => { if (!kindIsSup(p)) p.receipt = v; });
-    if (hasManagedAdvance(ed?'order':'sale',ed?X0.order.id:X0.id)) { ed ? paintEditor() : paintSale(); return; }
+    if (hasManagedAdvance(ed?'order':'sale',ed?X0.order.id:X0.id) || (!ed && saleRoundingFixed(X0))) { ed ? paintEditor() : paintSale(); return; }
     /* последняя оплата закрывала наряд — подгоняем её под новую сумму (ровную или точную) */
     const lines0 = ed ? ui.editor.order.works : ui.sale.rows, nl = lines0.find(x => x.kind === 'noch');
     if (nl) {
@@ -7020,7 +7041,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       ed ? paintEditor() : paintSale(); return;
     }
     const i = X0.pays.map((p, j) => (p.refund ? -1 : j)).filter(j => j >= 0).pop();
-    if (i != null && !(ed && X0.order.completionStep === 50)) { const lines = ed ? ui.editor.order.works : ui.sale.rows, old = lines.filter(x => x.kind === 'rnd' && x.auto).reduce((a, x) => a + (x.sum || 0), 0), noch = lines.filter(x => x.kind === 'noch').reduce((a, x) => a + (x.sum || 0), 0); rndPayAmount(X0.pays, i, r2((ed ? edTotals().total : saleTotals().sum) - old - noch)); }
+    if (i != null && !(ed && X0.order.completionStep === 50)) { const lines = ed ? ui.editor.order.works : ui.sale.rows, old = lines.filter(x => x.kind === 'rnd' && x.auto).reduce((a, x) => a + (x.sum || 0), 0), noch = lines.filter(x => x.kind === 'noch').reduce((a, x) => a + (x.sum || 0), 0); rndPayAmount(X0.pays, i, r2((ed ? edTotals().total : saleTotals().sum) - old - noch), ed ? rndTarget : saleRndTarget); }
     ed ? paintEditor() : paintSale();
   }
   function roundBtns(t, where) {
@@ -7117,7 +7138,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (!Sx) { host.hidden = true; host.innerHTML = ''; if (!ui.editor) { document.body.classList.remove('locked'); if (draftLast) draftClear(); } return; }
     const a = document.activeElement, keep = a && a.id && host.contains(a) ? { id: a.id, s: a.selectionStart, e: a.selectionEnd, v: a.value } : null;
     const b0 = host.querySelector('.sheet-body'), scroll = b0 ? b0.scrollTop : 0;
-    const fromStock = Sx.rows.length > 0 && Sx.rows.every(p => low(p.sup) === 'склад'), t = saleTotals(), own = isOwn(Sx.client), sups = [...new Set([...(D.cfg.suppliers || []), 'Склад'])];
+    const fromStock = saleIsFromStock(Sx.rows), t = saleTotals(), own = isOwn(Sx.client), sups = [...new Set([...(D.cfg.suppliers || []), 'Склад'])];
     host.hidden = false; document.body.classList.add('locked');
     setHTML(host, `<div class="sheet" role="dialog" aria-modal="true" aria-label="Продажа запчастей">
       <header class="sheet-head"><button class="btn ghost" data-act="sale-close">Закрыть</button><h2>${fromStock ? 'Продажа со склада' : 'Продажа без наряда'}</h2>${eyeBtn()}<button class="btn primary" data-act="sale-save">Сохранить</button></header>
@@ -7150,7 +7171,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
             ${calcHTML('sa')}`}
           ${t.costOther ? `<label class="f" style="max-width:420px">Закупку (${rub(t.costOther)}) в магазине оплатил<select id="sa-sup" data-sa="supHow"><option value="none"${Sx.supHow === 'none' ? ' selected' : ''}>Внесу сам в «Деньги»</option>${Object.entries(HOW).map(([k, h]) => `<option value="${k}"${Sx.supHow === k ? ' selected' : ''}>${h[2]}</option>`).join('')}</select></label>` : ''}
         </section>
-        <section class="block totals${ui.totOpen ? ' open' : ''}">${totBar({ total: t.sum, debt: t.debt })}${own ? `<div><span>Сумма</span><b>${rub(t.sum)}</b></div><div><span>Оплачено</span><b>${rub(t.paid)}</b></div>
+        <section class="block totals${ui.totOpen ? ' open' : ''}">${totBar(own ? {total:t.sum,debt:t.debt} : (()=>{const c=payCalc('sa');return {total:c.target,debt:c.rem}})())}${own ? `<div><span>Сумма</span><b>${rub(t.sum)}</b></div><div><span>Оплачено</span><b>${rub(t.paid)}</b></div>
           <div class="big ${t.debt > 5 ? 'neg' : t.debt < -5 ? 'pos' : ''}"><span>${t.debt < -5 ? 'Переплата' : 'Долг'}</span><b>${rub(Math.abs(t.debt))}</b></div>` : (() => { const c = payCalc('sa'); return `<div class="big"><span>Всего</span><b>${rub(c.target)}</b>${c.rounded ? `<small class="muted">${fmt(c.base, 2)} → округлено</small>` : ''}</div><div><span>Оплачено</span><b>${rub(t.paid)}</b></div>
           <div class="big ${c.rem > 0.004 ? 'neg' : c.rem < -0.004 ? 'pos' : ''}"><span>${c.rem < -0.004 ? 'Переплата' : 'Осталось'}</span><b>${rub(Math.abs(c.rem))}</b></div>${rndRowsHTML(Sx.rows, 'sa')}`; })()}
           ${own ? '' : roundBtns(t, 'sa')}</section>
@@ -7277,7 +7298,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const what = rows.length === 1 ? rows[0].name : rows[0].name + ' и ещё ' + (rows.length - 1) + ' поз.';
     if (own && Sx.personal) D.pays.push({ id: uid('y'), date: Sx.date, order: null, amount: -t.sum, type: 'безнал', receipt: null, name: Sx.client, note: 'Запчасти себе: ' + what, app: true, link });
     Sx.pays.forEach(p => { if (Object.hasOwn(p,'paymentMemo')) setPayMemo(p,payMemo(p).trim()); });
-    const stockOnly = rows.length > 0 && rows.every(p => low(p.sup) === 'склад');
+    const stockOnly = saleIsFromStock(rows);
     if (!own) Sx.pays.forEach(p => D.pays.push(Object.assign(p, { order: null, name: p.to || (Sx.client + ' ' + (Sx.note || '') + ' ' + Sx.car).replace(/\s+/g, ' ').trim(), note: p.to ? Sx.client + (stockOnly ? ': со склада' : ': запчасти') : (stockOnly ? 'Со склада' : 'Запчасти'), app: true, link })));
     if (t.costOther && Sx.supHow !== 'none') { const y = payFor(Sx.supHow, -t.costOther, Sx.date, 'Закупка: ' + what, link); y.supPay = true; y.how = Sx.supHow; D.pays.push(y); }
     ui.sale = null; paintSale();
@@ -7949,7 +7970,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       return 'Что изменилось: ' + effText(payEffects([p])) + (part ? '\nВместе со строкой «' + part.name + ' ' + (part.amount > 0 ? '+' : '') + fmt(part.amount, 2) + '» — это один перевод, правятся и удаляются вместе.' : '');
     };
     return `
-      <div class="kpis">
+      <div class="kpis money-balances">
         ${(() => { const cc = (D.cfg.cashChecks || []).slice().sort().reverse(); return `<button type="button" class="kpi kpi-btn${ui.cashChk ? ' on' : ''}" data-act="cash-chk-open" title="${esc((cc.length ? 'Пересчёт кассы:\n' + cc.slice(0, 10).map(d => dshort(d.slice(0, 10)) + (d.length > 10 ? ' в ' + d.slice(11, 16) : '')).join('\n') + '\n\n' : 'Пересчётов кассы ещё не было.\n\n') + 'Нажми, чтобы отметить пересчёт.')}"><span>Касса (наличные)</span><b class="${T.mon.cash < 0 ? 'neg' : ''}">${rub(T.mon.cash)}</b></button>`; })()}${card('Антон', T.mon.anton, 'доля', wHint('anton'))}${card('Глеб', T.mon.gleb, 'доля', wHint('gleb'))}
         ${card('Копилка', T.mon.piggy, '', wHint('piggy'))}${card('Масло/антифриз', T.oilFund, '', wHint('oil') + ' Сюда же прибавляется себестоимость проданного масла.')}${card(W_IP, T.mon.ip, '', wHint('ip'))}
       </div>
@@ -9758,9 +9779,9 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       case 'sp-paste': ui.sale.paste = { items: null, sup: (D.cfg.suppliers || [])[0] || '', no: true }; paintSale(); rkAuto('sale'); setTimeout(() => { const t = $('#sa-paste-box'); if (t) t.focus(); }, 30); break;
       case 'sp-paste-close': ui.sale.paste = null; paintSale(); break;
       case 'sp-paste-add': { const Sx = ui.sale; Sx.rows = Sx.rows.filter(p => (p.name || '').trim() || p.art || p.sum); Sx.paste.items.filter(x => x.on).forEach(it => { const price = salePrice(it.cost); Sx.rows.push(saleRowNew({ sup: Sx.paste.sup, art: it.art, name: it.name, brand: it.brand, cost: it.cost, qty: it.qty, price, sum: r2(price * it.qty), no: it.no != null ? it.no : !!Sx.paste.no })); }); Sx.paste = null; paintSale(); break; }
-      case 'sy-add': { const t = saleTotals(); ui.sale.pays.push({ id: uid('y'), date: S.todayISO(), amount: t.debt > 0 ? t.debt : null, type: 'Наличные', receipt: null, name: '', note: '', app: true }); paintSale(); break; }
+      case 'sy-add': { const {rem} = payCalc('sa'); ui.sale.pays.push({ id: uid('y'), date: S.todayISO(), amount: rem > 0 ? rem : null, type: 'Наличные', receipt: null, name: '', note: '', app: true }); paintSale(); break; }
       case 'sy-del': ui.sale.pays.splice(+b.dataset.i, 1); paintSale(); break;
-      case 'sy-rc': { const Sx = ui.sale; Sx.pays[+b.dataset.i].receipt = b.dataset.v === '1'; Sx.err = ''; const old = Sx.rows.filter(p => p.kind === 'rnd' && p.auto).reduce((a, p) => a + (p.sum || 0), 0); if (!hasManagedAdvance('sale',Sx.id)) rndPayAmount(Sx.pays, +b.dataset.i, r2(saleTotals().sum - old)); paintSale(); break; }
+      case 'sy-rc': { const Sx = ui.sale; Sx.pays[+b.dataset.i].receipt = b.dataset.v === '1'; Sx.err = ''; const old = Sx.rows.filter(p => p.kind === 'rnd' && p.auto).reduce((a, p) => a + (p.sum || 0), 0); if (!hasManagedAdvance('sale',Sx.id) && !saleRoundingFixed(Sx)) rndPayAmount(Sx.pays, +b.dataset.i, r2(saleTotals().sum - old), saleRndTarget); paintSale(); break; }
       case 'cash-chk-open': ui.cashChk = !ui.cashChk; ui.cashChkDate = null; ui.cashChkTime = null; render(); break;
       case 'cash-chk-add': { const v = (ui.cashChkDate || S.todayISO()) + ' ' + (ui.cashChkTime || nowHM()); const a = new Set(D.cfg.cashChecks || []); if (a.has(v)) { toast('Этот пересчёт уже отмечен'); break; } a.add(v); D.cfg.cashChecks = [...a].sort(); toast('Пересчёт кассы ' + dshort(v.slice(0, 10)) + ' в ' + v.slice(11, 16) + ' отмечен'); changed(); break; }
       case 'stk-sale-open': ui.tab = 'sales'; try { localStorage.setItem('sto.tab', ui.tab); } catch (er) {} openSale(b.dataset.id); render(); break;
