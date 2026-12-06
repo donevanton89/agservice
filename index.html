@@ -7638,7 +7638,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         ${!isNew && !(ui.cpick && ui.cpick.mode === 'merge') ? '<button class="btn small" data-act="cl-merge-open">Объединить с другим клиентом…</button>' : ''}
         <span class="grow"></span>
         ${!isNew && !st.count ? (ui.cdelAsk ? '<span class="small">Удалить клиента?</span><button class="btn danger" data-act="cl-del">Да</button><button class="btn ghost" data-act="cl-del-no">Нет</button>' : '<button class="btn ghost danger-t" data-act="cl-del-ask">Удалить клиента</button>') : ''}</div>
-      ${!isNew && ui.cpick && ui.cpick.mode === 'merge' ? `<section class="block cl-pick"><div class="block-head"><h3>Объединить с другим клиентом</h3><button class="btn small ghost" data-act="cp-cancel">Отмена</button></div>
+      ${!isNew && ui.cpick && ui.cpick.mode === 'merge' ? `<section class="block cl-pick"><div class="block-head"><h3>Объединить с другим клиентом</h3><button class="btn small ghost" data-act="cl-picker-cancel">Отмена</button></div>
         <p class="small">Выбери клиента, который на самом деле тот же человек. Он исчезнет, а его машины, наряды, покупки и записи перейдут к «${esc(label(d))}».</p>
         ${clPicker(d)}
         <div class="actions"><button class="btn primary" data-act="cl-merge"${ui.cpick.sel ? '' : ' disabled'}>Объединить</button></div></section>` : ''}
@@ -7682,9 +7682,9 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (P.mode === 'new') return `<div class="note cl-movebar"><div>${head}</div>
       <div class="grid g3"><label class="f">Имя<input id="cmn-name" value="${esc(P.name)}" data-cmn="name"></label><label class="f">Прозвище / откуда<input id="cmn-nick" value="${esc(P.nick)}" data-cmn="nick" placeholder="чтобы отличать от «${esc(label(d))}»"></label><label class="f">Телефон<input id="cmn-phone" value="${esc(P.phone)}" data-cmn="phone" inputmode="tel"></label></div>
       ${salesHTML}${P.err ? `<p class="neg small">${esc(P.err)}</p>` : ''}
-      <div class="actions"><button class="btn small primary" data-act="cmv-do">Создать клиента и перенести</button><button class="btn small ghost" data-act="cp-cancel">Отмена</button></div></div>`;
+      <div class="actions"><button class="btn small primary" data-act="cmv-do">Создать клиента и перенести</button><button class="btn small ghost" data-act="cl-picker-cancel">Отмена</button></div></div>`;
     return `<div class="note cl-movebar"><div>${head}</div>${salesHTML}${clPicker(d)}
-      <div class="actions"><button class="btn small primary" data-act="cmv-do"${P.sel ? '' : ' disabled'}>Перенести к выбранному</button><button class="btn small ghost" data-act="cp-cancel">Отмена</button></div></div>`;
+      <div class="actions"><button class="btn small primary" data-act="cmv-do"${P.sel ? '' : ' disabled'}>Перенести к выбранному</button><button class="btn small ghost" data-act="cl-picker-cancel">Отмена</button></div></div>`;
   }
   /* несколько записей одной и той же машины → одна: наряды, записи и покупки переходят на неё */
   function carMergeHTML(d, cars) {
@@ -10706,7 +10706,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       case 'cl-del': { D.clients = D.clients.filter(x => x.id !== ui.cdraft.id); ui.cdraft = null; ui.cdelAsk = false; toast('Клиент удалён'); changed(); break; }
       case 'cl-merge': mergeClient(); break;
       case 'cl-merge-open': ui.cpick = { mode: 'merge', q: '', sel: null }; ui.cmove = null; render(); break;
-      case 'cp-cancel': ui.cpick = null; render(); break;
+      case 'cl-picker-cancel': ui.cpick = null; render(); break;
       case 'cp-pick': ui.cpick.sel = b.dataset.id; render(); break;
       case 'cmv-clear': ui.cmove = null; ui.cpick = null; ui.cmvSale = null; ui.cmvSaleOpen = null; render(); break;
       case 'cmv-new': { const d = ui.cdraft; ui.cpick = { mode: 'new', name: d.name, nick: '', phone: '', err: '' }; render(); setTimeout(() => { const el = $('#cmn-nick'); if (el) el.focus(); }, 0); break; }
