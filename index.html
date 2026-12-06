@@ -1210,6 +1210,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
 #editor .part-history-expanded .block.totals{position:static;box-shadow:none}
 #editor .part-history-head{min-height:34px;text-align:left;font-weight:600;margin-top:7px}
 #editor .part-history-lines{padding:0;margin:0}
+#editor .part-history-lines .part-history-readonly > .cr-name{white-space:normal;overflow-wrap:anywhere}
 :is(#editor,#saleEd) .cr-p.order-part-view{grid-template-columns:minmax(0,1fr) minmax(100px,132px) minmax(85px,100px) 145px 28px}
 :is(#editor,#saleEd) .order-part-view .cr-q{font-variant-numeric:tabular-nums}
 :is(#editor,#saleEd) .order-part-view .cr-tg{min-width:0}
@@ -4812,7 +4813,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       </div>
     </div>`);
     if (E.orig.finalized) {
-      host.querySelectorAll('.sheet-body button:not([data-act="go-client"]):not([data-act="cp-toggle"]):not([data-act="advance-open"]):not([data-act="advance-pay-open"]):not([data-act="advance-actions"]):not([data-act="advance-reverse"]):not([data-act="closed-work-edit"]):not([data-act="legacy-residual-toggle"]):not([data-act="pay-row-toggle"]), .sheet-body input, .sheet-body select, .sheet-body textarea, [data-act="save-order"]').forEach(el => el.disabled = true);
+      host.querySelectorAll('.sheet-body button:not([data-act="go-client"]):not([data-act="cp-toggle"]):not([data-act="advance-open"]):not([data-act="advance-pay-open"]):not([data-act="advance-actions"]):not([data-act="advance-reverse"]):not([data-act="closed-work-edit"]):not([data-act="legacy-residual-toggle"]):not([data-act="pay-row-toggle"]):not([data-act="part-history-toggle"]), .sheet-body input, .sheet-body select, .sheet-body textarea, [data-act="save-order"]').forEach(el => el.disabled = true);
       const reopen = host.querySelector('[data-act="reopen"]');
       if (reopen) reopen.disabled = !!E.closedMetadata;
       if (E.closedMetadata && !isRO()) {
@@ -4924,12 +4925,22 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       <button class="x sm" data-act="del-work" data-i="${i}" aria-label="Удалить работу">×</button></div>`;
   }
   function orderPartsRows(E, renderRow) {
-    const active = [], past = [];
+    const active = [], past = [], readOnly=!!(E.orig.doneDate || E.orig.finalized);
     E.parts.forEach((p,i) => (p.ret && (p.retDone || p.retNo || X.returnOutcomes.has(String(p.id))) &&
       !isEd(E,'p',i) && E.delAsk !== p.id ? past : active).push([p,i]));
     return active.map(args => renderRow(...args)).join('') +
       (past.length ? `<div><button type="button" class="link part-history-head" data-act="part-history-toggle" aria-expanded="${!!E.partHistoryOpen}">${E.partHistoryOpen ? '▾' : '▸'} Обработанные возвраты (${past.length})</button>
-        ${E.partHistoryOpen ? `<div class="lines part-history-lines">${past.map(args => renderRow(...args)).join('')}</div>` : ''}</div>` : '');
+        ${E.partHistoryOpen ? `<div class="lines part-history-lines">${past.map(args => readOnly ? closedReturnHistoryRow(args[0]) : renderRow(...args)).join('')}</div>` : ''}</div>` : '');
+  }
+  function closedReturnHistoryRow(p) {
+    const meta=[p.brand,p.art,p.sup].filter(Boolean).map(esc).join(' · ');
+    const labels={sto:'Не приняли: списано',stock:'Не приняли: на склад',client:'Не приняли: клиенту'};
+    const status=orderPartOutcome(p) || `<span class="tg on part-state">${p.retDone?'Деньги вернули':labels[p.retNo]||'Возврат обработан'}</span>`;
+    return `<div class="cr cr-p order-part-view is-ret part-history-readonly">
+      <span class="cr-name"><b>${esc(p.name || p.art || 'Запчасть')}</b>${meta?` <span class="muted">${meta}</span>`:''}</span>
+      <span class="cr-q">${fmt(p.qty,p.qty%1?2:0)} × ${fmt(p.price || 0,(p.price || 0)%1?2:0)}</span>
+      <b class="cr-sum">${rub(p.sum)}</b><span class="cr-tg">${status}</span>
+    </div>`;
   }
   function orderPartOutcome(p) {
     return X.returnOutcomes.get(String(p.id))?.kind === 'refund'
