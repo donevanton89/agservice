@@ -717,6 +717,19 @@ html.hide-cost .cst, html.hide-cost td.cst, html.hide-cost th.cst, html.hide-cos
 }
 
 .tbl.wp .wp-package-hit {cursor:pointer}
+.tbl.wp .wp-other-group > td {padding-inline:0}
+.wp-other-head {display:grid;grid-template-columns:79.5px minmax(0,1fr);align-items:center}
+.wp-other-code {padding-inline-start:var(--wp-field-gap)}
+.tbl.wp .wp-other-head .wp-group-toggle-area {width:calc(100% - 8.5px);margin-inline-start:8.5px}
+.tbl.wp .wp-other-code input,.tbl.wp .wp-other-empty {display:block;width:54px}
+.tbl.wp .wp-other-code input {min-width:0;height:32px;text-align:center;padding-inline:3px;cursor:text}
+.tbl.wp .wp-other-code input:not(:placeholder-shown) {border-color:#b9480f}
+.wp-insert-fields [data-wp-draft-code][hidden] {display:none}
+@media(max-width:600px){
+  .wp-other-head {grid-template-columns:105.5px minmax(0,1fr)}
+  .wp-other-code {padding-inline-start:43px}
+  .tbl.wp .wp-other-empty {height:32px}
+}
 
 .tbl.wp .wp-record input[data-k="receiptCode"]:not(:placeholder-shown) {border-color:#b9480f}
 @media(min-width:601px) {
@@ -897,6 +910,12 @@ li.is-open > .sale { border-color: var(--accent); border-bottom-left-radius: 0; 
 .zn-t2 tr.zn-grp td { background: #f7f7f7; font-weight: 600; border-bottom: .5pt solid #cfcfcf; }
 .zn-subtotal { display: grid; grid-template-columns: minmax(0,1fr) var(--zn-amount-width); text-align: right; align-items: baseline; }
 .zn-subtotal b { font-family: Arial,sans-serif; font-weight: 600; white-space: nowrap; }
+.zn-t2 tr[data-wp-other-print] td:not(:last-child) {font-weight:inherit}
+.zn-t2 tr[data-wp-other-print] td {vertical-align:top;background:transparent}
+.order-catalog-actions {display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.order-catalog-form {margin-top:8px;min-width:0;overflow-wrap:anywhere}
+.zn-other-label {display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:baseline;column-gap:.28em}
+.zn-other-details {min-width:0;overflow-wrap:anywhere}
 .zn-t2 tr.zn-gw td:nth-child(2) { padding-left: 4mm; }
 .zn-t2 .sub { font-size: 7pt; color: #777; line-height: 1.15; }
 .zn-t2 tr, .zn-t2 td { break-inside: avoid; page-break-inside: avoid; }
@@ -1102,12 +1121,15 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
 .chk-line{display:flex;gap:8px;align-items:center;margin:4px 0 10px;cursor:pointer}
 .d-actions{flex-wrap:wrap}.d-actions .merge{display:flex;flex-wrap:nowrap;gap:8px;flex:1 1 260px;min-width:0;max-width:100%}.d-actions .merge select{min-width:0;flex:1 1 auto;max-width:100%}
 .crl{display:block;min-width:0}.crl>span,.crl-t{display:none}
+.work-row-done {display:none}
 @media (max-width: 600px) {
   .cr-w.editing { grid-template-columns: minmax(0,1fr) minmax(0,1fr) 28px; grid-template-areas: "n n n" "s s x" "o p ."; row-gap: 8px; padding: 8px; }
   .cr-w.editing > .wsug-host { grid-area: n; }
   .cr-w.editing > .wsum { grid-area: s; }
   .cr-w.editing > .crl-o { grid-area: o; } .cr-w.editing > .crl-p { grid-area: p; }
   .cr-w.editing > .x { grid-area: x; }
+  .cr-w.editing > .work-row-done {display:inline-flex;grid-column:1 / -1;justify-self:end;min-height:36px}
+
   .cr-w.editing .crl>span, .cr-w.editing .crl-t { display: block; font-size: 12px; color: var(--muted); margin: 0 0 2px; }
   .cr-w.editing .wsum { flex-wrap: wrap; } .cr-w.editing .wsum .crl-t { flex-basis: 100%; margin: 0; }
   .cr-w.editing input { font-size: 16px !important; padding: 8px 10px !important; }
@@ -4686,7 +4708,8 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
               <button class="x" data-act="del-work" data-i="${i}" aria-label="Удалить работу">×</button>
             </div>`).join('')}
           </div>
-          <button class="btn small" data-act="add-work">+ Работа</button>
+          <div class="order-catalog-actions"><button class="btn small" data-act="add-work">+ Работа</button>${orderCatalogButton(E)}</div>
+          ${orderCatalogForm(E)}
         </section>
 
         <section class="block">
@@ -4892,7 +4915,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       <span class="wsum"><span class="crl-t">Цена</span><input id="w-s-${i}" class="r" value="${esc(nv(w.sum))}" data-w="${i}" data-k="sum" inputmode="decimal" placeholder="Сумма" aria-label="Сумма" title="Сумма"></span>
       <label class="crl crl-o"><span>Подрядчик</span><input id="w-o-${i}" class="r" value="${esc(nv(w.sub || null))}" data-w="${i}" data-k="sub" inputmode="decimal" placeholder="Подрядчик" aria-label="Подрядчик" title="Подрядчику"></label>
       <label class="crl crl-p"><span>Никита</span><input id="w-p-${i}" class="r" value="${esc(nv(w.nik || null))}" data-w="${i}" data-k="nik" inputmode="decimal" placeholder="Никита" aria-label="Никита" title="Никите"></label>
-      <button class="x sm" data-act="del-work" data-i="${i}" aria-label="Удалить работу">×</button></div>`;
+      <button class="x sm" data-act="del-work" data-i="${i}" aria-label="Удалить работу">×</button>
+      ${!empty && isEd(E,'w',i) && orderCatalogAllowed(E)?`<button type="button" class="btn small work-row-done" data-act="work-row-done" data-i="${i}">Готово</button>`:''}</div>`;
     const extra = [w.sub ? 'подрядчик ' + rub(w.sub) : '', w.nik ? 'Никита ' + rub(w.nik) : ''].filter(Boolean).join(' · ');
     return `<div class="cr cr-w" data-act="row-edit" data-t="w" data-i="${i}" title="Нажми, чтобы изменить">
       <button type="button" class="cr-name order-row-name" title="${esc(w.name || '')}"><b>${esc(w.name || '—')}</b>${extra ? ` <span class="muted">· ${esc(extra)}</span>` : ''}</button>
@@ -6367,6 +6391,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }
     if (o.num == null && (E.parts.length || E.pays.length || o.completedDate)) o.num = nextNum();
     if (closeDate && edTotals().debt <= 0) {
+      const node=wpOtherNodeForOrder(o);
+      if(node && (o.rc===true || o.docNum || hasReceipt(E.pays)))o.wpOtherReceipt=node;
       o.doneDate = closeDate; o.finalized = true;
     }
     if (!E.orig.doneDate && o.doneDate && edTotals().debt > 0) {
@@ -6605,7 +6631,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     /* «Сдача» (клиент не взял сдачу) в бланк не печатается: оплачено показываем без неё */
     const isTip = x => x.kind === 'noch' || (!x.kind && low((x.name || '').trim()) === 'сдача');
     const tip = r2(works.filter(isTip).reduce((a, w) => a + (w.sum || 0), 0) + pr.filter(isTip).reduce((a, p) => a + (p.sum || 0), 0));
-    const wk = works.filter(w => ((w.name || '').trim() || w.sum) && !isTip(w) && !w.kind).map(w => Object.assign({}, w));
+    const wk = works.map((w,index)=>({...w,wpPrintIndex:index})).filter(w=>((w.name||'').trim()||w.sum)&&!isTip(w)&&!w.kind);
     const prP0 = pr.filter(p => !isTip(p) && !p.kind).flatMap(p => {
       if (o.completionStep === 50 && o.completionPrice?.part === p.id) {
         const rows = completionUnits(p.qty, p.sum);
@@ -6669,6 +6695,16 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }
     const partsSubtotal = prP.reduce((a, p) => a + (p.sum || 0), 0);
     const worksSubtotal = wk.reduce((a, w) => a + (w.sum || 0), 0);
+    const other=withReceipt && wpOtherNodeForOrder({...o,works});
+    const members=new Set(other?.items || []), nodeRows=wk.filter(w=>members.has(w.wpPrintIndex));
+    const printWork=(w,i,inside=false)=>`<tr${inside?' class="zn-gw"':''}><td class="n">${inside?'—':i+1}</td><td>${esc(w.name)}</td><td class="r ${inside?'mut':'b'}">${((withReceipt || o.completionStep===50 ? Math.abs(w.sum) : +w.sum)||0)>0.004?money(w.sum):'<span class="mut">входит в стоимость</span>'}</td></tr>`;
+    let workNo=0;
+    const printWorks=wk.map(w=>{
+      if(!members.has(w.wpPrintIndex))return printWork(w,workNo++);
+      if(w!==nodeRows[0])return '';
+      const sum=r2(nodeRows.reduce((a,w)=>a+(w.sum||0),0));
+      return `<tr class="zn-grp" data-wp-other-print><td class="n">${++workNo}</td><td><div class="zn-other-label"><span>${esc(WP_OTHER_NODE_NAME)}</span> <span class="zn-other-details">(${nodeRows.map(x=>esc(x.name)).join(', ')})</span></div></td><td class="r b">${money(sum)}</td></tr>`;
+    }).join('');
     const total = r2(partsSubtotal + worksSubtotal + rndLine);
     const subtotalRow = (label, span, sum) => `<tr class="zn-grp"><td class="n"></td><td colspan="${span + 1}"><div class="zn-subtotal"><span>${label}</span><b>${money(sum)}</b></div></td></tr>`;
     const paid = r2(t.paid - tip), due = r2(total - paid);
@@ -6696,7 +6732,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       </div>
       ${reason ? `<p class="zn-note zn-reason"><span>Причина обращения:</span> ${esc(reason)}</p>` : ''}
       ${wk.length ? `<table class="zn-t2"><colgroup><col class="cn"><col><col class="cw"></colgroup><thead><tr><th class="n">№</th><th>Выполненные работы</th><th class="r">Стоимость, ₽</th></tr></thead>
-        <tbody>${wk.map((w, i) => `<tr><td class="n">${i + 1}</td><td>${esc(w.name)}</td><td class="r b">${((withReceipt || o.completionStep === 50 ? Math.abs(w.sum) : +w.sum) || 0) > 0.004 ? money(w.sum) : '<span class="mut">входит в стоимость</span>'}</td></tr>`).join('')}${subtotalRow('Итого по работам:', 1, worksSubtotal)}</tbody></table>` : ''}
+        <tbody>${printWorks}${subtotalRow('Итого по работам:', 1, worksSubtotal)}</tbody></table>` : ''}
       ${prP.length ? `<table class="zn-t2"><colgroup><col class="cn"><col><col class="cq"><col class="cp"><col class="cs"></colgroup><thead><tr><th class="n">№</th><th>${prHead != null ? esc(PARTS_LINE) : 'Запасные части и материалы'}</th><th class="c">Кол-во</th><th class="r">Цена, ₽</th><th class="r">Сумма, ₽</th></tr></thead>
         <tbody>${prP.map((p, i) => { const sub = [p.brand || '', p.art || ''].filter(Boolean).join(' · '); return `<tr><td class="n">${i + 1}</td><td>${esc(p.name || p.art)}${sub && p.name ? `<div class="sub">${esc(sub)}</div>` : ''}</td><td class="c">${fmt(p.qty, p.qty % 1 ? 2 : 0)}&nbsp;${unit(p)}</td><td class="r mut">${money(p.price)}</td><td class="r b">${money(p.sum)}</td></tr>`; }).join('')}${subtotalRow('Итого по запчастям и материалам:', 3, partsSubtotal)}</tbody></table>` : ''}
       ${customerPartsPrint(o)}
@@ -9162,13 +9198,49 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   }
   // Compare numeric equivalents for uniqueness, retain the entered spelling for display.
   const receiptCodeKey = code => String(code ?? '').replace(/^0+/, '');
-  function receiptCodeProblem(code, service) {
+  function receiptCodeProblem(code, service, forNode=false) {
     if (!code) return '';
     const key = receiptCodeKey(code);
     if (!/^\d+$/.test(code) || !key) return 'Введите положительный цифровой код или оставьте поле пустым.';
     if (key === String(PARTS_CODE)) return 'Код 1 занят строкой запчастей.';
+    if (!forNode && wpOtherGroup()?.id===D.cfg.wpOtherNode?.groupId && receiptCodeKey(D.cfg.wpOtherNode?.code)===key)
+      return 'Этот код уже указан для группы «Прочие работы».';
     if (D.workTypes.some(w => w !== service && receiptCodeKey(w.receiptCode) === key)) return 'Этот код уже указан у другой работы.';
     return '';
+  }
+  const WP_OTHER_NODE_NAME='Прочие работы';
+  function wpOtherGroup() {
+    const groups=wpGroups(), saved=D.cfg.wpOtherNode?.groupId;
+    return groups.find(g=>g.id===(saved || 'legacy-wg:n13')) ||
+      groups.find(g=>wk(g.name)===wk(WP_OTHER_NODE_NAME)) || null;
+  }
+  function wpIsOtherWork(wt) { const g=wpOtherGroup(); return !!g && !!wpOtherNodeCode() && wpGroupFor(wt)?.id===g.id; }
+  function wpOtherNodeCode() {
+    const g=wpOtherGroup(), node=D.cfg.wpOtherNode;
+    return g && node?.groupId===g.id && !receiptCodeProblem(node.code,null,true)?node.code:'';
+  }
+  function wpOtherNodeForOrder(o) {
+    if(o.finalized || o.doneDate) return o.wpOtherReceipt || null;
+    const code=wpOtherNodeCode(), group=code && wpOtherGroup();
+    if(!group)return null;
+    const nameMap=new Map();
+    for(const wt of D.workTypes)for(const n of [wt.name,...(wt.aliases||[])]) {
+      const k=wk(n);
+      nameMap.set(k,nameMap.has(k)&&nameMap.get(k)!==wt ? null : wt);
+    }
+    const items=[];
+    (o.works||[]).forEach((w,i)=>{
+      const wt=nameMap.get(wk(w.name));
+      if(wt && !w.kind && wk(w.name)!=='сдача' && wpGroupFor(wt)?.id===group.id)items.push(i);
+    });
+    return items.some(i=>+o.works[i].sum) ? {code,items} : null;
+  }
+  function wpOtherReceiptLines(lines,node) {
+    if(!node)return lines;
+    const grouped=new Set(node.items), members=lines.filter(x=>grouped.has(x.index));
+    if(!members.length)return lines;
+    const first=members[0], sum=r2(members.reduce((v,l)=>v+l.sum,0));
+    return lines.flatMap(l=>l===first?[{name:WP_OTHER_NODE_NAME,code:node.code,sum,members}]:grouped.has(l.index)?[]:[l]);
   }
   function workReceiptCode(name) {
     const key = wk(name);
@@ -9183,15 +9255,16 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const c = payCalc('ed'), C = checkLines(o, E.parts, c.target);
     // Include named zero-price works for reference, without feeding them to rounding or print.
     const priced = new Map(C.lines.filter(l => l.index != null).map(l => [l.index, l]));
-    const lines = [];
+    let lines = [];
     (o.works || []).forEach((w, i) => {
       const line = priced.get(i);
       if (line) lines.push({ ...line, code: w.name && workReceiptCode(w.name) });
       else if (!w.kind && !+w.sum && (w.name || '').trim() && wk(w.name) !== 'сдача') {
-        lines.push({ name: w.name, sum: 0, code: workReceiptCode(w.name) });
+        lines.push({ name: w.name, sum: 0, index:i, code: workReceiptCode(w.name) });
       }
     });
     lines.push(...C.lines.filter(l => l.index == null));
+    lines=wpOtherReceiptLines(lines,wpOtherNodeForOrder(o));
     if (!lines.length) return '';
     const dn = numTxt(o);
     const ok = Math.abs(C.total - c.target) < 0.005;
@@ -9199,6 +9272,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       <div class="block-head"><h3>Для чека</h3><span class="muted small">з/н <span class="receipt-num">${esc(dn)}</span></span></div>
       <div class="chk-lines">${lines.map((l, li) => `<details class="chk-l"${E.chkOpen === li ? ' open' : ''}><summary><span>${l.code ? `<span class="chk-code" title="${l.parts ? 'Код запчастей' : 'Код для чека'}">${esc(l.code)}</span>` : ''}${esc(l.name)}</span><b>${fmt(l.sum, 2)}</b></summary>
         ${l.parts ? '<p class="muted small">Все запчасти наряда одной строкой.</p>' : ''}
+        ${l.members ? `<div class="chk-w">${l.members.map(w=>`<div><span>${esc(w.name)}</span><span class="muted">${fmt(w.sum,2)}</span></div>`).join('')}</div>` : ''}
         ${l.adj ? `<p class="muted small">включено округление ${l.adj > 0 ? '+' : '−'}${fmt(Math.abs(l.adj), 2)}</p>` : ''}</details>`).join('')}
       </div>
       <div class="chk-tot"><span>Итого в чеке</span><b>${fmt(C.total, 2)}</b>${ok ? '<span class="pos small">✓ совпадает со «Всего»</span>' : `<span class="neg small">не совпадает со «Всего» (${fmt(c.target, 2)})</span>`}</div>
@@ -9238,7 +9312,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   function wpSortRows(rows) {
     const s=ui.wpSort;
     if(!s) return rows;
-    const value=r=>({name:r.wt.name,code:r.wt.receiptCode||null,price:r.wt.price??null})[s.key];
+    const value=r=>({name:r.wt.name,code:wpIsOtherWork(r.wt)?null:r.wt.receiptCode||null,price:r.wt.price??null})[s.key];
     return rows.slice().sort((a,b)=>{
       const x=value(a), y=value(b);
       if(x==null || y==null) return (x==null)-(y==null);
@@ -9275,11 +9349,13 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }
   }
   function wpDraftHTML(d) {
+    const groupId=d.anchor?wpGroupFor(d.anchor)?.id:d.groupId;
+    const useGroupCode=!!groupId && !!wpOtherNodeCode() && groupId===wpOtherGroup()?.id;
     return `<tr class="wp-insert"><td data-wp-span colspan="${wpSpan()}"><form id="wp-new-form" class="wp-insert-form" aria-label="Новая работа">
       <b>${d.anchor ? (d.side<0?'Вставить перед: ':'Вставить после: ')+esc(d.anchor.name) : 'Новая работа'}</b>
       <div class="wp-insert-fields">
       <label class="f">Работа<input id="wp-new-name" name="name" required maxlength="250" placeholder="Название работы"></label>
-      <label class="f">Код для чека<input name="code" inputmode="numeric" maxlength="24"></label>
+      <label class="f" data-wp-draft-code${useGroupCode?' hidden':''}>Код для чека<input name="code" inputmode="numeric" maxlength="24"${useGroupCode?' disabled':''}></label>
       <label class="f">Цена, ₽<input name="price" inputmode="decimal" maxlength="20"></label>
       </div>
       ${!d.anchor && wpGroups().length ? wpGroupPicker(d.groupId) : ''}
@@ -9292,12 +9368,13 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if(f.id!=='wp-new-form') return;
     e.preventDefault();
     if(!d || !D || isRO()) return;
-    const a=f.elements, name=a.name.value.trim(), code=a.code.value.trim(), raw=a.price.value.replace(/\s/g,'').replace(',','.');
+    const a=f.elements, name=a.name.value.trim();
+    const id=d.anchor?wpGroupFor(d.anchor)?.id:a.draftGroup?.value ?? d.groupId;
+    const code=id && wpOtherNodeCode() && id===wpOtherGroup()?.id?'':a.code.value.trim(), raw=a.price.value.replace(/\s/g,'').replace(',','.');
     let error=!name?'Введи название работы.':D.workTypes.some(x=>[x.name,...(x.aliases||[])].some(n=>wk(n)===wk(name)))?'Такая работа уже есть в прайсе.':receiptCodeProblem(code);
     if(!error && raw && (!/^\d+(?:\.\d{1,2})?$/.test(raw) || !Number.isSafeInteger(Math.round(+raw*100)))) error='Укажи цену числом, не более двух знаков после запятой.';
     if(!error && d.anchor && !D.workTypes.includes(d.anchor)) error='Строка, рядом с которой ты вставляешь работу, изменилась. Открой вставку заново.';
     if(!error && d.anchor && wpPackagesOn(d.anchor)!==wpPackagesOn({name})) error=wpPackagesOn(d.anchor)?'В этом разделе можно вставить только состав «Плановое ТО».':'Состав «Плановое ТО» добавляется в отдельный раздел. Вставь его рядом с другим составом.';
-    const id=d.anchor?wpGroupFor(d.anchor)?.id:a.draftGroup?.value ?? d.groupId;
     const group=wpGroups().find(g=>g.id===id);
     if(!error && id && !group)error='Группа уже не существует. Открой добавление заново.';
     if(!error && group && wpPackagesOn({name}))error='Этот состав относится к встроенной группе «Плановое ТО». Выбери «Без группы».';
@@ -9421,18 +9498,17 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     D.cfg.wpGroups=groups;
   }
   function wpCatalogMergeGuard(base,mine,theirs) {
-    const grouping=d=>[d.cfg?.wpGroups ?? null,d.cfg?.wpOrder ?? null,
+    const grouping=d=>[d.cfg?.wpGroups ?? null,d.cfg?.wpOrder ?? null,d.cfg?.wpOtherNode ?? null,
       (d.workTypes||[]).filter(w=>w.workGroupId).map(w=>[w.id??w.name,w.workGroupId])];
     const catalog=d=>[d.workTypes||[],d.cfg?.wpDeleted||[],grouping(d)];
     const b=catalog(base),m=catalog(mine),t=catalog(theirs);
-    if((!sameCloudData(m[2],b[2]) || !sameCloudData(t[2],b[2])) &&
-        !sameCloudData(m,b) && !sameCloudData(t,b) && !sameCloudData(m,t))
+    if(!sameCloudData(m,b) && !sameCloudData(t,b) && !sameCloudData(m,t))
       throw new Error('Прайс работ изменён на двух устройствах. Не объединяю правки автоматически, чтобы не потерять работы или группы.');
   }
-  function wpGroupPicker(selected, index=null) {
+  function wpGroupPicker(selected, index=null, inOrder=false) {
     selected=selected || '';
     const options=[{id:'',name:'Без группы'},...wpGroups()];
-    const id=index==null?'wp-draft-groups':'wp-row-groups';
+    const id=inOrder?'wp-order-groups':index==null?'wp-draft-groups':'wp-row-groups';
     const name=options.find(g=>g.id===selected)?.name || 'Без группы';
     return `<div class="wp-group-select"><span class="muted small">Группа</span>
       ${index==null?`<input type="hidden" name="draftGroup" value="${esc(selected)}">`:''}
@@ -9483,7 +9559,10 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       else {
         const input=trigger.parentElement.querySelector('[name="draftGroup"]');
         input.value=value;
-        ui.wpDraft.groupId=value;
+        const draft=menu.id==='wp-order-groups'?ui.editor?.catalogAdd:ui.wpDraft;
+        if(draft)draft.groupId=value;
+        const field=input.form?.querySelector('[data-wp-draft-code]');
+        if(field){field.hidden=!!value && !!wpOtherNodeCode() && value===wpOtherGroup()?.id;field.querySelector('input').disabled=field.hidden;}
         trigger.firstElementChild.textContent=item.textContent;
         trigger.setAttribute('aria-label','Группа новой работы: '+item.textContent);
         menu.querySelectorAll('button').forEach(b=>b.setAttribute('aria-checked',String(b===item)));
@@ -9532,6 +9611,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       <div class="actions"><button type="button" class="btn small danger" data-act="wp-group-remove">Удалить только группу</button><button type="button" class="btn small ghost" data-act="wp-group-cancel">Отмена</button></div></div>`;
     return `<form id="wp-group-editor" class="wp-group-editor">
       <label class="f">Название группы<input id="wp-group-name" name="groupName" maxlength="64" required placeholder="Например, Тормоза" value="${esc(g?.name || '')}"></label>
+
       <div class="actions"><button type="submit" class="btn small primary">${g?'Сохранить':'Создать группу'}</button><button type="button" class="btn small ghost" data-act="wp-group-cancel">Отмена</button></div>
       <small class="neg" role="alert" hidden></small></form>`;
   }
@@ -9564,9 +9644,13 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const open=!!ui.wpGroupOpen?.has(g.id);
     const title=g.name+' ('+rows.length+')';
     const id=esc(g.id), label=esc((open?'Свернуть группу: ':'Развернуть группу: ')+g.name);
-    return `<tr class="wp-group-head"><td data-wp-span colspan="${wpSpan()}" data-act="wp-group-toggle" data-id="${id}">
+    const isOther=g.id===wpOtherGroup()?.id;
+    const field=isOther?`<input data-wp-other-code="${id}" placeholder="—" maxlength="24" inputmode="numeric" aria-label="Код для чека: Прочие работы" title="Общий код чека для группы «Прочие работы»" value="${esc(wpOtherNodeCode())}"${isRO()||ui.wpDraft?' disabled':''}>`:'';
+
+    return `<tr class="wp-group-head${isOther?' wp-other-group':''}"><td data-wp-span colspan="${wpSpan()}" data-act="wp-group-toggle" data-id="${id}">
+      ${isOther?'<div class="wp-other-head"><div class="wp-other-code">'+field+'</div>':''}
       <button type="button" class="link wp-group-toggle-area" data-act="wp-group-toggle" data-id="${id}" aria-label="${label}" aria-expanded="${open}"><span class="wp-group-arrow" aria-hidden="true">${open?'▾':'▸'}</span><span class="wp-group-caption">${esc(title)}</span></button>
-      </td></tr>
+      ${isOther?'</div>':''}</td></tr>
       ${open ? `${!rows.length?`<tr class="wp-group-actions"><td data-wp-span colspan="${wpSpan()}"><span class="muted small">Пока нет работ</span></td></tr>`:''}${rows.map(renderRow).join('')}` : ''}`;
   }
   function wpGroupLayout(base,sorted,groups,q,renderRow) {
@@ -9635,7 +9719,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
             const menu=ui.wpMenu===wt && !draft;
             const pencil=where=>`<button type="button" class="x wp-pencil wp-pencil-${where}" data-act="wp-insert-menu" data-i="${i}" aria-label="Действия с работой" title="Действия с работой" aria-expanded="${menu}" aria-controls="wp-menu-${i}"${draft?' disabled':''}><svg viewBox="3 2 18 20" width="9" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L20 8l-4-4L4 16v4zM14 6l4 4"/></svg></button>`;
             const form=draft?.anchor===wt ? wpDraftHTML(draft) : '';
-            return `${form && draft.side<0?form:''}<tr class="wp-record${wt.isNew?' wp-new':''}${menu?' wp-record-open':''}" aria-label="Действия рядом с «${esc(wt.name)}»"><td class="wp-value wp-code-cell"><div class="wp-code-tools">${pencil('mobile')}<input data-wp="${i}" data-k="receiptCode" aria-label="Код для чека" placeholder=" " inputmode="numeric" value="${esc(wt.receiptCode || '')}"></div></td><td class="wp-name-cell"><input id="wp-n-${i}" value="${esc(wt.name)}" data-wp="${i}" data-k="name" aria-label="Название работы"></td>
+            return `${form && draft.side<0?form:''}<tr class="wp-record${wt.isNew?' wp-new':''}${menu?' wp-record-open':''}" aria-label="Действия рядом с «${esc(wt.name)}»"><td class="wp-value wp-code-cell"><div class="wp-code-tools">${pencil('mobile')}${wpIsOtherWork(wt)?'<span class="wp-other-empty" aria-hidden="true"></span>':`<input data-wp="${i}" data-k="receiptCode" aria-label="Код для чека" placeholder=" " inputmode="numeric" value="${esc(wt.receiptCode || '')}">`}</div></td><td class="wp-name-cell"><input id="wp-n-${i}" value="${esc(wt.name)}" data-wp="${i}" data-k="name" aria-label="Название работы"></td>
           <td class="wp-value"><input id="wp-p-${i}" value="${esc(nv(wt.price))}" data-wp="${i}" data-k="price" inputmode="decimal" aria-label="Цена"></td>
           <td class="wp-delete-cell">${pencil('desktop')}</td></tr>${menu?`<tr id="wp-menu-${i}" class="wp-menu-row"><td class="wp-menu-cell" data-wp-span colspan="${wpSpan()}"><div class="wp-menu-body"><button type="button" class="btn small" data-act="wp-insert" data-i="${i}" data-side="-1">Вставить выше</button><button type="button" class="btn small" data-act="wp-insert" data-i="${i}" data-side="1">Вставить ниже</button>${wpGroupSelect(wt,i)}<div class="wp-menu-delete"><button type="button" class="x" data-act="wp-del" data-i="${i}" aria-label="Удалить из прайса">×</button></div></div></td></tr>`:''}${form&&draft.side>0?form:''}`;
           };
@@ -9649,6 +9733,56 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     </section>`;
   }
   /* подсказки работ в наряде: свой список вместо стандартного — длинные названия видны целиком, рядом цена */
+  function orderCatalogAllowed(E) {
+    return !!E && !isRO() && !E.orig.finalized && !E.closedMetadata && !E.order.doneDate &&
+      !isLockedM(S.monthOf(E.orig.doneDate));
+  }
+  function orderCatalogName(w) {
+    const n=(w?.name || '').trim(), key=wk(n);
+    if(!n || n.length>250 || w.kind || key==='сдача' || D.workTypes.some(t=>[t.name,...(t.aliases||[])].some(a=>wk(a)===key)))return '';
+    return n;
+  }
+  function orderCatalogTarget(E) {
+    if(!orderCatalogAllowed(E))return null;
+    const works=E.order.works;
+    if(E.edRow?.t==='w' && orderCatalogName(works[E.edRow.i]))return works[E.edRow.i];
+    return works.slice().reverse().find(orderCatalogName) || null;
+  }
+  function orderCatalogButton(E) {
+    const w=orderCatalogTarget(E);
+    return w && !E.catalogAdd ? `<button class="btn small" type="button" data-act="order-catalog-open" data-i="${E.order.works.indexOf(w)}">Добавить в прайс</button>`:'';
+  }
+  function orderCatalogForm(E) {
+    const d=E.catalogAdd;
+    const name=d && E.order.works.includes(d.row) && orderCatalogName(d.row);
+    if(!name || !orderCatalogAllowed(E))return '';
+    const isPackage=wpPackagesOn({name});
+    return `<form id="order-catalog-form" class="note order-catalog-form" aria-label="Добавить работу в прайс">
+      <strong>${esc(name)}</strong>
+      ${isPackage?'<span class="muted small">Группа: Плановое ТО · составы</span>':wpGroups().length?wpGroupPicker(d.groupId,null,true):''}
+      <div class="actions"><button type="submit" class="btn small primary">Добавить в прайс</button>
+      <button type="button" class="btn small ghost" data-act="order-catalog-cancel">Отмена</button></div>
+    </form>`;
+  }
+  document.addEventListener('submit',e=>{
+    if(e.target.id!=='order-catalog-form')return;
+    e.preventDefault();
+    const E=ui.editor,d=E?.catalogAdd;
+    if(!orderCatalogAllowed(E)||!d||!E.order.works.includes(d.row))return;
+    const name=orderCatalogName(d.row);
+    if(!name){E.catalogAdd=null;paintEditor();toast('Работа уже есть в прайсе или название изменилось.');return;}
+    const groupId=wpPackagesOn({name})?'':d.groupId;
+    if(groupId&&!wpGroups().some(g=>g.id===groupId)){toast('Эта группа больше не доступна.');return;}
+    wpMaterializeGroups();
+    const price=Number(d.row.sum);
+    const preOrder=Array.isArray(D.cfg.wpOrder)?wpBaseRows(D.workTypes.map((wt,i)=>({wt,i,st:workStat(wt)}))).map(r=>wk(r.wt.name)):null;
+    D.workTypes.push({id:uid('wp'),name,price:price>0&&Number.isFinite(price)?r2(price):null,own:true,...(groupId?{workGroupId:groupId}:{})});
+    if(preOrder)D.cfg.wpOrder=preOrder.concat(wk(name));
+    ui.wtAsk=(ui.wtAsk||[]).filter(w=>wk(w.name)!==wk(name));
+    E.catalogAdd=null;E.wsug=null;
+    if(changed('Добавлена работа в прайс из наряда')===false)return;
+    paintEditor();toast('«'+name+'» добавлена в прайс');
+  });
   function workSugg(q, packages = false) {
     const words = wk(q).split(' ').filter(Boolean);
     const st = workHistory();
@@ -10190,6 +10324,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         if(!d?.remove || isRO() || !wpGroups().some(g=>g.id===id))break;
         wpMaterializeGroups();
         D.cfg.wpGroups=wpGroups().filter(g=>g.id!==id);
+        if(D.cfg.wpOtherNode?.groupId===id)delete D.cfg.wpOtherNode;
         D.workTypes.forEach(w=>{if(w.workGroupId===id)delete w.workGroupId;});
         ui.wpGroupOpen?.delete(id);ui.wpGroupEdit=null;
         if(changed('Группа удалена, работы оставлены в прайсе')!==false)toast('Группа удалена, работы остались в прайсе');
@@ -10209,7 +10344,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         break;
       }
       case 'wp-group-toggle': {
-        if(ui.wpDraft) break;
+        if(ui.wpDraft || e.target.closest('[data-wp-other-code]')) break;
         const id=b.dataset.id, open=(ui.wpGroupOpen ||= new Set());
         if(open.has(id))open.delete(id);else open.add(id);
         ui.wpMenu=null;render();break;
@@ -10487,8 +10622,23 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       }
       case 'settle-credit': settleCredit(E); break;
       case 'rnd-tip': roundApply('tip', b.dataset.w); break;
+      case 'work-row-done': {
+        if(!orderCatalogAllowed(E) || !isEd(E,'w',+b.dataset.i))break;
+        E.edRow=null; E.wsug=null;
+        if(document.activeElement?.closest('#editor'))document.activeElement.blur();
+        paintEditor();
+        break;
+      }
+      case 'order-catalog-open': {
+        const w=E?.order?.works[+b.dataset.i];
+        if(!orderCatalogAllowed(E)||!orderCatalogName(w))break;
+        E.wsug=null; E.catalogAdd={row:w,groupId:''};
+        paintEditor();$('#order-catalog-form')?.scrollIntoView({block:'nearest'});
+        break;
+      }
+      case 'order-catalog-cancel': E.catalogAdd=null; paintEditor(); break;
       case 'add-work': addWork(); E.edRow = { t: 'w', i: E.order.works.length - 1 }; paintEditor(); focusLast('[data-w][data-k="name"]'); break;
-      case 'del-work': E.order.works.splice(+b.dataset.i, 1); E.edRow = null; paintEditor(); break;
+      case 'del-work': if(E.catalogAdd?.row===E.order.works[+b.dataset.i])E.catalogAdd=null; E.order.works.splice(+b.dataset.i, 1); E.edRow = null; paintEditor(); break;
       case 'add-part': E.parts.push(newPart()); E.edRow = { t: 'p', i: E.parts.length - 1 }; paintEditor(); focusLast('[data-p][data-k="art"]'); break;
       case 'row-edit': {
         E.edRow = { t: b.dataset.t, i: +b.dataset.i }; E.wsug = null; paintEditor();
@@ -10950,9 +11100,19 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       const o = ui.rk && ui.rk.data.orders.find(x => String(x.id) === el.dataset.rkall); if (!o || !el.value) return;
       ui.rkDest = ui.rkDest || {}; (o.parts || []).forEach((x, k) => { ui.rkDest[rkLineKey(o, k)] = el.value; }); render(); return;
     }
+    if (el.dataset.wpOtherCode!=null) {
+      const group=wpOtherGroup();
+      if(isRO() || ui.wpDraft || group?.id!==el.dataset.wpOtherCode)return;
+      const code=el.value.trim(), problem=receiptCodeProblem(code,null,true);
+      if(problem){el.value=wpOtherNodeCode();toast(problem);return;}
+      if(code===wpOtherNodeCode()){el.value=code;return;}
+      if(code)D.cfg.wpOtherNode={groupId:group.id,code};else delete D.cfg.wpOtherNode;
+      changed('Код узла «Прочие работы»');return;
+    }
     if (el.dataset.wp != null) {
       const i = +el.dataset.wp, wt = D.workTypes[i], k = el.dataset.k; if (!wt) return;
       if (k === 'receiptCode') {
+        if(wpIsOtherWork(wt))return;
         const code = el.value.trim();
         const problem = receiptCodeProblem(code, wt);
         if (problem) { el.value = wt.receiptCode || ''; toast(problem); return; }
