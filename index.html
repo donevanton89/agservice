@@ -571,8 +571,8 @@ html, body { margin: 0; }
 .lines.dense { gap: 2px; }
 .cr { display: grid; gap: 6px; align-items: center; padding: 4px 6px; border-radius: 7px; border: 1px solid transparent; font-size: 14px; min-height: 38px; }
 .lines.dense > .cr:nth-child(odd) { background: var(--surface-2); }
-.cr[data-act="row-edit"] { cursor: pointer; }
-.cr[data-act="row-edit"]:hover { border-color: var(--line); }
+.cr:is([data-act="row-edit"],[data-act="sp-row-edit"]) { cursor: pointer; }
+.cr:is([data-act="row-edit"],[data-act="sp-row-edit"]):hover { border-color: var(--line); }
 .cr-w { grid-template-columns: 18px minmax(0, 1fr) 110px 28px; }
 .cr-w.editing { grid-template-columns: minmax(0, 1fr) minmax(100px, auto) 100px 100px 28px; }
 .wsum { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -1007,6 +1007,10 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
 .round-list { display:none; position:absolute; z-index:20; top:100%; left:0; right:0; max-height: min(16rem, 40vh); overflow:auto; padding:12px; background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:10px; box-shadow:0 6px 18px #0002; }
 .round-detail:hover .round-list, .round-detail:focus-within .round-list { display:block; }
 #saleEd .cr-p.editing > span > :is(input,select) { width:100%; min-width:0; }
+@media (min-width:761px) {
+  #saleEd .sale-part-editor { grid-template-columns:minmax(66px,92px) minmax(74px,118px) minmax(90px,1fr) minmax(58px,96px) minmax(58px,78px) minmax(44px,52px) minmax(57px,86px) max-content max-content 28px }
+  #saleEd .sale-part-editor > .sale-cost-extra {grid-row:2;grid-column:5/8;min-width:0}
+}
 .close-draft { max-width: calc(100% - 24px); border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--ink); padding: 18px; }
 .close-draft h3 { margin: 0 0 14px; }
 .close-draft::backdrop { background: #0006; }
@@ -1056,8 +1060,8 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
  .client-part-form .f.grow{flex-basis:100%}
  .client-part-head,.client-part-form .btn{min-height:36px}
 }
-#editor .order-row-name{display:block;width:100%;margin:0;padding:0;border:0;border-radius:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
-#editor .order-row-name:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+:is(#editor,#saleEd) .order-row-name{display:block;width:100%;margin:0;padding:0;border:0;border-radius:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+:is(#editor,#saleEd) .order-row-name:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #editor .cr-w[data-act="row-edit"]{grid-template-columns:minmax(0,1fr) 110px 28px}
 @media (max-width:760px) {
   #editor .cr-w[data-act="row-edit"] { grid-template-columns: minmax(0,1fr) max-content 28px; }
@@ -1073,23 +1077,236 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
 #editor .part-history-expanded .block.totals{position:static;box-shadow:none}
 #editor .part-history-head{min-height:34px;text-align:left;font-weight:600;margin-top:7px}
 #editor .part-history-lines{padding:0;margin:0}
-#editor .cr-p.order-part-view{grid-template-columns:minmax(0,1fr) minmax(100px,132px) minmax(85px,100px) 145px 28px}
-#editor .order-part-view .cr-q{font-variant-numeric:tabular-nums}
-#editor .order-part-view .cr-tg{min-width:0}
-#editor .order-part-view .cr-tg .tg{white-space:normal;overflow-wrap:anywhere}
-#editor .order-part-view .cr-tg .tg:not(button){line-height:1.15}
-#editor .order-part-view .cr-name{min-width:0}
+:is(#editor,#saleEd) .cr-p.order-part-view{grid-template-columns:minmax(0,1fr) minmax(100px,132px) minmax(85px,100px) 145px 28px}
+:is(#editor,#saleEd) .order-part-view .cr-q{font-variant-numeric:tabular-nums}
+:is(#editor,#saleEd) .order-part-view .cr-tg{min-width:0}
+:is(#editor,#saleEd) .order-part-view .cr-tg .tg{white-space:normal;overflow-wrap:anywhere}
+:is(#editor,#saleEd) .order-part-view .cr-tg .tg:not(button){line-height:1.15}
+:is(#editor,#saleEd) .order-part-view .cr-name{min-width:0}
 @media(max-width:760px){
- #editor .cr-p.order-part-view{grid-template-columns:repeat(3,minmax(0,1fr)) 28px;grid-template-areas:"name name name name" "q q sum sum" "tg tg tg x";row-gap:4px;}
- #editor .order-part-view .cr-name{white-space:normal;overflow-wrap:anywhere}
- #editor .order-part-view .cr-q{white-space:normal;overflow-wrap:anywhere}
- #editor .order-part-view .cr-tg{justify-content:flex-start;flex-wrap:wrap}
+ :is(#editor,#saleEd) .cr-p.order-part-view{
+   grid-template-columns:minmax(0,1fr) max-content max-content;
+   grid-template-areas:"name name name" "q sum tg";
+   gap:4px 5px;
+ }
+ :is(#editor,#saleEd) .order-part-view > .cr-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-inline:0;text-align:left;justify-self:stretch}
+ :is(#editor,#saleEd) .order-part-view > .cr-q{white-space:normal;overflow-wrap:anywhere;text-align:left}
+ :is(#editor,#saleEd) .order-part-view > .cr-sum{justify-self:end;text-align:right}
+ :is(#editor,#saleEd) .order-part-view > .cr-tg{justify-content:flex-end;flex-wrap:nowrap}
+ :is(#editor,#saleEd) .order-part-view > .x{grid-column:3;grid-row:3;justify-self:end}
+ :is(#editor,#saleEd) .order-part-view .cr-supplier{display:none}
+ :is(#editor,#saleEd) .order-part-view:is([data-act="row-edit"],[data-act="sp-row-edit"]) > .x,
+ :is(#editor,#saleEd) .order-part-view:is([data-act="row-edit"],[data-act="sp-row-edit"]) .cr-tg > :is([data-act="part-ret"],[data-act="sp-ret"]){display:none}
 }
 .zn{--zn-amount-width:26mm;--zn-cell-inline:1.5mm}
 .zn .zn-t2{--zn-amount-width:inherit}
 .zn .zn-sum{width:min(95mm,100%)}
 .zn .zn-sum > div{display:grid;grid-template-columns:minmax(0,1fr) calc(var(--zn-amount-width) + var(--zn-cell-inline));gap:0;text-align:right}
 .zn .zn-sum > div > b{white-space:nowrap}
+:is(#editor,#saleEd) .part-state.part-refund {
+  display:inline-grid; place-content:center; text-align:center;
+  white-space:nowrap; line-height:1.04; padding-block:2px;
+}
+@media (max-width:760px) {
+  :is(#editor,#saleEd) .cr-p.editing:is([id^="part-editor-"],[id^="sale-part-editor-"]) {
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    grid-template-areas:"sup art brand" "name name name" "cost qty price" "sum toggles toggles" "del . .";
+  }
+  :is(#editor,#saleEd) :is([id^="part-editor-"],[id^="sale-part-editor-"]) :is(input, select) { height:34px }
+  :is(#editor,#saleEd) :is([id^="part-editor-"],[id^="sale-part-editor-"]) > [data-k="sup"] { grid-area:sup; padding-inline-start:4px }
+  :is(#editor,#saleEd) :is([id^="part-editor-"],[id^="sale-part-editor-"]) > [data-k="art"] { grid-area:art }
+  :is(#editor,#saleEd) :is([id^="part-editor-"],[id^="sale-part-editor-"]) > [data-k="name"] { grid-area:name }
+  :is(#editor,#saleEd) :is([id^="part-editor-"],[id^="sale-part-editor-"]) > [data-k="brand"] { grid-area:brand }
+  :is(#editor,#saleEd) :is([id^="part-editor-"],[id^="sale-part-editor-"]) > .cst { grid-area:cost }
+  :is(#editor,#saleEd) :is([id^="part-editor-"],[id^="sale-part-editor-"]) > [data-k="qty"] { grid-area:qty }
+  :is(#editor,#saleEd) :is([id^="part-editor-"],[id^="sale-part-editor-"]) > :is([data-k="price"], [aria-label="Цены по количеству"]) {
+    grid-area:price; min-width:0; overflow-wrap:anywhere; text-align:right;
+  }
+  :is(#editor,#saleEd) :is([id^="part-editor-"],[id^="sale-part-editor-"]) > .cr-sum {
+    grid-area:sum; align-self:start; justify-self:start; text-align:left; line-height:32px; padding-inline-start:8px;
+  }
+  :is(#editor,#saleEd) :is([id^="part-editor-"],[id^="sale-part-editor-"]) > .cr-tg {
+    grid-area:toggles; display:grid; grid-template-columns:62px 32px;
+    align-self:start; align-items:start; justify-content:end; justify-items:stretch;
+  }
+  :is(#editor,#saleEd) :is([id^="part-editor-"],[id^="sale-part-editor-"]) > .cr-tg > :is(.part-state,[data-act$="-ret"]) {
+    min-height:32px; padding-inline:4px;
+  }
+  :is(#editor,#saleEd) :is([id^="part-editor-"],[id^="sale-part-editor-"]) > .cr-tg > :not(.part-state,[data-act$="-ret"]) {
+    grid-column:1/-1; width:max-content; max-width:calc(100% + 50px);
+    justify-self:end; white-space:normal;
+  }
+  :is(#editor,#saleEd) :is([id^="part-editor-"],[id^="sale-part-editor-"]) > .x { grid-area:del; justify-self:start }
+  :is(#editor,#saleEd) .cr-p .cr-tg > .part-state {
+    width:62px; min-height:32px; padding-inline:4px; box-sizing:border-box;
+  }
+  :is(#editor,#saleEd) .cr-p .cr-tg > :is([data-act="part-no"],[data-act="sp-no"]) {
+    width:46px; justify-self:end;
+  }
+  :is(#editor,#saleEd) .order-part-view:has(> .cr-tg > .part-state) > .cr-tg {
+    min-width:62px;
+  }
+  #saleEd .sale-part-editor:has(> .sale-cost-extra) {
+    grid-template-areas:"sup art brand" "name name name" "cost qty price" "extra extra extra" "sum toggles toggles" "del . .";
+  }
+  #saleEd .sale-part-editor > .sale-cost-extra {grid-area:extra;width:100%}
+}
+/* Деньги: фильтры, группировка по дням и мобильные строки. */
+.mf-block { display:grid; gap:9px; min-width:0 }
+.mf-filters { display:flex; gap:6px; flex-wrap:wrap }
+:is(#editor,#saleEd) .line.pay:has(> .pay-memo-field) {
+  display:grid; align-items:end;
+  grid-template-columns:134px 106px 174px minmax(0,1fr) 28px;
+  grid-template-areas:"dt val how memo del";
+}
+:is(#editor,#saleEd) .line.pay:has(> .pay-memo-field) > :nth-child(1) { grid-area:dt }
+:is(#editor,#saleEd) .line.pay:has(> .pay-memo-field) > :nth-child(2) { grid-area:val }
+:is(#editor,#saleEd) .line.pay:has(> .pay-memo-field) > :nth-child(3) { grid-area:how }
+:is(#editor,#saleEd) .line.pay > .pay-memo-field { grid-area:memo }
+:is(#editor,#saleEd) .line.pay:has(> .pay-memo-field) input:is([data-y],[data-sy])[data-k="amount"] { text-align:left }
+:is(#editor,#saleEd) .line.pay:has(> .pay-memo-field) > .x { grid-area:del; justify-self:center; align-self:end; margin-bottom:5px }
+:is(#editor,#saleEd) .line.pay:has(> .pay-memo-field) :is(input,select) { max-width:100%; min-width:0 }
+ .pay-fold-trigger { display:none }
+@media (max-width:620px) {
+  :is(#editor,#saleEd) .line.pay:has(> .pay-fold-trigger) {
+    display:grid; border:1px solid var(--line); background:var(--surface);
+    grid-template-columns:minmax(0,1fr) calc(7ch + 20px) 30px;
+    grid-template-areas:"head head head" "dt val del" "how how how";
+    padding:4px 10px 10px; gap:8px;
+  }
+  :is(#editor,#saleEd) .line.pay:has(> .pay-fold-trigger[aria-expanded="true"]):has(> :is(.pay-memo-field,.pay-memo-read)) {
+    grid-template-areas:"head head head" "dt val del" "how how how" "memo memo memo";
+  }
+  :is(#editor,#saleEd) .line.pay:has(> .pay-fold-trigger) > label:first-child input[type="date"] {
+    font-variant-numeric:tabular-nums;
+  }
+  :is(#editor,#saleEd) .line.pay:has(> .pay-fold-trigger) input[type="date"] { padding-inline:6px }
+  :is(#editor,#saleEd) .line.pay:has(> .pay-fold-trigger) input[type="date"]::-webkit-datetime-edit { padding-inline:0 }
+  @media (max-width:365px) {
+    :is(#editor,#saleEd) .line.pay:has(> .pay-fold-trigger[aria-expanded="true"]) {
+      grid-template-columns:minmax(0,1fr) 30px calc(7ch + 20px);
+      grid-template-areas:"head head head" "dt dt val" "how how how";
+    }
+    :is(#editor,#saleEd) .line.pay:has(> .pay-fold-trigger[aria-expanded="true"]) > label:nth-child(2) { justify-self:stretch }
+    :is(#editor,#saleEd) .line.pay:has(> .pay-fold-trigger[aria-expanded="true"]):has(> .x:not(:disabled)) {
+      grid-template-areas:"head head head" "dt dt val" "how how how" ". . del";
+    }
+    :is(#editor,#saleEd) .line.pay:has(> .pay-fold-trigger[aria-expanded="true"]):has(> :is(.pay-memo-field,.pay-memo-read)) {
+      grid-template-areas:"head head head" "dt dt val" "how how how" "memo memo memo";
+    }
+    :is(#editor,#saleEd) .line.pay:has(> .pay-fold-trigger[aria-expanded="true"]):has(> .pay-memo-field):has(> .x:not(:disabled)) {
+      grid-template-areas:"head head head" "dt dt val" "how how how" "memo memo memo" ". . del";
+    }
+  }
+  :is(#editor,#saleEd) .line.pay:has(> .pay-fold-trigger[aria-expanded="false"]) {
+    grid-template-areas:"head head head"; padding:4px 10px; gap:0;
+  }
+  :is(#editor,#saleEd) .line.pay:has(> .pay-fold-trigger[aria-expanded="false"]) > :not(.pay-fold-trigger) { display:none }
+  :is(#editor,#saleEd) .line.pay:has(> .pay-fold-trigger) > label:nth-child(1) { grid-area:dt }
+  :is(#editor,#saleEd) .line.pay:has(> .pay-fold-trigger) > label:nth-child(2) { grid-area:val }
+  :is(#editor,#saleEd) .line.pay:has(> .pay-fold-trigger) > label:nth-child(3) { grid-area:how }
+  :is(#editor,#saleEd) .line.pay:has(> .pay-fold-trigger) > .pay-memo-read { grid-area:memo }
+  :is(#editor,#saleEd) .line.pay:has(> .pay-fold-trigger) > .x {
+    grid-area:del; justify-self:end; align-self:end; width:30px; height:42px; margin:0; padding:0;
+  }
+  .pay-fold-trigger {
+    display:grid; grid-area:head; grid-template-columns:minmax(0,1fr) max-content;
+    align-items:center; gap:8px; width:100%; min-height:46px; padding:4px 0;
+    border:0; border-radius:6px; background:transparent; color:var(--ink); text-align:left; cursor:pointer;
+  }
+  .pay-fold-trigger:focus-visible { outline:2px solid var(--accent) }
+  :is(#editor,#saleEd) .line.pay:has(> .pay-fold-trigger) > .x:disabled { display:none }
+  .pay-fold-text { min-width:0 }
+  .pay-fold-text :is(b,small) { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+  .pay-fold-text small { font-size:12px; color:var(--muted) }
+  .pay-fold-amount { white-space:nowrap; text-align:right }
+  :is(#editor,#saleEd) .line.pay.advance-pay {
+    grid-template-columns:minmax(0,1fr) max-content; grid-template-areas:"label amount" "date amount";
+    column-gap:8px; row-gap:0; align-content:center; align-items:center;
+    padding:8px 10px; min-height:56px; border:1px solid var(--line); background:var(--surface);
+  }
+  :is(#editor,#saleEd) .advance-pay > .advance-pay-detail {
+    grid-area:label; font-size:inherit; font-weight:700; line-height:1.28;
+  }
+  :is(#editor,#saleEd) .advance-pay > .advance-pay-detail .advance-pay-target { color:inherit; text-decoration:none }
+  :is(#editor,#saleEd) .advance-pay > .muted:first-child { grid-area:date; font-size:12px }
+  :is(#editor,#saleEd) .advance-pay > .advance-pay-amount { grid-area:amount; align-self:center }
+  :is(#editor,#saleEd) .advance-pay[data-direction="in"] > .advance-pay-amount { color:var(--ok) }
+  :is(#editor,#saleEd) .advance-pay[data-direction="out"] > .advance-pay-amount { color:var(--bad) }
+
+
+  :is(#editor,#saleEd) .line.pay:has(> .pay-fold-trigger) > .f { align-self:end }
+  :is(#editor,#saleEd) .line.pay:has(> .pay-fold-trigger) :is(input,select) {
+    width:100%; min-width:0; height:42px; padding:0 7px;
+  }
+  :is(#editor,#saleEd) .line.pay:has(> .pay-fold-trigger) select { text-overflow:ellipsis }
+  :is(#editor,#saleEd) .line.pay:has(> .pay-memo-field) > .x {
+    width:30px; height:42px; margin:0; padding:0;
+  }
+  :is(#editor,#saleEd) .calc-row {
+    grid-template-columns:clamp(88px,30%,110px) minmax(0,1fr); gap:8px;
+  }
+  :is(#editor,#saleEd) .calc-row > label { min-width:0 }
+  @media (max-width:350px) {
+    :is(#editor,#saleEd) .calc-row { grid-template-columns:minmax(0,1fr) }
+    :is(#editor,#saleEd) .calc-row > label:first-child { width:92px }
+  }
+  :is(#cg-given,#scg-given) { width:100%; font-variant-numeric:tabular-nums }
+  :is(#cg-kind,#scg-kind) { width:100%; text-overflow:ellipsis }
+  :is(#editor,#saleEd) .calc-row :is(input,select) { height:42px; padding:0 7px }
+  :is(#editor,#saleEd) .calc-info:has(> span:first-child:empty + span:empty) { display:none }
+  :is(#editor,#saleEd) .pay-memo-label-tail { display:none }
+}
+:is(#editor,#saleEd) .pay-memo-read { width:100%; overflow-wrap:anywhere; color:var(--muted); font-size:13px }
+ .mf-search { display:flex; flex:1 1 270px; gap:8px; align-items:center; min-width:0 }
+ .mf-search #pq { min-width:0; flex:1 1 0; width:0 }
+ .mf-receipt { flex:none; white-space:nowrap; min-height:36px }
+.mf-summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px }
+.mf-summary .kpi { min-width:0 }
+.mf-summary .kpi b { white-space:nowrap; font-size:clamp(15px,3vw,20px) }
+.mf-note { margin:0 }
+.tbl.pays .mf-day th { border-top:1px solid var(--line); background:var(--surface-2); padding:7px 10px }
+.mf-day th > b { color:var(--ink); font-size:14px; font-weight:550 }
+ .order-start-field > .order-start-clear { display:grid; place-items:center; padding:0 }
+ .order-start-field > .order-start-clear svg { display:block }
+ @media (min-width:561px) {
+   .tbl.pays.mf-table { table-layout:fixed; min-width:720px }
+   .mfc-date { width:8% } .mfc-purpose { width:22% } .mfc-kind { width:9% }
+   .mfc-receipt { width:5% } .mfc-order { width:7% } .mfc-sum { width:10% } .mfc-action { width:88px }
+   .tbl.pays.mf-table :is(th,td) { text-overflow:ellipsis }
+   .tbl.pays.mf-table .mf-entry > :is(:nth-child(2),:nth-child(3),:nth-child(4)) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+   .tbl.pays.mf-table thead th:nth-child(-n+6), .tbl.pays.mf-table .mf-entry > td:nth-child(-n+6) { text-align:left; padding-inline:10px }
+   .tbl.pays.mf-table thead th:nth-child(n+4):nth-child(-n+6), .tbl.pays.mf-table .mf-entry > td:nth-child(n+4):nth-child(-n+6) { padding-inline:6px }
+ }
+ .tbl.pays.mf-table .mf-entry > td:nth-child(8) { text-align:center; padding-inline:4px }
+ .mf-toggle,.mf-caption { display:none }
+@media (max-width:560px) {
+  .mf-table colgroup { display:none }
+  .mf-summary .kpi { padding:7px 6px }
+  .mf-summary .kpi span { font-size:11px }
+  .mf-summary .kpi b { font-size:15px }
+  .mf-filters .chip { font-size:12px; padding:5px 8px; min-height:32px }
+  .tbl.pays .mf-day { display:block; padding:0; border:0 }
+  .tbl.pays .mf-day th { display:block; width:100%; text-align:left }
+  .tbl.pays .mf-entry { position:relative; isolation:isolate; grid-template-columns:minmax(0,1fr) max-content; grid-template-areas:"nm sum"; row-gap:6px; align-items:center; min-height:44px; cursor:pointer }
+  .tbl.pays.mf-table tr.advance-money { grid-template-columns:minmax(0,1fr) max-content; grid-template-areas:"nm sum" "route route" "act act" }
+  .tbl.pays.mf-table tr.advance-money > td:first-child { display:none }
+  .tbl.pays.mf-table tr.advance-money > td:nth-child(2) { grid-area:nm }
+  .tbl.pays .mf-entry > td:nth-child(1) { display:block; position:absolute; inset:0; grid-area:auto; padding:0 }
+  .tbl.pays .mf-entry > td:nth-child(1) > span { display:none }
+  .mf-caption { display:block; font-size:12px; font-weight:400; color:var(--muted); line-height:1.35; overflow-wrap:anywhere; margin-top:1px }
+  .mf-toggle { display:block; width:100%; height:100%; padding:0; border:0; border-radius:0; background:transparent; cursor:pointer; -webkit-tap-highlight-color:transparent }
+  .mf-toggle:focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
+  .tbl.pays .mf-entry :is(a,button):not(.mf-toggle) { position:relative; z-index:1 }
+  .tbl.pays .mf-entry:not(.mf-open) > :is(:nth-child(3),:nth-child(4),:nth-child(5),:nth-child(6),:nth-child(8)) { display:none }
+  .tbl.pays .mf-entry.mf-open { grid-template-areas:"nm sum" "tp rc" "ord ord" "act act" }
+  .tbl.pays .mf-entry .ord-link { white-space:nowrap }
+  .tbl.pays .mf-entry.mf-open > td:nth-child(3) { display:none }
+  .tbl.pays .mf-entry.mf-open > td:nth-child(6) { grid-area:ord; text-align:left }
+  .tbl.pays .mf-entry.mf-open > td:nth-child(5):not(:empty) + td:nth-child(6):not(:empty) { grid-area:ord; text-align:left; padding-left:0 }
+  .tbl.pays .mf-entry.mf-open > td:nth-child(5):not(:empty) + td:nth-child(6):not(:empty)::before { content:none }
+  .tbl.pays .mf-entry td:nth-child(8):empty { display:none }
+}
 </style>
 
 <header class="top">
@@ -3928,6 +4145,53 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       <thead><tr><th class="n">№</th><th>Детали и материалы, предоставленные клиентом</th><th class="c">Кол-во</th><th colspan="2"></th></tr></thead>
       <tbody>${rows.map((r,i)=>`<tr><td class="n">${i+1}</td><td>${esc(r.name)}${r.art || r.condition ? `<div class="sub">${[r.art,r.condition].filter(Boolean).map(esc).join(' · ')}</div>` : ''}</td><td class="c">${fmt(r.qty,r.qty%1?2:0)}&nbsp;шт.</td><td colspan="2"></td></tr>`).join('')}</tbody></table>`;
   }
+  function paintEditorKeepingPart(i) {
+    const sel = '#editor [data-part-line="' + Number(i) + '"]';
+    const before = $(sel)?.closest('.cr');
+    if (!before || !matchMedia('(max-width:760px)').matches) { paintEditor(); return; }
+    const y = before.getBoundingClientRect().top;
+    paintEditor();
+    const after = $(sel)?.closest('.cr'), body = $('#editor .sheet-body');
+    if (after && body) body.scrollTop += after.getBoundingClientRect().top - y;
+  }
+  // Комментарий пользователя хранится отдельно от служебного поля note.
+  const payMemo = p => typeof p?.paymentMemo === 'string' ? p.paymentMemo : '';
+  const payShownNote = p => [...new Set([payMemo(p),p.note].filter(Boolean))].join(' · ');
+  function canEditPayMemo(E,p) {
+    return !!p?.app && !p.refund && !(p.amount < 0) && !isRO() && !E.orig.finalized && !E.orig.doneDate &&
+      !isLockedM(S.monthOf(p.date)) &&
+      !isLockedM(S.monthOf(E.origPays.find(y=>y.id===p.id)?.date));
+  }
+  function canEditSalePayMemo(sale,p) {
+    const old = sale.openedState && JSON.parse(sale.openedState)[6].find(y=>y.id===p?.id);
+    return !!p?.app && !p.refund && !(p.amount < 0) && !isRO() && !isOwn(sale.client) &&
+      !isLockedM(S.monthOf(p.date)) && !isLockedM(S.monthOf(old?.date)) &&
+      !isLockedM(S.monthOf(sale.date)) &&
+      !sale.origRows.some(row=>isLockedM(S.partPeriod(row,X)));
+  }
+  function payMemoField(editor,p,i,mode='order') {
+    const sale = mode === 'sale';
+    if (!(sale ? canEditSalePayMemo(editor,p) : canEditPayMemo(editor,p)))
+      return payMemo(p) ? `<span class="pay-memo-read">${esc(payMemo(p))}</span>` : '';
+    const prefix = sale ? 'sy' : 'y';
+    return `<label class="f pay-memo-field"><span>Примечание<span class="pay-memo-label-tail"> к оплате</span></span><input aria-label="Примечание к оплате" id="${prefix}-memo-${i}" value="${esc(payMemo(p))}" data-${prefix}="${i}" data-k="paymentMemo" maxlength="240" autocomplete="off" placeholder="Необязательно"></label>`;
+  }
+  function setPayMemo(p, memo) {
+    if (memo.trim()) p.paymentMemo = memo.slice(0,240);
+    else delete p.paymentMemo;
+  }
+  const payFoldState = new Map();
+  function payFoldHead(p,i,mode) {
+    const key = mode+':'+p.id;
+    const expanded = payFoldState.get(key) ?? !D.pays.some(y=>y.id===p.id);
+    const kind = payKinds(!!p.refund,p).find(k=>k.k===payKind(p));
+    const label = kind?.label || TYPE_S[p.type] || p.type || 'Оплата';
+    const note = payShownNote(p), amount = +p.amount || 0;
+    return `<button type="button" class="pay-fold-trigger" id="pay-fold-${mode}-${i}" data-act="pay-row-toggle" data-key="${esc(key)}" data-kind="${mode}" aria-expanded="${expanded}">
+      <span class="pay-fold-text"><b>${esc(label)}</b><small>${esc(p.date?dshort(p.date):'Без даты')}${note?' · '+esc(note):''}</small></span>
+      <b class="pay-fold-amount${amount<0?' neg':amount>0?' pos':''}">${amount ? (amount>0?'+':'−')+rub(Math.abs(amount)) : '—'}</b>
+    </button>`;
+  }
   function paintEditor(top) {
     const host = $('#editor');
     const E = ui.editor;
@@ -3995,9 +4259,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
               <label class="f num">Цена${agreedPriceField(o,p,i)}</label>
               <div class="f num ro">Сумма<b>${rub(p.sum)}</b></div>
               <div class="toggles">
-                <button class="tg${p.no ? ' on warn' : ''}" data-act="part-no" data-i="${i}" aria-pressed="${p.no}" title="«НЕТ»: не пришла или ещё не выдана — не идёт в доход">${p.no ? 'НЕТ' : 'Есть'}</button>
+                ${orderPartStatus(p,i)}
                 <button class="tg${p.ret ? ' on' : ''}" data-act="part-ret" data-i="${i}" aria-pressed="${p.ret}">Возврат</button>
-                ${returnOutcomeLabel(p)}${p.ret && !X.returnOutcomes.has(String(p.id)) && p.retNo ? `<span class="tg on" title="Поставщик не принял возврат">Не приняли: ${p.retNo === 'sto' ? 'списано' : p.retNo === 'stock' ? 'на склад' : 'клиенту'}</span>` : ''}${p.ret && !p.retNo && !X.returnOutcomes.has(String(p.id)) ? `<button class="tg${p.retDone ? ' on' : ''}" data-act="part-retdone" data-i="${i}" aria-pressed="${p.retDone}">${p.retDone ? 'Деньги вернули' : 'Ждём деньги'}</button>` : ''}
                 ${p.keepMonth ? `<span class="pill st-wait" title="Прибыль с этой запчасти осталась в месяце покупки">прибыль за ${esc(S.monthLabel(p.month).toLowerCase())}</span>` : ''}
                 ${isFromSale(p) ? `<button class="x" data-act="part-detach" data-i="${i}" aria-label="Убрать из наряда" title="Убрать из наряда — покупка вернётся в «Продажи»">×</button>`
                   : `<button class="x" data-act="del-part" data-i="${i}" aria-label="Удалить запчасть" title="Удалить запчасть">×</button>`}
@@ -4027,7 +4290,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
 
         <section class="block">
           <div class="block-head"><h3 id="order-payments">Оплаты</h3><span class="muted">оплачено ${rub(t.paid)}</span></div>
-          ${isLockedM(S.monthOf(E.orig.doneDate)) && o.num != null ? `<div class="lines">${paymentTimeline(E.pays,'order',o.id,p => `<div class="line pay ro-line"><span>${dshort(p.date)}</span><b>${rub(p.amount)}</b><span>${esc(p.type)}</span><span>Чек: ${p.receipt == null ? "—" : p.receipt ? "Да" : "Нет"}</span>${p.paymentRounding ? `<span>Округление ${rub(p.paymentRounding)}</span>` : ""}</div>`)}</div>${residualHidden ? '' : `<p>Остаток по наряду: ${rub(t.debt)}</p><button class="btn primary" data-act="late-pay">Принять оплату</button>`}` : `${rcSegHTML('ed')}
+          ${isLockedM(S.monthOf(E.orig.doneDate)) && o.num != null ? `<div class="lines">${paymentTimeline(E.pays,'order',o.id,p => `<div class="line pay ro-line"><span>${dshort(p.date)}</span><b>${rub(p.amount)}</b><span>${esc(p.type)}</span><span>Чек: ${p.receipt == null ? "—" : p.receipt ? "Да" : "Нет"}</span>${p.paymentRounding ? `<span>Округление ${rub(p.paymentRounding)}</span>` : ""}${payMemo(p) ? `<span class="pay-memo-read">${esc(payMemo(p))}</span>` : ''}</div>`)}</div>${residualHidden ? '' : `<p>Остаток по наряду: ${rub(t.debt)}</p><button class="btn primary" data-act="late-pay">Принять оплату</button>`}` : `${rcSegHTML('ed')}
           <div class="lines">
           ${paymentTimeline(E.pays,'order',o.id,(p, i) => p.app && p.refund ? `
             <div class="line pay refund">
@@ -4043,6 +4306,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
               <label class="f num">Сумма, ₽<input id="y-a-${i}" value="${esc(nv(p.amount))}" data-y="${i}" data-k="amount" inputmode="decimal"></label>
               <label class="f">Как платил<select id="y-t-${i}" data-y="${i}" data-k="kind">${payKinds(false, p).map(k => `<option value="${k.k}"${payKind(p) === k.k ? ' selected' : ''}>${k.label}</option>`).join('')}</select></label>
               <button class="x" data-act="del-pay" data-i="${i}" aria-label="Удалить оплату">×</button>
+              ${payMemoField(E,p,i)}
+              ${payFoldHead(p,i,'order')}
             </div>`)}
           </div>
           ${calcHTML('ed')}
@@ -4079,7 +4344,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       </div>
     </div>`);
     if (E.orig.finalized) {
-      host.querySelectorAll('.sheet-body button:not([data-act="go-client"]):not([data-act="cp-toggle"]):not([data-act="advance-open"]):not([data-act="advance-pay-open"]):not([data-act="closed-work-edit"]):not([data-act="legacy-residual-toggle"]), .sheet-body input, .sheet-body select, .sheet-body textarea, [data-act="save-order"]').forEach(el => el.disabled = true);
+      host.querySelectorAll('.sheet-body button:not([data-act="go-client"]):not([data-act="cp-toggle"]):not([data-act="advance-open"]):not([data-act="advance-pay-open"]):not([data-act="closed-work-edit"]):not([data-act="legacy-residual-toggle"]):not([data-act="pay-row-toggle"]), .sheet-body input, .sheet-body select, .sheet-body textarea, [data-act="save-order"]').forEach(el => el.disabled = true);
       const reopen = host.querySelector('[data-act="reopen"]');
       if (reopen) reopen.disabled = !!E.closedMetadata;
       if (E.closedMetadata && !isRO()) {
@@ -4107,7 +4372,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         <label class="f">Пробег, км<input id="e-mil" value="${esc(o.mileage ?? '')}" data-ed="mileage" inputmode="numeric"></label>
         ${awaitsVisit(o) ? '' : canClearOrderStart(E) ? `<div class="f order-start-field">
           <label for="e-start">Дата начала</label><input id="e-start" type="date" value="${esc(o.start || '')}" data-ed="start">
-          <button type="button" class="btn small order-start-clear" data-act="clear-order-start" aria-label="Очистить дату начала" title="Очистить дату начала">×</button>
+          <button type="button" class="btn small order-start-clear" data-act="clear-order-start" aria-label="Очистить дату начала" title="Очистить дату начала"><svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M4.5 4.5l7 7m0-7l-7 7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
         </div>` : `<label class="f">Дата начала<input id="e-start" type="date" value="${esc(o.start || '')}" data-ed="start"></label>`}`;
     if (E.picking) {
       const res = clientSearch(E.pickQ || '');
@@ -4149,7 +4414,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     paintEditor();
   }
   function attachSale(g, keep) {
-    if (hasManagedAdvance('sale',g.id)) { toast('Сначала отмени перенос аванса в «Деньгах».'); return; }
+    if (hasManagedAdvance('sale',g.id)) { toast('Покупку с действующим переносом аванса нельзя привязать к наряду.'); return; }
     const E = ui.editor;
     if (E.order.num == null) E.order.num = nextNum();
     const rows = g.rows.map(p => Object.assign(clone(p), { fromSale: true, saleWas: saleWasOf(p) }, keep ? { keepMonth: true } : {}));
@@ -4197,15 +4462,26 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       (past.length ? `<div><button type="button" class="link part-history-head" data-act="part-history-toggle" aria-expanded="${!!E.partHistoryOpen}">${E.partHistoryOpen ? '▾' : '▸'} Обработанные возвраты (${past.length})</button>
         ${E.partHistoryOpen ? `<div class="lines part-history-lines">${past.map(args => renderRow(...args)).join('')}</div>` : ''}</div>` : '');
   }
+  function orderPartOutcome(p) {
+    return X.returnOutcomes.get(String(p.id))?.kind === 'refund'
+      ? '<span class="tg on part-state part-refund"><span>Деньги<br>вернули</span></span>' : returnOutcomeLabel(p);
+  }
+  function orderPartStatus(p, i, compact = false, prefix = "part") {
+    const cls = 'tg part-state' + (compact ? ' sm' : '');
+    if (!p.ret) return `<button class="${cls}${p.no ? ' on warn' : ''}" data-act="${prefix}-no" data-i="${i}" aria-pressed="${p.no}" title="«НЕТ»: не пришла или ещё не выдана — не идёт в доход">${p.no ? 'НЕТ' : 'Есть'}</button>`;
+    const outcome = orderPartOutcome(p);
+    if (outcome) return outcome;
+    if (p.retNo) return `<span class="tg on" title="Поставщик не принял возврат">Не приняли: ${p.retNo === 'sto' ? 'списано' : p.retNo === 'stock' ? 'на склад' : 'клиенту'}</span>`;
+    return `<button class="${cls} part-refund${p.retDone ? ' on' : ''}" data-act="${prefix}-retdone" data-i="${i}" aria-pressed="${!!p.retDone}"><span>${p.retDone ? 'Деньги<br>вернули' : 'Ждём<br>деньги'}</span></button>`;
+  }
   function partTogglesC(E, p, i) {
-    if (p.returnStartedOn) return `<span class="cr-tg">${returnOutcomeLabel(p) || '<span class="tg on">Ждём деньги</span>'}
+    if (p.returnStartedOn) return `<span class="cr-tg">${orderPartOutcome(p) || '<span class="tg on part-state part-refund"><span>Ждём<br>деньги</span></span>'}
       ${pendingReturn(p) && !isLockedM(S.monthOf(p.returnStartedOn)) && !E.orig.doneDate && !E.orig.completedDate ?
         `<button class="tg sm on" data-act="part-ret" data-i="${i}" title="Отменить возврат" aria-label="Отменить возврат">↩</button>` : ''}</span>`;
 
     return `<span class="cr-tg">
-      <button class="tg sm${p.no ? ' on warn' : ''}" data-act="part-no" data-i="${i}" aria-pressed="${p.no}" title="«НЕТ»: не пришла или ещё не выдана — не идёт в доход">${p.no ? 'НЕТ' : 'Есть'}</button>
+      ${orderPartStatus(p,i,true)}
       <button class="tg sm${p.ret ? ' on' : ''}" data-act="part-ret" data-i="${i}" aria-pressed="${p.ret}" title="Возврат">↩</button>
-      ${returnOutcomeLabel(p)}${p.ret && !X.returnOutcomes.has(String(p.id)) && p.retNo ? `<span class="tg sm on">Не приняли: ${p.retNo === 'sto' ? 'списано' : p.retNo === 'stock' ? 'на склад' : 'клиенту'}</span>` : ''}${p.ret && !p.retNo && !X.returnOutcomes.has(String(p.id)) ? `<button class="tg sm${p.retDone ? ' on' : ''}" data-act="part-retdone" data-i="${i}" aria-pressed="${p.retDone}">${p.retDone ? 'Деньги вернули' : 'Ждём деньги'}</button>` : ''}
       ${p.keepMonth ? `<span class="pill st-wait" title="Прибыль с этой запчасти осталась в месяце покупки">${esc(S.monthLabel(p.month).toLowerCase())}</span>` : ''}
     </span>${isFromSale(p) ? `<button class="x sm" data-act="part-detach" data-i="${i}" aria-label="Убрать из наряда" title="Убрать из наряда — покупка вернётся в «Продажи»">×</button>`
       : `<button class="x sm" data-act="del-part" data-i="${i}" aria-label="Удалить запчасть" title="Удалить запчасть">×</button>`}`;
@@ -4215,7 +4491,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const cls = `${p.no ? ' is-no' : ''}${p.ret ? ' is-ret' : ''}`;
     const empty = !(p.name || '').trim() && !(p.art || '').trim() && !p.price;
     const ask = E.delAsk === p.id ? `<div class="note cr-ask"><span><b>Удалить «${esc(p.name || p.art || 'запчасть')}» совсем?</b> Она пропадёт из наряда и из учёта.</span><div class="actions"><button class="btn small danger" data-act="del-part-yes" data-i="${i}">Удалить</button><button class="btn small ghost" data-act="del-part-no">Нет</button></div></div>` : '';
-    if (!p.returnStartedOn && (isEd(E, 'p', i) || empty)) return `<div class="cr cr-p editing${cls}">
+    if (!p.returnStartedOn && (isEd(E, 'p', i) || empty)) return `<div class="cr cr-p editing${cls}" id="part-editor-${i}" data-part-line="${i}" tabindex="-1">
       <select id="p-sup-${i}" data-p="${i}" data-k="sup" aria-label="Откуда" title="Откуда">${opt(sups.includes(p.sup) ? sups : [...sups, p.sup], p.sup)}</select>
       <input id="p-art-${i}" class="mono" value="${esc(p.art)}" data-p="${i}" data-k="art" ${p.sup === 'Склад' ? 'list="dl-stock"' : ''} autocomplete="off" placeholder="Артикул" aria-label="Артикул" title="Артикул">
       <input id="p-name-${i}" value="${esc(p.name)}" data-p="${i}" data-k="name" placeholder="Название" aria-label="Название" title="Название">
@@ -4225,9 +4501,9 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       ${agreedPriceField(E.order,p,i)}
       <b class="cr-sum">${rub(p.sum)}</b>
       ${partTogglesC(E, p, i)}</div>${ask}`;
-    const meta = [p.brand ? esc(p.brand) : '', p.art ? `<span class="mono">${esc(p.art)}</span>` : '', p.sup ? esc(p.sup) : ''].filter(Boolean).join(' · ');
-    const label = `<b>${esc(p.name || p.art || '—')}</b>${meta ? ` <span class="muted">${meta}</span>` : ''}`;
-    return `<div class="cr cr-p order-part-view${cls}" ${p.returnStartedOn ? '' : `data-act="row-edit" data-t="p" data-i="${i}" title="Нажми, чтобы изменить"`}>
+    const meta = [p.brand ? esc(p.brand) : '', p.art ? `<span class="mono">${esc(p.art)}</span>` : ''].filter(Boolean).join(' · ');
+    const label = `<b>${esc(p.name || p.art || '—')}</b>${meta || p.sup ? ` <span class="muted">${meta}${p.sup ? `<span class="cr-supplier">${meta ? ' · ' : ''}${esc(p.sup)}</span>` : ''}</span>` : ''}`;
+    return `<div class="cr cr-p order-part-view${cls}" data-part-line="${i}" ${p.returnStartedOn ? '' : `data-act="row-edit" data-t="p" data-i="${i}" title="Нажми, чтобы изменить"`}>
       ${p.returnStartedOn ? `<span class="cr-name">${label}</span>` :
         `<button type="button" class="cr-name order-row-name" title="${esc([p.name, p.brand, p.art, p.sup].filter(Boolean).join(' · '))}">${label}</button>`}
       <span class="cr-q">${units ? unitBreakdown(units) : fmt(p.qty, p.qty % 1 ? 2 : 0) + ' × ' + fmt(p.price || 0, (p.price || 0) % 1 ? 2 : 0)}</span>
@@ -4822,6 +5098,11 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }
     if (el.dataset.y != null) {
       const p = E.pays[+el.dataset.y], k = el.dataset.k;
+      if (k === 'paymentMemo') {
+        if (!canEditPayMemo(E,p)) return;
+        setPayMemo(p,el.value);
+        return;
+      }
       if (k === 'kind') { const kk = payKinds().find(x => x.k === el.value) || PAY_KINDS[0]; p.type = kk.type; p.to = kk.name || null; if (kk.sup) p.receipt = false; return; }
       p[k] = k === 'amount' ? numIn(el.value) : el.value;
       if (k === 'amount' && p.refund && p.amount != null) p.amount = -Math.abs(p.amount);
@@ -5055,7 +5336,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       const what = r.reverses ? 'Отмена перевода' : incoming ? 'Зачтено из' : 'Перенесено в';
       const other = r.reverses ? (incoming ? ' · Возврат из: ' : ' · Возврат в: ') : ': ';
       const note = cancelled.has(r.id) ? ' <span class="muted small">· отменён</span>' : '';
-      return { date:r.date || '', time:r.createdAt || 0, html:`<${tag}${nav} class="line pay ro-line advance-pay" title="${canOpen ? 'Открыть связанную запись' : 'Перевод аванса, не новый платёж'}"><span class="muted">${dshort(r.date)}</span><span class="advance-pay-detail">⇄ <b>${what}</b>${other}${target}${note}</span><b class="advance-pay-amount">${incoming ? '+' : '−'}${rub(r.amount)}</b></${tag}>` };
+      return { date:r.date || '', time:r.createdAt || 0, html:`<${tag}${nav} class="line pay ro-line advance-pay" data-direction="${incoming ? 'in' : 'out'}" title="${canOpen ? 'Открыть связанную запись' : 'Перевод аванса, не новый платёж'}"><span class="muted">${dshort(r.date)}</span><span class="advance-pay-detail">⇄ <b>${what}</b>${other}${target}${note}</span><b class="advance-pay-amount">${incoming ? '+' : '−'}${rub(r.amount)}</b></${tag}>` };
     });
     return real.concat(virtual).sort((a,b)=>a.date.localeCompare(b.date) || a.time-b.time).map(x=>x.html).join('');
   }
@@ -5176,7 +5457,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       (newParts.get(p.id).order!=null || newParts.get(p.id).blk!==p.blk)))
       return 'Покупку с действующим переносом аванса нельзя привязать к наряду.';
     if (a.some(r=>(r.version===2 || reversedLegacy.has(r.id)) && !same(r,byId.get(r.id))))
-      return 'Переносы аванса нельзя менять или удалять. Для отмены используй «Деньги».';
+      return 'Переносы аванса нельзя менять или удалять.';
     for (const r of b) {
       if (r.version!==2 || retained.has(r.id)) continue;
       const month=S.monthOf(r.date), lock=before.cfg.closed?.[month];
@@ -5398,6 +5679,40 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }
     return today;
   }
+  function saveOrderPaymentMemosOnly(E,clientToOpen,closeAfterSave) {
+    if (E.isNew || !E.openedState || numIn(String(E.calc?.given || '')) > 0) return false;
+    const prev = JSON.parse(E.openedState), now = JSON.parse(editorState(E));
+    if (prev[2].length !== now[2].length) return false;
+    const patches = now[2].map((p,i)=>[prev[2][i],p]).filter(([a,b])=>payMemo(a)!==payMemo(b));
+    if (!patches.length) return false;
+    const without = p => { const {paymentMemo,...rest}=p; return rest; };
+    now[2] = now[2].map(without); prev[2] = prev[2].map(without);
+    if (JSON.stringify(now) !== JSON.stringify(prev)) return false;
+    const saved = D.orders.find(o=>o.id===E.order.id);
+    const valid = saved && JSON.stringify(saved)===JSON.stringify(E.orig) && patches.every(([old,p])=>{
+      const matches=D.pays.filter(x=>x.id===p.id);
+      return canEditPayMemo(E,p) && !!p.id && matches.length===1 && matches[0].order===saved.num &&
+        JSON.stringify(matches[0])===JSON.stringify(old);
+    });
+    if (!valid) { toast('Оплата изменилась или закрыта для правки. Открой наряд заново.'); return true; }
+    const byId = new Map(patches.map(([,p])=>[p.id,payMemo(p).trim()]));
+    for (const p of D.pays) if (byId.has(p.id)) {
+      if (byId.get(p.id)) p.paymentMemo = byId.get(p.id);
+      else delete p.paymentMemo;
+    }
+    const scroll=$('#editor .sheet-body')?.scrollTop || 0;
+    ui.stash={editor:E};
+    ui.editor=null;
+    if (changed('Примечание к оплате') !== false) {
+      if (clientToOpen) goClient(clientToOpen);
+      else if (!closeAfterSave) {
+        openOrder(saved.id);
+        const body=$('#editor .sheet-body'); if (body) body.scrollTop=scroll;
+      }
+      toast('Примечание к оплате сохранено');
+    }
+    return true;
+  }
   function saveOrder(clientToOpen, closeAfterSave = false, finalize = false, complete = false) {
     if (ui.editor?.closedMetadata) return saveClosedMetadata(ui.editor, closeAfterSave);
     if (!ui.editor || D.orders.find(row => row.id === ui.editor.order.id)?.finalized) return;
@@ -5408,6 +5723,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       draft.err = 'Внутренний номер занят двумя нарядами. Сохранение остановлено.'; paintEditor(); return;
     }
     if (draft.startDateIncomplete) { toast('Введи полную дату начала или очисти её крестиком.'); return; }
+    if (!complete && !finalize && saveOrderPaymentMemosOnly(draft,clientToOpen,closeAfterSave)) return;
     const clearStart = canClearOrderStart(draft) && !draft.order.start &&
       (draft.isNew || draft.clearStartRequested || !!draft.orig.start);
     if (clearStart && (complete || finalize)) {
@@ -5560,6 +5876,11 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       D.parts.push(p);
     });
     E.pays.forEach(p => {
+      if (Object.hasOwn(p,'paymentMemo')) {
+        const memo=payMemo(p).trim();
+        if (memo) p.paymentMemo=memo;
+        else delete p.paymentMemo;
+      }
       p.order = o.num;
       if (p.app) Object.assign(p, { name: p.to || (o.client + ' ' + o.car).trim(), note: p.to ? (o.client + ' ' + o.car).trim() : p.note || '' });
       D.pays.push(p);
@@ -6062,7 +6383,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       ui.sale.legacyPaid = own && personalPay ? 0 : r2(g.rows.reduce((a, p) => a + (p.paid || 0), 0) - clientPays.reduce((a, p) => a + p.amount, 0));
       if (Math.abs(ui.sale.legacyPaid) < 0.005) ui.sale.legacyPaid = 0;
     }
-    if (!rows.length) ui.sale.rows.push(saleRowNew());
+    if (!rows.length) { const p = saleRowNew(); ui.sale.rows.push(p); ui.sale.partEditId = p.id; }
     ui.sale.rc = rcOf(ui.sale.pays);
     paintSale(true);
     ui.sale.openedState = saleState(ui.sale);
@@ -6261,6 +6582,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const pay = { id: uid('y'), date: S.todayISO(), amount: r2(amount), type: kk.type, to: kk.name || null, receipt: kk.sup ? false : X0.rc, name: '', note: '', app: true };
     if (ed) pay.order = ui.editor.order.num;
     X0.pays.push(pay);
+    payFoldState.set((ed ? 'order' : 'sale')+':'+pay.id, false);
     const changeKept = r2(g - c.rem);
     if (mode === 'noch' && changeKept > 0.004) {
       const d = changeKept;
@@ -6376,6 +6698,31 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const costOther = r2(Sx.rows.filter(p => !p.ret && p.sup && p.sup !== 'Склад' && !isBalanceSup(p.sup)).reduce((a, p) => a + (p.cost || 0) * (p.qty || 0), 0));
     return { sum, paid, cashPaid, debt: r2(sum - paid), costOther };
   }
+  function salePartToggles(p,i) {
+    return `<span class="cr-tg">${orderPartStatus(p,i,true,"sp")}
+      <button class="tg sm${p.ret ? ' on' : ''}" data-act="sp-ret" data-i="${i}" aria-pressed="${!!p.ret}" title="Возврат" aria-label="Возврат">↩</button></span>`;
+  }
+  function salePartRow(Sx,p,i,sups) {
+    const cls = `${p.no ? ' is-no' : ''}${p.ret ? ' is-ret' : ''}`;
+    const empty = !(p.name || '').trim() && !(p.art || '').trim() && !p.price;
+    if (!ui.dense || empty || Sx.partEditId === p.id) return `<div class="cr cr-p editing sale-part-editor${cls}" id="sale-part-editor-${i}" tabindex="-1">`+
+`              <select aria-label="Откуда" title="Откуда" id="sp-sup-${i}" data-sp="${i}" data-k="sup">${opt(sups.includes(p.sup) ? sups : [...sups, p.sup], p.sup)}</select>
+              <input aria-label="Артикул" title="Артикул" placeholder="Артикул" id="sp-art-${i}" class="mono" value="${esc(p.art)}" data-sp="${i}" data-k="art" ${p.sup === 'Склад' ? 'list="dl-stock"' : ''} autocomplete="off">
+              <input aria-label="Название" title="Название" placeholder="Название" id="sp-name-${i}" value="${esc(p.name)}" data-sp="${i}" data-k="name">
+              <input aria-label="Бренд" title="Бренд" placeholder="Бренд" id="sp-br-${i}" value="${esc(p.brand)}" data-sp="${i}" data-k="brand">
+              ${oilSt(p) && p.cost == null ? '' : `<span class="cst"><input aria-label="Закупка" placeholder="Закупка" id="sp-cost-${i}" class="r" value="${esc(nv(p.cost))}" data-sp="${i}" data-k="cost" inputmode="decimal" title="${esc(stockCostTip(p))}"></span>`}${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stockByArt[p.art]?.fundRate != null && !X.stockByArt[p.art]?.preFundRows?.[p.id]) ? `<span class="sale-cost-extra"><input aria-label="В кассу с единицы" title="${esc(stockCostTip(p))}" placeholder="склад" readonly value=""></span>` : oilSt(p) ? `<span class="sale-cost-extra"><input aria-label="Закупка, ₽/л" title="${esc(stockCostTip(p))}" id="sp-oc-${i}" value="${esc(nv(p.oilArt === p.art ? p.oilCost : null))}" data-sp="${i}" data-k="oilCost" inputmode="decimal" placeholder="${esc(nv(r2(barrelAvg(oilBuys(oilSt(p)), Math.max(0, S.stockQty(oilSt(p), D)), +p.qty || 1, oilSt(p).cost).avg + oilAddOf(oilSt(p)))))}"></span>` : ''}
+              <input aria-label="Кол-во" title="Кол-во" id="sp-qty-${i}" class="r" value="${p.qtyNew ? '' : esc(nv(p.qty))}" data-sp="${i}" data-k="qty" inputmode="decimal" placeholder="1">
+              <input aria-label="Цена" title="Цена" placeholder="Цена" id="sp-pr-${i}" class="r" value="${esc(nv(p.price))}" data-sp="${i}" data-k="price" inputmode="decimal">
+      <b class="cr-sum">${rub(p.sum)}</b>
+      ${salePartToggles(p,i)}<button class="x sm" data-act="sp-del" data-i="${i}" aria-label="Удалить запчасть">×</button></div>`;
+    const meta = [p.brand ? esc(p.brand) : '', p.art ? `<span class="mono">${esc(p.art)}</span>` : ''].filter(Boolean).join(' · ');
+    const label = `<b>${esc(p.name || p.art || '—')}</b>${meta || p.sup ? ` <span class="muted">${meta}${p.sup ? `<span class="cr-supplier">${meta ? ' · ' : ''}${esc(p.sup)}</span>` : ''}</span>` : ''}`;
+    return `<div class="cr cr-p order-part-view${cls}" data-act="sp-row-edit" data-i="${i}">
+      <button type="button" class="cr-name order-row-name" title="${esc([p.name,p.brand,p.art,p.sup].filter(Boolean).join(' · '))}">${label}</button>
+      <span class="cr-q">${fmt(p.qty, p.qty % 1 ? 2 : 0)} × ${fmt(p.price || 0, (p.price || 0) % 1 ? 2 : 0)}</span>
+      <b class="cr-sum">${rub(p.sum)}</b>${salePartToggles(p,i)}
+      <button class="x sm" data-act="sp-del" data-i="${i}" aria-label="Удалить запчасть">×</button></div>`;
+  }
   function paintSale(top) {
     const host = $('#saleEd'), Sx = ui.sale;
     if (Sx) try { saRndSync(); } catch (er) { console.warn(er); }
@@ -6394,22 +6741,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
           <label class="f">Дата<input id="sa-date" type="date" value="${esc(Sx.date)}" data-sa="date"></label>
         </div><div id="sale-client-link">${clientLink(X.clientById[Sx.cid] || personOf(Sx.client,Sx.note), 'Открыть карточку клиента')}</div>${own ? `<p class="small">Покупка для себя: цена = закупка, без наценки.</p>` : ''}</section>
         <section class="block"><div class="block-head"><h3>${fromStock ? 'Со склада' : 'Запчасти'}</h3><span class="muted">${rub(t.sum)}</span></div>
-          <div class="lines">${Sx.rows.map((p, i) => p.kind ? '' : `
-            <div class="cr cr-p editing${p.no ? ' is-no' : ''}${p.ret ? ' is-ret' : ''}">
-              <span><select aria-label="Откуда" title="Откуда" id="sp-sup-${i}" data-sp="${i}" data-k="sup">${opt(sups.includes(p.sup) ? sups : [...sups, p.sup], p.sup)}</select></span>
-              <span><input aria-label="Артикул" title="Артикул" placeholder="Артикул" id="sp-art-${i}" class="mono" value="${esc(p.art)}" data-sp="${i}" data-k="art" ${p.sup === 'Склад' ? 'list="dl-stock"' : ''} autocomplete="off"></span>
-              <span><input aria-label="Название" title="Название" placeholder="Название" id="sp-name-${i}" value="${esc(p.name)}" data-sp="${i}" data-k="name"></span>
-              <span><input aria-label="Бренд" title="Бренд" placeholder="Бренд" id="sp-br-${i}" value="${esc(p.brand)}" data-sp="${i}" data-k="brand"></span>
-              ${oilSt(p) && p.cost == null ? '' : `<span class="cst"><input aria-label="Закупка" placeholder="Закупка" id="sp-cost-${i}" value="${esc(nv(p.cost))}" data-sp="${i}" data-k="cost" inputmode="decimal" title="${esc(stockCostTip(p))}"></span>`}${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stockByArt[p.art]?.fundRate != null && !X.stockByArt[p.art]?.preFundRows?.[p.id]) ? `<span><input aria-label="В кассу с единицы" title="${esc(stockCostTip(p))}" placeholder="склад" readonly value=""></span>` : oilSt(p) ? `<span><input aria-label="Закупка, ₽/л" title="${esc(stockCostTip(p))}" id="sp-oc-${i}" value="${esc(nv(p.oilArt === p.art ? p.oilCost : null))}" data-sp="${i}" data-k="oilCost" inputmode="decimal" placeholder="${esc(nv(r2(barrelAvg(oilBuys(oilSt(p)), Math.max(0, S.stockQty(oilSt(p), D)), +p.qty || 1, oilSt(p).cost).avg + oilAddOf(oilSt(p)))))}"></span>` : ''}
-              <span><input aria-label="Кол-во" title="Кол-во" id="sp-qty-${i}" value="${p.qtyNew ? '' : esc(nv(p.qty))}" data-sp="${i}" data-k="qty" inputmode="decimal" placeholder="1"></span>
-              <span><input aria-label="Цена" title="Цена" placeholder="Цена" id="sp-pr-${i}" value="${esc(nv(p.price))}" data-sp="${i}" data-k="price" inputmode="decimal"></span>
-              <div class="cr-sum"><b>${rub(p.sum)}</b></div>
-              <div class="cr-tg">
-                <button class="tg${p.no ? ' on warn' : ''}" data-act="sp-no" data-i="${i}" aria-pressed="${p.no}">${p.no ? 'НЕТ' : 'Есть'}</button>
-                <button class="tg${p.ret ? ' on' : ''}" data-act="sp-ret" data-i="${i}" aria-pressed="${p.ret}" title="Возврат" aria-label="Возврат">↩</button>
-                ${returnOutcomeLabel(p)}${p.ret && !X.returnOutcomes.has(String(p.id)) ? `<button class="tg${p.retDone ? ' on' : ''}" data-act="sp-retdone" data-i="${i}">${p.retDone ? 'Деньги вернули' : 'Ждём деньги'}</button>` : ''}
-              </div><button class="x sm" data-act="sp-del" data-i="${i}" aria-label="Удалить запчасть">×</button>
-              </div>`).join('')}</div>
+          <div class="lines dense">${Sx.rows.map((p, i) => p.kind ? '' : salePartRow(Sx,p,i,sups)).join('')}</div>
           ${Sx.paste ? salePastePanel() : ''}
           <div class="actions"><button class="btn small" data-act="sp-add">+ Запчасть</button><button class="btn small primary-t" data-act="sp-paste">Загрузить запчасти</button></div>
           ${!Sx.id && Sx.rows.some(p => (p.name || '').trim() || p.art) ? `<div class="stk-bar flat"><span>Это для машины? Перенеси в наряд:</span><span class="rk-to"><select id="sa-ord" aria-label="Наряд"><option value="">наряд…</option>${D.orders.filter(o => !o.doneDate && o.num != null).sort((a, b) => String(b.num).localeCompare(String(a.num), 'ru', { numeric: true })).map(o => `<option value="${esc(o.num)}" class="${receiptNumClass(o).trim()}">${esc(numTxt(o))} · ${esc(orderWho(o))}</option>`).join('')}</select><button class="btn small" data-act="sale-to-order">В наряд</button><button class="btn small" data-act="sale-to-new">+ Новый наряд</button></span></div>` : ''}
@@ -6423,7 +6755,10 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
               <label class="f">Дата<input id="sy-d-${i}" type="date" value="${esc(p.date)}" data-sy="${i}" data-k="date"></label>
               <label class="f num">Сумма, ₽<input id="sy-a-${i}" value="${esc(nv(p.amount))}" data-sy="${i}" data-k="amount" inputmode="decimal"></label>
               <label class="f">Как платил<select id="sy-t-${i}" data-sy="${i}" data-k="kind">${payKinds(false, p).map(k => `<option value="${k.k}"${payKind(p) === k.k ? ' selected' : ''}>${k.label}</option>`).join('')}</select></label>
-              <button class="x" data-act="sy-del" data-i="${i}" aria-label="Удалить оплату">×</button></div>`)}</div>
+              <button class="x" data-act="sy-del" data-i="${i}" aria-label="Удалить оплату">×</button>
+              ${payMemoField(Sx,p,i,'sale')}
+              ${payFoldHead(p,i,'sale')}
+            </div>`)}</div>
             ${calcHTML('sa')}`}
           ${t.costOther ? `<label class="f" style="max-width:420px">Закупку (${rub(t.costOther)}) в магазине оплатил<select id="sa-sup" data-sa="supHow"><option value="none"${Sx.supHow === 'none' ? ' selected' : ''}>Внесу сам в «Деньги»</option>${Object.entries(HOW).map(([k, h]) => `<option value="${k}"${Sx.supHow === k ? ' selected' : ''}>${h[2]}</option>`).join('')}</select></label>` : ''}
         </section>
@@ -6485,6 +6820,10 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }
     if (el.dataset.sy != null) {
       const p = Sx.pays[+el.dataset.sy], k = el.dataset.k;
+      if (k === 'paymentMemo') {
+        if (canEditSalePayMemo(Sx,p)) setPayMemo(p,el.value);
+        return;
+      }
       if (k === 'kind') { const kk = payKinds().find(x => x.k === el.value) || PAY_KINDS[0]; p.type = kk.type; p.to = kk.name || null; if (kk.sup) p.receipt = false; return; }
       p[k] = k === 'amount' ? numIn(el.value) : el.value;
       if (k === 'amount') { clearTimeout(ui.saT); ui.saT = setTimeout(() => paintSale(), 400); }
@@ -6495,7 +6834,32 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (el.dataset.act === 'sa-paste-sup') { Sx.paste.sup = el.value; return; }
     if (el.dataset.act === 'sa-paste-no') { Sx.paste.no = el.checked; return; }
   }
+  function saveSalePaymentMemosOnly(Sx) {
+    if (!Sx?.id || !Sx.link || !Sx.openedState || numIn(String(Sx.calc?.given || '')) > 0) return false;
+    const prev=JSON.parse(Sx.openedState), now=JSON.parse(saleState(Sx));
+    if (prev[6].length!==now[6].length) return false;
+    const patches=now[6].map((p,i)=>[prev[6][i],p]).filter(([a,b])=>payMemo(a)!==payMemo(b));
+    if (!patches.length) return false;
+    const without = p => { const {paymentMemo,...rest}=p; return rest; };
+    now[6]=now[6].map(without); prev[6]=prev[6].map(without);
+    if (JSON.stringify(now)!==JSON.stringify(prev)) return false;
+    const sale=X.sales.find(g=>g.id===Sx.id && g.link===Sx.link);
+    const valid=sale && JSON.stringify(sale.rows)===JSON.stringify(Sx.origRows) &&
+      patches.every(([old,p])=>{
+        const matches=D.pays.filter(x=>x.id===p.id);
+        return canEditSalePayMemo(Sx,p) && !!p.id && matches.length===1 && matches[0].order==null &&
+          matches[0].link===Sx.link && JSON.stringify(matches[0])===JSON.stringify(old);
+      });
+    if (!valid) { toast('Оплата изменилась или закрыта для правки. Открой продажу заново.'); return true; }
+    const byId=new Map(patches.map(([,p])=>[p.id,payMemo(p).trim()]));
+    for (const p of D.pays) if (byId.has(p.id)) setPayMemo(p,byId.get(p.id));
+    ui.stash={sale:Sx};
+    ui.sale=null; paintSale();
+    if (changed('Примечание к оплате продажи') !== false) toast('Примечание к оплате сохранено');
+    return true;
+  }
   function saveSale() {
+    if (saveSalePaymentMemosOnly(ui.sale)) return;
     if (ui.sale && !calcAutoCommit('sa')) return;
     if (ui.sale) ui.sale.rows.forEach(p => { delete p.qtyNew; });
     ui.stash = { sale: ui.sale };
@@ -6524,6 +6888,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     });
     const what = rows.length === 1 ? rows[0].name : rows[0].name + ' и ещё ' + (rows.length - 1) + ' поз.';
     if (own && Sx.personal) D.pays.push({ id: uid('y'), date: Sx.date, order: null, amount: -t.sum, type: 'безнал', receipt: null, name: Sx.client, note: 'Запчасти себе: ' + what, app: true, link });
+    Sx.pays.forEach(p => { if (Object.hasOwn(p,'paymentMemo')) setPayMemo(p,payMemo(p).trim()); });
     const stockOnly = rows.length > 0 && rows.every(p => low(p.sup) === 'склад');
     if (!own) Sx.pays.forEach(p => D.pays.push(Object.assign(p, { order: null, name: p.to || (Sx.client + ' ' + (Sx.note || '') + ' ' + Sx.car).replace(/\s+/g, ' ').trim(), note: p.to ? Sx.client + (stockOnly ? ': со склада' : ': запчасти') : (stockOnly ? 'Со склада' : 'Запчасти'), app: true, link })));
     if (t.costOther && Sx.supHow !== 'none') { const y = payFor(Sx.supHow, -t.costOther, Sx.date, 'Закупка: ' + what, link); y.supPay = true; y.how = Sx.supHow; D.pays.push(y); }
@@ -7132,22 +7497,22 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const m = ui.payMonth;
     const q = ui.payQ.trim().toLowerCase();
     const receiptQuery = /^(?:с\s+чеком|чек)(?:\s+|$)/.exec(q);
+    const onlyReceipt = !!(ui.moneyFlowReceipt || receiptQuery);
     const search = receiptQuery ? q.slice(receiptQuery[0].length) : q;
     const variants = qVars(search);
     const seenTr = new Set(), times = logTimes('pays');
     let list = D.pays.filter(p => {
-      if (S.monthOf(p.date) !== m || (receiptQuery && p.receipt !== true)) return false;
+      if (S.monthOf(p.date) !== m || (onlyReceipt && p.receipt !== true)) return false;
       if (!search) return true;
-      const fields = [p.name, p.note, p.type, TYPE_S[p.type], p.order, prelimLabel(X.ordersByNum[p.order])];
+      const fields = [p.name, payShownNote(p), p.type, TYPE_S[p.type], p.order, prelimLabel(X.ordersByNum[p.order])];
       if (p.trFrom) fields.push('перевод', p.trFrom, p.trTo);
       const text = fields.join(' ').toLowerCase();
       return variants.some(v => text.includes(v));
     })
       .filter(p => { if (!p.trFrom) return true; if (seenTr.has(p.tr)) return false; seenTr.add(p.tr); return true; })
       .sort((a, b) => b.date.localeCompare(a.date) || paymentTime(b, times) - paymentTime(a, times) || String(b.id).localeCompare(String(a.id)));
-    const money = list.filter(p => !isTrRow(p));
     const reversed = new Set((D.creditTransfers || []).filter(r=>r.reverses).map(r=>r.reverses));
-    if (!receiptQuery) {
+    if (!onlyReceipt) {
       const strip = html=>{const el=document.createElement('template');el.innerHTML=html;return el.content.textContent;};
       const transfers = (D.creditTransfers || []).filter(r=>S.monthOf(r.date)===m && (!search || variants.some(v=>
         ('перевод аванса '+strip(advanceLabel(r,'from'))+' '+strip(advanceLabel(r,'to'))+' '+(D.clients.find(c=>c.id===r.cid)?.name || '')+(r.reverses?' отмена':'')).toLowerCase().includes(v)
@@ -7155,7 +7520,25 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       list = list.concat(transfers.map(r=>({id:r.id,date:r.date,createdAt:r.createdAt || 0,advance:r})))
         .sort((a,b)=>b.date.localeCompare(a.date)||paymentTime(b,times)-paymentTime(a,times)||String(b.id).localeCompare(String(a.id)));
     }
-    const inSum = money.filter(p => p.amount > 0).reduce((s, p) => s + p.amount, 0), outSum = money.filter(p => p.amount < 0).reduce((s, p) => s + p.amount, 0);
+    const options = [['all','Все'],['cash','Наличные'],['card','Карта'],['qr','QR'],['other','Прочее'],['move','Переводы']];
+    const method = p => {
+      if (p.advance || isTrRow(p)) return 'move';
+      const share = shareOf(p);
+      if (share) return share.phys === 'Касса' ? 'cash' : 'card';
+      return ['Наличные','₽','₽/безнал'].includes(p.type) ? 'cash' : p.type === 'Карта' ? 'card' : p.type === 'QR' ? 'qr' : 'other';
+    };
+    const mode = ui.moneyFlowMethod || 'all';
+    if (mode !== 'all') list = list.filter(p => method(p) === mode);
+    const groups = new Map();
+    for (const p of list) {
+      if (!groups.has(p.date)) groups.set(p.date,[]);
+      groups.get(p.date).push(p);
+    }
+    const groupHead = day => {
+      const dt=new Date(day+'T12:00:00');
+      const date=Number.isNaN(+dt)?day:dt.toLocaleDateString('ru-RU',{day:'numeric',month:'long'});
+      return `<tr class="mf-day"><th colspan="8" scope="rowgroup"><b>${esc(date)}</b></th></tr>`;
+    };
     if (!ui.payForm || !ui.payForm.adv) ui.payForm = payFormNew();
     const card = (l, v, hint, tip) => `<div class="kpi" title="${esc(tip || '')}"><span>${l}${hint ? ` <span class="kpi-hint">${hint}</span>` : ''}</span><b class="${v < 0 ? 'neg' : ''}">${rub(v)}</b></div>`;
     const tipOf = p => {
@@ -7171,17 +7554,18 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       </div>
       ${cashChkBox()}
       ${payFormHTML()}
-      <div class="toolbar">${monthNav(m, 'pay-month')}<input id="pq" class="search" type="search" placeholder="Фильтр: назначение, примечание, тип или «с чеком»" value="${esc(ui.payQ)}" data-act="pay-search" autocomplete="off"></div>
-      <p class="muted small">За месяц: пришло <b class="pos">${rub(inSum)}</b>, ушло <b class="neg">${rub(-outSum)}</b>, строк ${list.length}. Наведи на строку — покажет, что она изменила.</p>
-      <div class="scroll"><table class="tbl pays"><thead><tr><th>Дата</th><th>Назначение</th><th>Примечание</th><th>Тип</th><th>Чек</th><th>Наряд</th><th class="r">Сумма</th><th></th></tr></thead><tbody>
-      ${list.map(p => p.advance ? (()=>{const r=p.advance, cancelled=reversed.has(r.id), recipient=advanceEndpoint(D,X,advanceRef(r,'to'));
-        const canReverse=!r.reverses && !cancelled && !recipient?.closed && !!recipient && !isRO() && !isLockedM(NOW_M());
+      <div class="toolbar">${monthNav(m, 'pay-month')}<div class="mf-search"><input id="pq" class="search" type="search" placeholder="Фильтр: назначение, примечание, тип или «с чеком»" value="${esc(ui.payQ)}" data-act="pay-search" autocomplete="off"><button type="button" class="chip mf-receipt${ui.moneyFlowReceipt?" on":""}" data-act="money-flow-receipt" aria-pressed="${!!ui.moneyFlowReceipt}">С чеком</button></div></div>
+      <section class="mf-block" aria-label="Движение денег">
+        <div class="mf-filters" aria-label="Способ оплаты">${options.map(([k,label])=>`<button type="button" class="chip${mode === k?' on':''}" data-act="money-flow" data-k="${k}" aria-pressed="${mode===k}">${label}</button>`).join('')}</div>
+      </section>
+      <div class="scroll"><table class="tbl pays mf-table"><colgroup><col class="mfc-date"><col class="mfc-purpose"><col class="mfc-note"><col class="mfc-kind"><col class="mfc-receipt"><col class="mfc-order"><col class="mfc-sum"><col class="mfc-action"></colgroup><thead><tr><th>Дата</th><th>Назначение</th><th>Примечание</th><th>Тип</th><th>Чек</th><th>Наряд</th><th class="r">Сумма</th><th></th></tr></thead>
+      ${[...groups].map(([day, rows])=>`<tbody>${groupHead(day)}${rows.map(p => p.advance ? (()=>{const r=p.advance, cancelled=reversed.has(r.id);
         return `<tr class="advance-money" title="Внутренний перевод: касса и выручка не меняются">
           <td>${dshort(r.date)}</td><td>${esc(D.clients.find(c=>c.id===r.cid)?.name || '')}${r.reverses ? ' <span class="muted small">Отмена</span>' : cancelled ? ' <span class="muted small">отменён</span>' : ''}</td>
-          <td class="advance-route" colspan="4">${advanceLabel(r,'from',true,true)} → ${advanceLabel(r,'to',true,true)}</td><td class="r advance-sum"><b>⇄ ${rub(r.amount)}</b></td><td class="advance-act">${canReverse?`<button class="link small" data-act="advance-reverse" data-id="${esc(r.id)}">Отменить перевод</button>`:''}</td></tr>`;})() : `<tr title="${esc(tipOf(p) + (payEditable(p) ? '' : '\n' + payRefWhy(p)))}"><td><span class="tip-t" title="${esc(timeTip('pays', p.id))}">${dshort(p.date)}</span></td><td>${shareOf(p) ? esc(shLabel(shareOf(p).person, shareOf(p).dir)) : trFromOld(p) ? esc(trFromOld(p).from) + ' → ' + esc(trFromOld(p).to) : esc(p.name)}${p.tr && !p.trFrom ? ' <span class="muted small">перевод</span>' : ''}</td><td class="muted">${esc(p.note)}</td><td>${shareOf(p) ? (shareOf(p).phys === 'Касса' ? 'Касса' : 'ИП карта') : trFromOld(p) ? 'Перевод' : p.type === '₽/безнал' ? 'Касса' : esc(TYPE_S[p.type] || p.type || '—')}</td><td>${p.receipt === true ? 'Да' : p.receipt === false ? 'Нет' : ''}</td><td>${p.order != null ? `<a class="ord-link" role="button" tabindex="0" data-act="pay-go" data-id="${esc(p.id)}">${receiptNumber(X.ordersByNum[p.order], numTxt(X.ordersByNum[p.order], p.order))}</a>` : ''}</td>
+          <td class="advance-route" colspan="4">${advanceLabel(r,'from',true,true)} → ${advanceLabel(r,'to',true,true)}</td><td class="r advance-sum"><b>⇄ ${rub(r.amount)}</b></td><td class="advance-act"></td></tr>`;})() : `<tr class="mf-entry" title="${esc(tipOf(p) + (payEditable(p) ? '' : '\n' + payRefWhy(p)))}"><td><span class="tip-t" title="${esc(timeTip('pays', p.id))}">${dshort(p.date)}</span><button type="button" class="mf-toggle link" aria-expanded="false" aria-label="Показать подробности" data-act="money-flow-detail"></button></td><td>${shareOf(p) ? esc(shLabel(shareOf(p).person, shareOf(p).dir)) : trFromOld(p) ? esc(trFromOld(p).from) + ' → ' + esc(trFromOld(p).to) : esc(p.name)}${p.tr && !p.trFrom ? ' <span class="muted small">перевод</span>' : ''}${payShownNote(p)?`<small class="mf-caption">${esc(payShownNote(p))}</small>`:''}</td><td class="muted">${esc(payShownNote(p))}</td><td>${shareOf(p) ? (shareOf(p).phys === 'Касса' ? 'Касса' : 'ИП карта') : trFromOld(p) ? 'Перевод' : p.type === '₽/безнал' ? 'Касса' : esc(TYPE_S[p.type] || p.type || '—')}</td><td>${p.receipt === true ? 'Да' : p.receipt === false ? 'Нет' : ''}</td><td>${p.order != null ? `<a class="ord-link" role="button" tabindex="0" data-act="pay-go" data-id="${esc(p.id)}">${receiptNumber(X.ordersByNum[p.order], numTxt(X.ordersByNum[p.order], p.order))}</a>` : ''}</td>
         <td class="r ${isTrRow(p) ? '' : (shareOf(p) ? shareOf(p).dir : p.amount) < 0 ? 'neg' : 'pos'}"><b>${shareOf(p) ? (shareOf(p).dir < 0 ? '−' : '+') + fmt(Math.abs(p.amount), Math.round(p.amount) === p.amount ? 0 : 2) : trFromOld(p) ? '⇄ ' + fmt(Math.abs(p.amount), Math.round(p.amount) === p.amount ? 0 : 2) : (p.amount > 0 ? '+' : '') + fmt(p.amount, Math.round(p.amount) === p.amount ? 0 : 2)}</b></td>
-        <td class="r nowrap">${!payEditable(p) ? '' : isLockedM(S.monthOf(p.date)) ? `<span class="muted" title="${esc(S.monthLabel(S.monthOf(p.date)))} закрыт — менять нельзя. «Отчёт» → «Открыть для правки»">🔒</span>` : `<button class="link small" data-act="pay-edit" data-id="${esc(p.id)}">Изменить</button>`}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">В этом месяце платежей нет.</td></tr>'}
-      </tbody></table></div>`;
+        <td class="r nowrap">${!payEditable(p) ? '' : isLockedM(S.monthOf(p.date)) ? `<span class="muted" title="${esc(S.monthLabel(S.monthOf(p.date)))} закрыт — менять нельзя. «Отчёт» → «Открыть для правки»">🔒</span>` : `<button class="link small" data-act="pay-edit" data-id="${esc(p.id)}">Изменить</button>`}</td></tr>`).join('')}</tbody>`).join('') || '<tbody><tr><td colspan="8" class="muted">По выбранным условиям операций нет.</td></tr></tbody>'}
+      </table></div>`;
   }
   /* ----- Склад ----- */
   /* ---------- Ждём от поставщиков: запчасти с отметкой «НЕТ» ---------- */
@@ -8619,6 +9003,23 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-act]');
     if (!b) {
+      const draft = ui.editor;
+      if (ui.dense && draft?.edRow?.t === 'p' && !draft.delAsk &&
+          e.target.closest('#editor .sheet-body') &&
+          !e.target.closest('.cr, input, button, select, textarea, label, a, summary, dialog, [role="button"], [contenteditable]') &&
+          !window.getSelection()?.toString()) {
+        draft.edRow = null;
+        paintEditor();
+        return;
+      }
+      if (ui.dense && ui.sale?.partEditId != null &&
+          e.target.closest('#saleEd .sheet-body') &&
+          !e.target.closest('.cr, input, button, select, textarea, label, a, summary, dialog, [role="button"], [contenteditable]') &&
+          !window.getSelection()?.toString()) {
+        ui.sale.partEditId = null;
+        paintSale();
+        return;
+      }
       const row = e.target.closest('tr[data-stock-editable]');
       if (row && !e.target.closest('input,button,select,textarea,a,.chkc,.stock-article,.stock-actions,.stock-grip')) beginStockEdit(row.dataset.stockDrag);
       return;
@@ -8868,7 +9269,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       }
       case 'sale-mkorder': {
         const g = X.sales.find(x => x.id === b.dataset.id); if (!g) break;
-        if (hasManagedAdvance('sale',g.id)) { toast('Сначала отмени перенос аванса в «Деньгах».'); break; }
+        if (hasManagedAdvance('sale',g.id)) { toast('Покупку с действующим переносом аванса нельзя привязать к наряду.'); break; }
         newOrderFromSale(g); break;
       }
       case 'part-detach': {
@@ -8886,7 +9287,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       case 'sale-link': {
         const sel = $('#sl-' + b.dataset.id), num = X.ordersByNum[b.dataset.num]?.num || (sel && X.ordersByNum[sel.value]?.num); if (!num) { toast('Выбери наряд'); break; }
         const g = X.sales.find(x => x.id === b.dataset.id), o = X.ordersByNum[num]; if (!g || !o) break;
-        if (hasManagedAdvance('sale',g.id)) { toast('Сначала отмени перенос аванса в «Деньгах».'); break; }
+        if (hasManagedAdvance('sale',g.id)) { toast('Покупку с действующим переносом аванса нельзя привязать к наряду.'); break; }
         const cm = saleClosedMonth(g);
         if (cm && b.dataset.keep == null) { ui.linkAsk = { id: g.id, num, month: cm }; render(); break; }
         ui.linkAsk = null;
@@ -8907,7 +9308,15 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       case 'sale-del-ask': ui.sale.confirmDelete = true; paintSale(); break;
       case 'sale-del-no': ui.sale.confirmDelete = false; paintSale(); break;
       case 'sale-del': { ui.stash = { sale: ui.sale }; const Sx = ui.sale, ids = new Set(Sx.origRows.map(p => p.id)); D.parts = D.parts.filter(p => !ids.has(p.id)); if (Sx.link) D.pays = D.pays.filter(p => p.link !== Sx.link); ui.sale = null; paintSale(); toast('Продажа удалена'); changed(); break; }
-      case 'sp-add': ui.sale.rows.push(saleRowNew()); paintSale(); break;
+      case 'sp-row-edit': {
+        const Sx = ui.sale, i = +b.dataset.i;
+        if (!Sx?.rows[i]) break;
+        Sx.partEditId = Sx.rows[i].id;
+        paintSale();
+        $('#sale-part-editor-' + i)?.focus({preventScroll:true});
+        break;
+      }
+      case 'sp-add': { const p = saleRowNew(); ui.sale.rows.push(p); ui.sale.partEditId = p.id; paintSale(); break; }
       case 'sp-del': ui.sale.rows.splice(+b.dataset.i, 1); paintSale(); break;
       case 'sp-no': { const p = ui.sale.rows[+b.dataset.i]; p.no = !p.no; paintSale(); break; }
       case 'sp-ret': { const p = ui.sale.rows[+b.dataset.i]; if (X.returnOutcomes.has(String(p.id)) || sourceLocked(p)) { toast('Закрытый возврат обрабатывается во вкладке «Ждём»'); break; } p.ret = !p.ret; if (!p.ret) p.retDone = false; paintSale(); break; }
@@ -9019,20 +9428,29 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       case 'add-work': addWork(); E.edRow = { t: 'w', i: E.order.works.length - 1 }; paintEditor(); focusLast('[data-w][data-k="name"]'); break;
       case 'del-work': E.order.works.splice(+b.dataset.i, 1); E.edRow = null; paintEditor(); break;
       case 'add-part': E.parts.push(newPart()); E.edRow = { t: 'p', i: E.parts.length - 1 }; paintEditor(); focusLast('[data-p][data-k="art"]'); break;
-      case 'row-edit': { E.edRow = { t: b.dataset.t, i: +b.dataset.i }; E.wsug = null; paintEditor(); const el = $(b.dataset.t === 'w' ? '#w-n-' + b.dataset.i : '#p-name-' + b.dataset.i); if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (er) {} } break; }
+      case 'row-edit': {
+        E.edRow = { t: b.dataset.t, i: +b.dataset.i }; E.wsug = null; paintEditor();
+        if (b.dataset.t === 'p') {
+          $('#part-editor-' + b.dataset.i)?.focus({preventScroll:true});
+          break;
+        }
+        const el = $('#w-n-' + b.dataset.i);
+        if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (er) {} }
+        break;
+      }
       case 'dense-toggle': ui.dense = !ui.dense; try { localStorage.setItem('sto.dense', ui.dense ? '1' : '0'); } catch (er) {} E.edRow = null; paintEditor(); break;
       case 'del-part': E.delAsk = (E.parts[+b.dataset.i] || {}).id; paintEditor(); break;
       case 'del-part-no': E.delAsk = null; paintEditor(); break;
       case 'del-part-yes': E.parts.splice(+b.dataset.i, 1); E.delAsk = null; E.edRow = null; paintEditor(); break;
-      case 'part-no': { const p = E.parts[+b.dataset.i]; p.no = !p.no; paintEditor(); break; }
+      case 'part-no': { const p = E.parts[+b.dataset.i]; p.no = !p.no; paintEditorKeepingPart(b.dataset.i); break; }
       case 'part-history-toggle': if (E) { E.partHistoryOpen = !E.partHistoryOpen; paintEditor(); } break;
       case 'part-ret': {
         const p = E?.parts[+b.dataset.i]; if (!p) break;
         if (p.returnStartedOn || (!p.ret && sourceLocked(p))) { togglePastOrderReturn(E,p); break; }
         if (X.returnOutcomes.has(String(p.id)) || sourceLocked(p)) { toast('Решение по уже начатому возврату отметь во вкладке «Ждём»'); break; }
-        p.ret = !p.ret; if (!p.ret) p.retDone = false; paintEditor(); break;
+        p.ret = !p.ret; if (!p.ret) p.retDone = false; paintEditorKeepingPart(b.dataset.i); break;
       }
-      case 'part-retdone': { const p = E.parts[+b.dataset.i]; if (X.returnOutcomes.has(String(p.id)) || sourceLocked(p)) { toast('Закрытый возврат обрабатывается во вкладке «Ждём»'); break; } p.retDone = !p.retDone; paintEditor(); break; }
+      case 'part-retdone': { const p = E.parts[+b.dataset.i]; if (X.returnOutcomes.has(String(p.id)) || sourceLocked(p)) { toast('Закрытый возврат обрабатывается во вкладке «Ждём»'); break; } p.retDone = !p.retDone; paintEditorKeepingPart(b.dataset.i); break; }
       case 'paste-open': E.paste = { items: null, sup: (D.cfg.suppliers || [])[0] || '', no: true }; paintEditor(); rkAuto('ed'); setTimeout(() => { const t = $('#paste-box'); if (t) t.focus(); }, 30); break;
       case 'paste-close': E.paste = null; paintEditor(); break;
       case 'paste-add': {
@@ -9116,7 +9534,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         if (stored.doneDate) {
           if (isLockedM(S.monthOf(stored.doneDate))) { toast('Месяц закрытия наряда на замке.'); break; }
           const transfer = activeAdvanceRows(D).find(x => advanceSame(advanceRef(x,'from'),{kind:'order',id:stored.id}));
-          if (transfer) { toast('Часть аванса уже перенесена. Сначала отмени перевод в «Деньгах».'); break; }
+          if (transfer) { toast('Наряд с действующим переносом аванса нельзя вернуть в работу.'); break; }
           if (stored.completionStep === 50 && stored.finalized) { openClosedWorkCorrection(E); break; }
           if (!confirm('Вернуть наряд ' + numTxt(stored) + ' в работу? Оплаты сохранятся, прибыль будет пересчитана.')) break;
           reopenOrderState(stored);
@@ -9136,6 +9554,24 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       case 'import-cancel': ui.importPreview = null; render(); break;
       case 'rep-month': ui.month = mnav('month', b.dataset.d); ui.confirmClose = false; render(); break;
       case 'exp-month': ui.expMonth = mnav('expMonth', b.dataset.d); ui.expForm = null; render(); break;
+      case 'money-flow': ui.moneyFlowMethod = b.dataset.k; render(); document.querySelector('.mf-filters [aria-pressed="true"]')?.focus({preventScroll:true}); break;
+      case 'money-flow-receipt':
+        ui.moneyFlowReceipt = !ui.moneyFlowReceipt;
+        render(); document.querySelector('.mf-receipt')?.focus({preventScroll:true}); break;
+      case 'pay-row-toggle': {
+        const expanded=b.getAttribute('aria-expanded')==='true';
+        payFoldState.set(b.dataset.key,!expanded);
+        const id=b.id;
+        if (b.dataset.kind==='sale') paintSale(); else paintEditor();
+        document.getElementById(id)?.focus({preventScroll:true});
+        break;
+      }
+      case 'money-flow-detail': {
+        const open = b.closest('tr').classList.toggle('mf-open');
+        b.setAttribute('aria-expanded',open);
+        b.setAttribute('aria-label',open?'Скрыть подробности':'Показать подробности');
+        break;
+      }
       case 'pay-month': ui.payMonth = mnav('payMonth', b.dataset.d); render(); break;
       case 'close-month-ask': ui.confirmClose = true; render(); break;
       case 'close-month-no': ui.confirmClose = false; render(); break;
