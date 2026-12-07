@@ -346,6 +346,12 @@ ul.plain.ret-rows > li.sel { background: var(--accent-soft); }
   .cr-w:not(.editing) { grid-template-columns: 18px minmax(0, 1fr) auto 28px; }
 }
 
+[data-act="form-undo"] { min-width: 40px; padding-inline: 8px; font-size: 19px; line-height: 1; }
+[data-form-state] { margin: 0 auto; padding: 5px 12px; max-width: 1040px; width: 100%; }
+[data-form-state][hidden] { display: none; }
+@media (max-width: 400px) {
+  [data-act="form-undo"] { min-height: 40px; }
+}
 .order-head { display: grid; grid-template-columns: 1fr auto 1fr; }
 .order-head h2 { display: block; white-space: nowrap; }
 .order-head h2 .o-num { font: inherit; padding: 0; }
@@ -1519,6 +1525,37 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   .tbl.pays.mf-table tr.advance-money:has(.advance-menu-more) {grid-template-columns:minmax(0,1fr) max-content max-content;grid-template-areas:"nm sum act" "route route route"}
   .tbl.pays.mf-table tr.advance-money > .advance-act {align-self:center}
 }
+
+@media (max-width:350px) {
+  #editor .order-pay-actions.order-pay-send { gap:4px; }
+  #editor .order-pay-actions.order-pay-send > .btn { padding-inline:4px; }
+}
+/* Client balance tooltip reuses the report’s popup surface and ledger rows. */
+.cl-debt-head { position:relative; }
+.cl-debt-detail { cursor:help; }
+.cl-debt-detail .cl-debt-tip { top:100%; left:auto; right:0; width:min(280px, 100%); box-sizing:border-box; max-height:none; }
+.cl-debt-tip .rl > b { white-space:nowrap; }
+.cl-debt-tip .cl-debt-result { border-top:1px solid var(--line); margin-top:4px; padding-top:6px; }
+.cl-debt-detail > [tabindex]:focus-visible + .cl-debt-tip { display:block; }
+@media (hover:hover) {
+  .cl-debt-detail:hover .cl-debt-tip { display:block; }
+}
+/* Client history uses the available width; balances sit below the main total. */
+.cl-client-detail .d-col { overflow-x: visible; overflow-wrap: anywhere; }
+.cl-client-detail .dt { table-layout: fixed; }
+.cl-client-detail .dt .nowrap { white-space: normal; }
+.cl-recent-table .cl-recent-ref { width: 21%; }
+.cl-recent-table .cl-recent-amount { width: 46%; }
+.cl-recent-table td { min-width: 0; }
+.cl-line-meta { display: block; }
+.cl-amount-main, .cl-balance-line { display: flex; justify-content: flex-end; align-items: baseline; flex-wrap: wrap; column-gap: .35em; }
+.cl-amount-main b, .cl-balance-line > span { white-space: nowrap; }
+.cl-balance-line { margin-top: 2px; }
+.cl-history-amount { min-width: 0; overflow-wrap: anywhere; }
+.cl-client-balances { display: flex; gap: 1px 8px; flex-wrap: wrap; justify-content: flex-end; margin-top: 2px; overflow-wrap: anywhere; }
+.cl-client-balances > :is(.neg,.pos) { white-space: nowrap; }
+@media (max-width: 720px) { .cl-client-balances { justify-content: flex-start; } }
+@media (max-width: 620px) { .hist:has(.cl-history-amount) { grid-template-columns: max-content max-content minmax(0,1fr) fit-content(53%); } }
 </style>
 
 <header class="top">
@@ -2145,7 +2182,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   /* Долг по работам, как столбец R: сумма сделанных работ − оплачено */
   function appPaid(o, X) { return o.num != null ? (X.paysByOrder[o.num] || []).reduce((s, p) => (p.app ? s + p.amount : s), 0) : 0; }
   function worksDebt(o, X) {
-    const late = (X.paysByOrder[o.num] || []).filter(p => p.lateOrderPayment);
+    const late = (X.paysByOrder[o.num] || []).filter(p => p.lateOrderPayment || p.closedCreditRefund);
     const rounding = (X.settledCredit[o.id] || 0) - (X.transferred[o.id] || 0) + late.reduce((sum, p) => sum + (p.paymentRounding || 0), 0);
     if ('R' in o && !o.edited) return -(o.R || 0) + rounding - late.reduce((sum, p) => sum + p.amount, 0);
     return o.works.reduce((s, w) => s + (w.done ? w.sum || 0 : 0), 0) - (o.paid || 0) - appPaid(o, X) + (o.adj || 0) + rounding;
@@ -2171,6 +2208,15 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     const waiting = parts.filter(p => p.no && !p.ret).length;
     return { works: r2(works), parts: r2(partsSum), partsWait: r2(partsWait), total, paid: r2((o.paid || 0) + partsPaid + appPaid(o, X) + (X.transferred[o.id] || 0)), debt: r2(debt), waiting, partsList: parts, paysList: pays };
   }
+  // Client-facing balance: ordered parts (including pending delivery), not planned work.
+  function clientOrderDebt(o, t, undated) {
+    if (o.completedDate || o.doneDate) return Math.max(0, t.debt);
+    if (!undated) return 0;
+    const due = r2(t.partsList.filter(p => !p.ret && !p.kind && !p.stockIn)
+      .reduce((n,p) => n + Math.max(0,+p.sum || 0),0));
+    return Math.max(0, Math.min(t.debt,r2(due-Math.max(0,t.paid))));
+  }
+  STO.clientOrderDebt = clientOrderDebt;
   STO.orderTotals = orderTotals;
   STO.blockDebt = blockDebt;
 
@@ -2965,9 +3011,9 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   }
   function schedule() { clearTimeout(saveTimer); saveTimer = setTimeout(() => writeFile(false), 700); }
   /* ---------- Отменить / Повторить: снимки базы после каждого действия (до 20 шагов) ---------- */
-  const HIST_MAX = 20, hist = { undo: [], redo: [], cur: null };
+  const HIST_MAX = 20, hist = { undo: [], redo: [], cur: null, freshLid: null };
   function snap() { const L = D.log; delete D.log; const j = JSON.stringify(D); D.log = L; return j; }
-  function histReset() { hist.undo = []; hist.redo = []; hist.cur = D ? snap() : null; paintUndo(); }
+  function histReset() { hist.undo = []; hist.redo = []; hist.freshLid = null; hist.cur = D ? snap() : null; paintUndo(); }
   function histLabel() { const t = ui.lastToast; ui.lastToast = null; return t && Date.now() - t.at < 2000 ? t.text : 'последнее действие'; }
   function histNote(text) { ui.lastToast = { text, at: Date.now() }; }
   function paintUndo() {
@@ -2984,22 +3030,42 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     if (ui.editor || ui.sale) { toast('Сначала закрой наряд или продажу'); return; }
     const e = journal || from[from.length-1];
     const next = JSON.parse(e.json);
+    const paymentIssue=postedPaymentUndoProblem(D,next);
+    if(paymentIssue){if(!tryUnissuedReceiptUndo(dir,journal,e,next))toast(paymentIssue);return;}
     const removal = dir < 0 && D.creditTransfers?.length > next.creditTransfers?.length;
     const entry = removal && D.log.at(-1)?.id===e.lid ? D.log.at(-1) : null;
-    const guard = advanceImmutable(D,next,false,entry) || closedWorkUndoProblem(D,next) || closedPayUndoProblem(D,next) || closedDetailsUndoProblem(D,next);
+    const closedPayment=legacyClosedPayProblem(D,next);
+    const latest=dir<0 && !journal && e.lid && e.lid===hist.freshLid && e.lid===D.log.at(-1)?.id;
+    const undoPay=closedPayment && latest && snap()===hist.cur ? singleLegacyPaymentStep(next,D) : null;
+    const redoPay=dir>0 && !journal && e.closedPayment;
+    if (redoPay && (snap()!==hist.cur || singleLegacyPaymentStep(D,next)?.id!==redoPay)) {
+      toast('Оплату нельзя вернуть: месяц, наряд или связанные записи изменились.'); return;
+    }
+    const packageStep = e.formPackage && !journal;
+    if(packageStep && snap()!==hist.cur){toast('База изменилась. Отмена не выполнена.');return;}
+    const removedTip=packageStep && latest && snap()===hist.cur ? formExactTip(D,next) : null;
+    const packageIssue=packageStep && formUndoProblem(D,next,removedTip);
+    if(packageIssue){toast(packageIssue);return;}
+    if(dir<0 && !latest && postedPayMutationProblem(D,next,true)){
+      toast('Оплату без чека можно отменить только сразу, если она была последним сохранённым действием.');return;
+    }
+    const transfer=packageStep && latest && snap()===hist.cur ? formExactAdvance(D,next) : null;
+    if(transfer){reverseAdvance(transfer);return;}
+    const guard = advanceImmutable(D,next,false,entry) || (undoPay ? '' : closedPayment && dir<0 && !journal ? 'Стрелкой можно отменить только последнюю отдельно сохранённую оплату, если месяц открыт и связанные записи не изменились.' : closedPayment) || closedWorkUndoProblem(D,next) || closedPayUndoProblem(D,next) || closedDetailsUndoProblem(D,next) || (removedTip ? '' : closedCreditProblem(D,next));
     if (guard) { toast(guard); return; }
     if (journal) { from.length=0; to.length=0; }
     else from.pop();
+    hist.freshLid = null;
     const L = D.log, prev = hist.cur;
     D = normalize(JSON.parse(e.json)); D.log = L; hist.cur = snap();
     /* журнал: отмена убирает само действие (а не пишет «Отменено»), повтор возвращает его */
     const unhide = x => (x.hides || []).forEach(id => { const y = L.find(z => z.id === id); if (y) y.hid = false; });
     const rehide = x => (x.hides || []).forEach(id => { const y = L.find(z => z.id === id); if (y) y.hid = true; });
     if (dir < 0) {
-      if (e.lid && L.length && L[L.length - 1].id === e.lid) { const pe = L.pop(); unhide(pe); to.push({ json: prev, label: e.label, popped: pe }); }
+      if (e.lid && L.length && L[L.length - 1].id === e.lid) { const pe = L.pop(); unhide(pe); to.push({ json: prev, label: e.label, popped: pe, closedPayment: undoPay?.id, formPackage:packageStep }); }
       else { const n0 = L.length; logStep(prev, 'Отменено: ' + e.label); if (L.length > n0) L[L.length - 1].hid = true; const o = e.lid && L.find(z => z.id === e.lid); if (o) { o.hid = true; unhide(o); } to.push({ json: prev, label: e.label }); }
     } else {
-      if (e.popped) { L.push(e.popped); rehide(e.popped); to.push({ json: prev, label: e.label, lid: e.popped.id }); }
+      if (e.popped) { L.push(e.popped); rehide(e.popped); if (redoPay || packageStep) hist.freshLid=e.popped.id; to.push({ json: prev, label: e.label, lid: e.popped.id, formPackage:packageStep }); }
       else { const n0 = L.length; logStep(prev, e.label); to.push({ json: prev, label: e.label, lid: L.length > n0 ? L[L.length - 1].id : null }); }
     }
     dirty = true; reindex();
@@ -3080,6 +3146,12 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     el.innerHTML = a ? `<span>⚠️ Сверка уехала на <b>${a.d > 0 ? '+' : '−'}${rub(Math.abs(a.d))}</b> после последнего действия («${esc(a.label)}»). Проверь его — или отмени.</span><span class="ck-btns"><button class="btn small" data-act="ck-undo">Отменить</button><button class="btn small ghost" data-act="ck-ok">Понятно</button></span>` : '';
   }
   function changed(forceLabel) {
+    if(formScope?.read)throw new Error("Write attempted while viewing a form draft");
+    if(formEvent && !formScope && !formCommit) {
+      // A missed editor shortcut must never reach the ledger or queue.
+      const log=D.log; D=normalize(JSON.parse(hist.cur)); D.log=log;reindex();
+      toast('Действие требует сохранения. База не изменена.'); return false;
+    }
     const ck0 = X && X.T ? { v: X.T.check, m: X.T.month } : null;
     if (isRO() && hist.cur != null) {
       let bad = false; try { bad = roViolates(JSON.parse(hist.cur)); } catch (er) { bad = false; }
@@ -3087,7 +3159,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
         const L = D.log; D = normalize(JSON.parse(hist.cur)); D.log = L; reindex();
         ui.stash = null; ui.editor = null; ui.sale = null;
         render(); paintEditor(); if (typeof paintSale === 'function') paintSale(true);
-        toast('Глеб может менять только «Запись» — изменение не сохранено'); return false;
+        toast('Глеб может менять только «Запись» — изменение не сохранено'); if(formScope)formScope.bad=true; return false;
       }
     }
     /* замок: правки в закрытом месяце не принимаем */
@@ -3095,8 +3167,8 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       let bad = [];
       try {
         const previous = JSON.parse(hist.cur);
-        const issue = advanceImmutable(previous,D) || protectedPastReturns(previous,D) || lockedOrderChange(previous,D) || invalidOrderBalance(D);
-        if (issue) { const log=D.log; D=normalize(previous);D.log=log;reindex(); ui.editor = null; render(); paintEditor(); toast(issue); return false; }
+        const issue = postedPayMutationProblem(previous,D,true,explicitReceiptUndo?.pay) || advanceImmutable(previous,D) || protectedPastReturns(previous,D) || lockedOrderChange(previous,D) || invalidOrderBalance(D);
+        if (issue) { const log=D.log; D=normalize(previous);D.log=log;reindex(); ui.editor = null; render(); paintEditor(); toast(issue); if(formScope)formScope.bad=true; return false; }
         const issueMonth = S.monthOf(S.todayISO());
         const previousParts = new Map(previous.parts.map(p => [p.id, p]));
         for (const p of D.parts) {
@@ -3117,7 +3189,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
             } else if (!p.createdAt && old?.createdAt) p.createdAt = old.createdAt;
           }
         }
-      } catch (er) { bad = []; }
+      } catch (er) { if(formScope || formCommit){if(formScope)formScope.bad=true;toast('Проверка сохранения не завершилась. Запись не сделана.');return false;} bad = []; }
       if (bad.length) {
         const L = D.log; D = normalize(JSON.parse(hist.cur)); D.log = L; reindex();
         const ms = [...new Set(bad.map(v => v.m))].sort().map(m => S.monthLabel(m).toLowerCase());
@@ -3125,10 +3197,11 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
         if (ui.stash) { if (ui.stash.editor) { ui.editor = ui.stash.editor; ui.editor.err = msg; ui.editor.confirmDelete = false; } if (ui.stash.sale) { ui.sale = ui.stash.sale; ui.sale.err = msg; } }
         ui.stash = null; ui.jAsk = null;
         render(); paintEditor(); if (typeof paintSale === 'function') paintSale(true);
-        toast(msg); return false;
+        toast(msg); if(formScope)formScope.bad=true; return false;
       }
     }
     ui.stash = null;
+    if(formScope) { reindex(); formScope.accepted=true; formScope.label=forceLabel || histLabel(); return; }
     dirty = true; reindex();
     const json = snap();
     let ckLabel = null;
@@ -3136,7 +3209,10 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       const label = forceLabel || histLabel(); ckLabel = label;
       const n0 = D.log.length; logStep(hist.cur, label);
       const lid = D.log.length > n0 ? D.log[D.log.length - 1].id : null;
-      hist.undo.push({ json: hist.cur, label, lid });
+      hist.freshLid = lid;
+      if(formCommit && lid)D.log.at(-1).formPackage=true;
+      if(explicitReceiptUndo && lid)D.log.at(-1).unissuedReceiptUndo=explicitReceiptUndo;
+      hist.undo.push({ json: hist.cur, label, lid, formPackage:formCommit });
       if (hist.undo.length > HIST_MAX) hist.undo.shift();
       hist.redo = [];
     }
@@ -3146,7 +3222,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     if (!cloud) idb.set('backup', JSON.stringify(D));
     persist();
   }
-  function persist() { if (cloud) cloudQueue(); else if (handle && !ui.conflict) schedule(); }
+  function persist() { if(formScope)return; if (cloud) cloudQueue(); else if (handle && !ui.conflict) schedule(); }
 
   /* ---------- Закрытый месяц на замке (10.11.2026) ---------- */
   const isLockedM = m => { const c = D.cfg.closed && D.cfg.closed[m]; return !!(c && !c.unlocked); };
@@ -3367,6 +3443,8 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     try { for (let i = L.length - 1; i >= j; i--) logApplyRev(L[i].rev); }
     catch (er) { D=before; reindex(); render(); toast('Не получилось откатить: ' + er.message); return; }
     D = normalize(D); D.log = L;
+    const paymentIssue=postedPaymentUndoProblem(before,D);
+    if(paymentIssue){D=before;ui.logAsk=null;reindex();render();toast(paymentIssue);return;}
     if (ui.cdraft) { const c = ui.cdraft.id && D.clients.find(x => x.id === ui.cdraft.id); ui.cdraft = c ? clone(c) : null; ui.cmove = null; ui.cpick = null; ui.cmvSale = null; ui.cmvSaleOpen = null; }
     ui.logAsk = null;
     const cut = t => (t.length > 45 ? t.slice(0, 43) + '…' : t);
@@ -3672,7 +3750,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     } catch (er) { D=before; reindex(); render(); toast('Не получилось: ' + er.message); return; }
     D = normalize(D); D.log = L;
     try {
-      const problem=advanceImmutable(before,D) || protectedPastReturns(before,D) || lockedOrderChange(before,D) || invalidOrderBalance(D);
+      const problem=postedPaymentUndoProblem(before,D) || advanceImmutable(before,D) || protectedPastReturns(before,D) || lockedOrderChange(before,D) || invalidOrderBalance(D);
       if(problem){ D=before; ui.jAsk=null;reindex();render();toast(problem);return; }
     } catch (er) { D=before;ui.jAsk=null;reindex();render();toast('Не получилось проверить откат: '+er.message);return; }
     const hides = steps.filter(e => jGroups(e).every(x => x === g || rel.includes(x) || x.startsWith('cfg:'))).map(e => e.id);
@@ -3929,7 +4007,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   }
   window.addEventListener('focus', checkOutside);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkOutside(); });
-  window.addEventListener('beforeunload', e => { if (!cloud && (dirty || saving)) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', e => { if (formChanged() || (!cloud && (dirty || saving))) { e.preventDefault(); e.returnValue = ''; } });
 
   const pickerTypes = [{ description: 'База AGservice', accept: { 'application/json': ['.json'] } }];
   async function openBase() {
@@ -4503,7 +4581,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       return {valid, amount, adjustment};
     }
     form.oninput = preview;
-    form.onsubmit = ev => {
+    form.onsubmit = boundFormStage(ev => {
       ev.preventDefault();
       if (!dlg.open) return;
       const {valid, amount, adjustment} = preview(), date = f.day.value;
@@ -4514,7 +4592,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       D.pays.push({id: uid('y'), app: true, lateOrderPayment: true, paymentRounding: adjustment, date, order: o.num, amount, receipt: f.receipt.value === 'yes', type: method.type, name: (o.client + ' ' + o.car).trim()});
       dlg.close();
       if (changed('Принята оплата по закрытому наряду') !== false) openOrder(o.id);
-    };
+    });
     dlg.querySelector('[type=button]').onclick = () => dlg.close();
     dlg.onclose = () => dlg.remove();
     preview(); dlg.showModal();
@@ -4539,6 +4617,7 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     if (isNew) addWork();
     paintEditor(true);
     ui.editor.openedState = editorState(ui.editor);
+    formStart(); formButtons();
     if (ui.editor.picking) setTimeout(() => { const f = $('#e-pick'); if (f) f.focus(); }, 30);
   }
   function addWork() { ui.editor.order.works.push({ id: uid('w'), name: '', sum: null, sub: 0, nik: 0, done: null }); }
@@ -4625,14 +4704,17 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
   // Комментарий пользователя хранится отдельно от служебного поля note.
   const payMemo = p => typeof p?.paymentMemo === 'string' ? p.paymentMemo : '';
   const payShownNote = p => [...new Set([payMemo(p),p.note].filter(Boolean))].join(' · ');
+  function savedLegacyOrderPay(E,p) {
+    return !!E.orig.doneDate && !E.orig.finalized && E.origPays.some(old=>old.id===p?.id);
+  }
   function canEditPayMemo(E,p) {
-    return !!p?.app && !p.refund && !(p.amount < 0) && !isRO() && !E.orig.finalized && !E.orig.doneDate &&
+    return !!p?.app && (p.refund || !(p.amount < 0)) && !isRO() && !E.orig.finalized && !E.orig.doneDate &&
       !isLockedM(S.monthOf(p.date)) &&
       !isLockedM(S.monthOf(E.origPays.find(y=>y.id===p.id)?.date));
   }
   function canEditSalePayMemo(sale,p) {
     const old = sale.openedState && JSON.parse(sale.openedState)[6].find(y=>y.id===p?.id);
-    return !!p?.app && !p.refund && !(p.amount < 0) && !isRO() && !isOwn(sale.client) &&
+    return !!p?.app && (p.refund || !(p.amount < 0)) && !isRO() && !isOwn(sale.client) &&
       !isLockedM(S.monthOf(p.date)) && !isLockedM(S.monthOf(old?.date)) &&
       !isLockedM(S.monthOf(sale.date)) &&
       !sale.origRows.some(row=>isLockedM(S.partPeriod(row,X)));
@@ -4661,6 +4743,9 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     </button>`;
   }
   function paintEditor(top) {
+    return formRead(()=>{ paintEditorRaw(top); formButtons(); });
+  }
+  function paintEditorRaw(top) {
     const host = $('#editor');
     const E = ui.editor;
     if (E && !E.orig.finalized && !isLockedM(S.monthOf(E.orig.doneDate))) try { edRndSync(); } catch (er) { console.warn(er); }
@@ -4670,6 +4755,12 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     const body0 = host.querySelector('.sheet-body');
     const scroll = body0 ? body0.scrollTop : 0;
     const o = E.order, t = E.orig.finalized || isLockedM(S.monthOf(E.orig.doneDate)) ? S.orderTotals(E.orig, X) : edTotals();
+    const advanceSend=E.isNew || E.closedMetadata ? '' : advanceButton('order',o.id);
+    const closedFree=E.orig.doneDate && !E.closedMetadata && !isRO() && !isLockedM(NOW_M()) ?
+      closedCreditAvailable(D,X,X.ordersById[o.id]) : 0;
+    const creditTip=closedFree ? `<button class="btn small" data-act="closed-credit-tip">Без сдачи ${rub(closedFree)}</button>` : '';
+    const refundClosed=CLOSED_CREDIT_REFUNDS && closedFree ? '<button class="btn small ghost" data-act="closed-credit-refund">− Вернуть клиенту</button>' : '';
+    const orderLatePay='<button class="btn primary" data-act="late-pay">Принять оплату</button>';
     const residualHidden = !E.isNew && legacyResidualHidden(E.orig,t);
     const sups = [...new Set([...(D.cfg.suppliers || []), 'Склад'])];
     host.hidden = false; document.body.classList.add('locked');
@@ -4682,10 +4773,10 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
         <button class="btn ghost small dens-t" data-act="dense-toggle" title="Вид строк работ и запчастей">${ui.dense ? 'Подробно' : 'Компактно'}</button>
         ${eyeBtn()}
         <button class="btn hb" data-act="print-draft" title="Печать заказ-наряда" aria-label="Печать"><span class="hl">Печать</span><svg class="hi" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M7 9V3h10v6M7 17H4v-7h16v7h-3M7 14h10v7H7z"/></svg></button>
-        <button class="btn primary" data-act="save-order">Сохранить</button>
+        ${formUndoHTML}<button class="btn primary" data-act="save-order">Сохранить</button>
         </div>
       </header>
-      <div class="sheet-body${E.customerPartDraft ? ' client-part-editing' : ''}${E.partHistoryOpen ? ' part-history-expanded' : ''}">
+      ${formStateHTML}<div class="sheet-body${E.customerPartDraft ? ' client-part-editing' : ''}${E.partHistoryOpen ? ' part-history-expanded' : ''}">
         ${E.err ? `<div class="note bad">${esc(E.err)}</div>` : ''}${(() => { const sv = D.orders.find(x => x.id === o.id), m = sv && sv.doneDate ? S.monthOf(sv.doneDate) : null; return m && isLockedM(m) ? `<div class="note">🔒 <span><b>${esc(S.monthLabel(m))} закрыт</b> — наряд только для просмотра. Принять оплату долга сегодняшним днём можно. Исправить сам наряд: «Отчёт» → «Открыть для правки».</span></div>` : ''; })()}
         ${E.closedMetadata ? `<div class="note"><label class="f">Дата закрытия<input id="e-closure-date" type="date" data-ed="doneDate" value="${esc(o.doneDate || '')}"></label><span class="muted small">Только в пределах того же месяца. Даты и суммы оплат не меняются.</span></div>` : ''}
         <section class="block" aria-label="Клиент и машина">
@@ -4759,9 +4850,11 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
 
         <section class="block">
           <div class="block-head"><h3 id="order-payments">Оплаты</h3><span class="muted">оплачено ${rub(t.paid)}</span></div>
-          ${isLockedM(S.monthOf(E.orig.doneDate)) && o.num != null ? `<div class="lines">${paymentTimeline(E.pays,'order',o.id,p => `<div class="line pay ro-line"><span>${dshort(p.date)}</span><b>${rub(p.amount)}</b><span>${esc(p.type)}</span><span>Чек: ${p.receipt == null ? "—" : p.receipt ? "Да" : "Нет"}</span>${p.paymentRounding ? `<span>Округление ${rub(p.paymentRounding)}</span>` : ""}${payMemo(p) ? `<span class="pay-memo-read">${esc(payMemo(p))}</span>` : ''}</div>`)}</div>${residualHidden ? '' : `<p>Остаток по наряду: ${rub(t.debt)}</p><button class="btn primary" data-act="late-pay">Принять оплату</button>`}` : `${rcSegHTML('ed')}
+          ${isLockedM(S.monthOf(E.orig.doneDate)) && o.num != null ? `<div class="lines">${paymentTimeline(E.pays,'order',o.id,p => `<div class="line pay ro-line">${p.closedCreditRefund ? '<span>Возврат переплаты</span>' : ''}<span>${dshort(p.date)}</span><b>${rub(p.amount)}</b><span>${esc(p.type)}</span><span>Чек: ${p.receipt == null ? "—" : p.receipt ? "Да" : "Нет"}</span>${p.paymentRounding ? `<span>Округление ${rub(p.paymentRounding)}</span>` : ""}${payMemo(p) ? `<span class="pay-memo-read">${esc(payMemo(p))}</span>` : ''}</div>`)}</div>${residualHidden ? '' : `<p>Остаток по наряду: ${rub(t.debt)}</p>`}${(advanceSend || refundClosed || creditTip) ? `<div class="actions order-pay-actions">${residualHidden ? '' : orderLatePay}${refundClosed}${advanceSend}${creditTip}</div>` : residualHidden ? '' : orderLatePay}` : `${rcSegHTML('ed')}
           <div class="lines">
-          ${paymentTimeline(E.pays,'order',o.id,(p, i) => p.app && p.refund ? `
+          ${paymentTimeline(E.pays,'order',o.id,(p, i) => p.closedCreditRefund || savedLegacyOrderPay(E,p) ?
+            `<div class="line pay ro-line">${p.closedCreditRefund ? '<span>Возврат переплаты</span>' : ''}<span>${dshort(p.date)}</span><b>${rub(p.amount)}</b><span>${esc(p.type)}</span><span>Чек: ${p.receipt == null ? '—' : p.receipt ? 'Да' : 'Нет'}</span>${payShownNote(p) ? `<span class="pay-memo-read">${esc(payShownNote(p))}</span>` : ''}</div>`
+            : savedPostedPay(p) && p.app ? postedPayHTML(E,p,i,"order") : p.app && p.refund ? `
             <div class="line pay refund">
               <span class="pill st-debt">Возврат клиенту</span>
               <label class="f">Дата<input id="y-d-${i}" type="date" value="${esc(p.date)}" data-y="${i}" data-k="date"></label>
@@ -4780,7 +4873,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
             </div>`)}
           </div>
           ${calcHTML('ed')}
-          <div class="actions order-pay-actions"><button class="btn small ghost" data-act="add-refund">− Вернуть клиенту</button>${E.isNew || E.closedMetadata ? '' : advanceButton('order',o.id,false)}</div>
+          <div class="actions order-pay-actions${advanceSend?' order-pay-send':''}">${CLOSED_CREDIT_REFUNDS && E.orig.doneDate ? refundClosed : '<button class="btn small ghost" data-act="add-refund">− Вернуть клиенту</button>'}${advanceSend || (E.isNew || E.closedMetadata ? '' : advanceButton('order',o.id,false))}${creditTip}</div>
 `}
         </section>
 
@@ -4800,20 +4893,19 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         </section>
 
         <div class="actions">
-          ${E.isNew || E.closedMetadata ? '' : advanceButton('order',o.id)}
           ${closedCorrectionButton(E)}
           ${legacyResidualButton(E,t)}
           ${o.doneDate ? (E.orig.finalized && o.completionStep===50 ? '' : `<button class="btn" data-act="reopen">Вернуть в работу</button>`)
             : `${o.completedDate ? '<button class="btn" data-act="reopen">Вернуть в работу</button>' : ''}<button class="btn ok" data-act="close-order">${o.completedDate ? 'Закрыть наряд' : 'Выполнен'}</button>`}
           <span class="grow"></span>
-          ${E.isNew ? '' : E.confirmDelete
+          ${E.isNew || E.pays.some(p=>savedLegacyOrderPay(E,p)) ? '' : E.confirmDelete
             ? `<span class="small">Удалить наряд со всеми запчастями и оплатами?</span><button class="btn danger" data-act="delete-order">Да, удалить</button><button class="btn ghost" data-act="cancel-delete">Нет</button>`
             : `<button class="btn ghost danger-t" data-act="ask-delete">Удалить наряд</button>`}
         </div>
       </div>
     </div>`);
     if (E.orig.finalized) {
-      host.querySelectorAll('.sheet-body button:not([data-act="go-client"]):not([data-act="cp-toggle"]):not([data-act="advance-open"]):not([data-act="advance-pay-open"]):not([data-act="advance-actions"]):not([data-act="advance-reverse"]):not([data-act="closed-work-edit"]):not([data-act="legacy-residual-toggle"]):not([data-act="pay-row-toggle"]):not([data-act="part-history-toggle"]), .sheet-body input, .sheet-body select, .sheet-body textarea, [data-act="save-order"]').forEach(el => el.disabled = true);
+      host.querySelectorAll('.sheet-body button:not([data-act="go-client"]):not([data-act="cp-toggle"]):not([data-act="advance-open"]):not([data-act="advance-pay-open"]):not([data-act="advance-actions"]):not([data-act="advance-reverse"]):not([data-act="closed-work-edit"]):not([data-act="legacy-residual-toggle"]):not([data-act="pay-row-toggle"]):not([data-act="part-history-toggle"]):not([data-act="closed-credit-tip"]):not([data-act="closed-credit-refund"]), .sheet-body input, .sheet-body select, .sheet-body textarea, [data-act="save-order"]').forEach(el => el.disabled = true);
       const reopen = host.querySelector('[data-act="reopen"]');
       if (reopen) reopen.disabled = !!E.closedMetadata;
       if (E.closedMetadata && !isRO()) {
@@ -5578,6 +5670,10 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }
     if (el.dataset.y != null) {
       const p = E.pays[+el.dataset.y], k = el.dataset.k;
+      if (!p) return;
+      if (savedPostedPay(p) && k!=='paymentMemo' &&
+          !(k==='kind' && !p.refund && PAY_KINDS.some(x=>x.k===el.value && closedPayTypes.includes(x.type))))
+        {toast(postedPayMessage);return;}
       if (k === 'paymentMemo') {
         if (!canEditPayMemo(E,p)) return;
         setPayMemo(p,el.value);
@@ -5675,13 +5771,14 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   function orderNumberHTML(o) {
     return esc(numTxt(o));
   }
-  /* «Клиент дал» вписано, но кнопку не нажали — при сохранении записываем всю сумму (переплата остаётся за клиентом) */
-  function calcAutoCommit(where) {
-    const X0 = where === 'ed' ? ui.editor : ui.sale, C = X0 && X0.calc;
-    if (!C || !(numIn(String(C.given || '')) > 0)) return true;
-    const kk = payKinds().find(x => x.k === C.kind) || PAY_KINDS[0];
-    if (X0.rc == null && !kk.sup) { toast('Вписано «Клиент дал» — отметь: чек пробит или нет'); return false; }
-    calcCommit(where, 'all'); return true;
+  function calcReadyToSave(where) {
+    const f=where==='ed'?ui.editor:ui.sale;
+    if(!calcHasInput(f))return true;
+    const valid=numIn(String(f.calc.given))>0;
+    toast(valid?'Сначала выбери действие в блоке оплаты или очисти поле «Клиент дал». Изменения не сохранены.':
+      'Проверь сумму в поле «Клиент дал» или очисти это поле. Изменения не сохранены.');
+    document.getElementById(where==='ed'?'cg-given':'scg-given')?.scrollIntoView({block:'center'});
+    return false;
   }
   // Client advances reallocate existing balances. They never create pay rows.
   const advanceRef = (r, side) => ({ kind: r[side + 'Kind'] || 'order', id: r[side] });
@@ -5904,7 +6001,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     $d('#advance-cancel').addEventListener('click',()=>dialog.close());
     dialog.addEventListener('keydown',e=>e.stopPropagation());
     dialog.addEventListener('close',()=>dialog.remove(),{once:true});
-    $d('form').addEventListener('submit',e=>{
+    $d('form').addEventListener('submit',boundFormStage(e=>{
       e.preventDefault();
       const a=endpoints(), n=amount();
       if (!a || !(n>0 && n<=a.max)) { refresh(false); return; }
@@ -5914,7 +6011,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       dialog.close();
       if (kind==='order') openOrder(id); else openSale(id);
       toast('Аванс перенесён: '+rub(n));
-    });
+    }));
     document.body.append(dialog); refresh(true); dialog.showModal();
   }
   function reverseAdvance(id, trigger) {
@@ -5957,7 +6054,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const error=message=>{
       const el=dialog.querySelector('.advance-reverse-error');el.hidden=false;el.textContent=message;
     };
-    dialog.querySelector('form').addEventListener('submit',e=>{
+    dialog.querySelector('form').addEventListener('submit',boundFormStage(e=>{
       e.preventDefault();
       const save=dialog.querySelector('[type=submit]');
       if (save.disabled) return;
@@ -5971,7 +6068,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       if (ui.sale) paintSale();
       dialog.close();
       toast('Перенос аванса отменён отдельной записью.');
-    });
+    }));
     document.body.append(dialog);dialog.showModal();
   }
   // Only an exact undo of the final journal action may remove a cancellation.
@@ -6055,6 +6152,13 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   }
 
   const closedMetadataFields = ['start', 'reason', 'advice', 'memo', 'doneDate'];
+  const closedNarrativeFields = new Set(['reason','advice','memo']);
+  function closedNarrativeOnly(before,after) {
+    if(!before || !after || !before.finalized || !after.finalized || before.completionStep!==50 || after.completionStep!==50)return false;
+    const financial=o=>Object.fromEntries(Object.entries(o).filter(([k])=>!closedNarrativeFields.has(k)));
+    if(!sameCloudData(financial(before),financial(after)))return false;
+    return [...closedNarrativeFields].every(k=>after[k]===undefined || after[k]===null || typeof after[k]==='string');
+  }
   function closedDateProblem(before, date, data) {
     const month = S.monthOf(before.doneDate);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return 'Укажи дату закрытия.';
@@ -6071,8 +6175,12 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const projected = { ...before };
     for (const field of closedMetadataFields) {
       if (after[field] === before[field]) continue;
-      if (typeof after[field] !== 'string') return false;
       if (field !== 'doneDate' && before.completionStep !== 50) return false;
+      if (closedNarrativeFields.has(field) && after[field]==null) {
+        if (Object.hasOwn(after,field)) projected[field]=after[field];else delete projected[field];
+        continue;
+      }
+      if (typeof after[field] !== 'string') return false;
       if (field === 'doneDate' && (closedDateProblem(before, after.doneDate, data) || (after.start && after.doneDate < after.start))) return false;
       if (field === 'start') {
         const month = S.monthOf(after.start);
@@ -6082,7 +6190,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       }
       projected[field] = after[field];
     }
-    return JSON.stringify(projected) === JSON.stringify(after);
+    return sameCloudData(projected,after);
   }
   function saveClosedMetadata(E, closeAfterSave) {
     const stored = X.ordersById[E.orig.id];
@@ -6285,8 +6393,14 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   function saveOrder(clientToOpen, closeAfterSave = false, finalize = false, complete = false) {
     if (ui.editor?.closedMetadata) return saveClosedMetadata(ui.editor, closeAfterSave);
     if (!ui.editor || D.orders.find(row => row.id === ui.editor.order.id)?.finalized) return;
+    if(!calcReadyToSave('ed'))return;
     if (!visitInputReady()) return;
     const draft = ui.editor;
+    if (draft.orig.doneDate && !draft.orig.finalized &&
+        (!sameCloudData(draft.pays.filter(p=>savedLegacyOrderPay(draft,p)),draft.origPays) ||
+         (draft.detachedPays || []).some(p=>savedLegacyOrderPay(draft,p)))) {
+      toast('Сохранённые оплаты закрытого наряда менять нельзя. Открой наряд заново.'); return;
+    }
     if (draft.customerPartDraft) { toast('Сначала добавь деталь в наряд или отмени ввод.'); return; }
     if (draft.orig.num != null && D.orders.some(row=>row.id!==draft.order.id && String(row.num)===String(draft.orig.num))) {
       draft.err = 'Внутренний номер занят двумя нарядами. Сохранение остановлено.'; paintEditor(); return;
@@ -6340,7 +6454,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
           '. Новый итог: ' + rub(newTotal) + '. Изменение стоимости деталей: ' +
           rub(plan.adjustment?.delta || 0) + '. Подтвердите согласованную цену.')) return;
     }
-    if (!calcAutoCommit('ed')) return;
+
     if (ui.editor) ui.editor.parts.forEach(p => { delete p.qtyNew; });
     ui.stash = { editor: ui.editor };
     const E = ui.editor, o = E.order;
@@ -6383,7 +6497,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       o.carId = car ? car.id : null;
     }
     E.pays = E.pays.filter(p => !p.app || p.amount);
-    if (E.pays.some(p => p.app && p.receipt == null)) { E.err = 'У каждой оплаты отметь, пробит ли чек (Да или Нет). Без отметки оплата не попадёт в выручку.'; paintEditor(); return; }
+    if (E.pays.some(p => p.app && p.receipt == null && !savedLegacyOrderPay(E,p))) { E.err = 'У каждой оплаты отметь, пробит ли чек (Да или Нет). Без отметки оплата не попадёт в выручку.'; paintEditor(); return; }
     o.works = o.works.filter(w => (w.name || '').trim() || w.sum);
     E.parts = E.parts.filter(p => (p.name || '').trim() || p.art || p.sum);
     if (complete) {
@@ -6415,11 +6529,12 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (clearStart) clearOrderStartState(o);
     const old = D.orders.find(x => x.id === o.id);
     const oldNum = old ? old.num : null;
-    if (oldNum != null) { D.parts = D.parts.filter(p => p.order !== oldNum || keepReturn(p)); D.pays = D.pays.filter(p => p.order !== oldNum); }
+    const keepSavedPay = p => oldNum != null && p.order === oldNum && savedLegacyOrderPay(E,p);
+    if (oldNum != null) { D.parts = D.parts.filter(p => p.order !== oldNum || keepReturn(p)); D.pays = D.pays.filter(p => p.order !== oldNum || keepSavedPay(p)); }
     const movedIds = new Set(E.parts.map(p => p.id).concat((E.detached || []).map(p => p.id)));
     D.parts = D.parts.filter(p => !movedIds.has(p.id) || keepReturn(p));
     const payIds = new Set(E.pays.map(p => p.id).concat((E.detachedPays || []).map(p => p.id)));
-    D.pays = D.pays.filter(p => !payIds.has(p.id));
+    D.pays = D.pays.filter(p => !payIds.has(p.id) || keepSavedPay(p));
     (E.detached || []).forEach(p => { p.order = null; if (p.saleWas) { Object.assign(p, p.saleWas); if (!p.saleWas.cid) delete p.cid; } delete p.saleWas; delete p.fromSale; delete p.keepMonth; D.parts.push(p); if (p.link) D.pays.forEach(y => { if (y.link === p.link) y.order = null; }); });
     (E.detachedPays || []).forEach(y => { y.order = null; D.pays.push(y); });
     D.parts.forEach(p => { if (!keepReturn(p) && touched.has(p.blk)) p.edited = true; });
@@ -6447,6 +6562,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       D.parts.push(p);
     });
     E.pays.forEach(p => {
+      if (savedLegacyOrderPay(E,p)) return;
       if (Object.hasOwn(p,'paymentMemo')) {
         const memo=payMemo(p).trim();
         if (memo) p.paymentMemo=memo;
@@ -6718,7 +6834,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }).join('');
     const total = r2(partsSubtotal + worksSubtotal + rndLine);
     const subtotalRow = (label, span, sum) => `<tr class="zn-grp"><td class="n"></td><td colspan="${span + 1}"><div class="zn-subtotal"><span>${label}</span><b>${money(sum)}</b></div></td></tr>`;
-    const paid = r2(t.paid - tip), due = r2(total - paid);
+    const refundAfterClose = pays.filter(p=>p.closedCreditRefund).reduce((sum,p)=>sum+p.amount,0);
+    const paid = r2(t.paid - tip - refundAfterClose), due = r2(total - paid);
     /* заказчик — только имя, без прозвища */
     const who = (o.cid && X.clientById[o.cid] ? X.clientById[o.cid].name : o.client || '').trim();
     /* исполнитель с ИНН — только если по наряду пробит чек; иначе просто «Станция технического обслуживания» */
@@ -6959,7 +7076,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       supHow: (sPays.find(p => p.supPay) || {}).how || 'none', paste: null, confirmDelete: false, err: '',
     };
     if (g) {
-      const clientPays = sPays.filter(p => p.amount > 0 && !p.supPay && !(own && low(p.name) === low(g.client)));
+      const clientPays = sPays.filter(p => (p.amount > 0 || p.amount < 0 && postedPay(p)) && !p.supPay && !(own && low(p.name) === low(g.client)));
       ui.sale.pays = clientPays;
       ui.sale.legacyPaid = own && personalPay ? 0 : r2(g.rows.reduce((a, p) => a + (p.paid || 0), 0) - clientPays.reduce((a, p) => a + p.amount, 0));
       if (Math.abs(ui.sale.legacyPaid) < 0.005) ui.sale.legacyPaid = 0;
@@ -6968,6 +7085,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     ui.sale.rc = rcOf(ui.sale.pays);
     paintSale(true);
     ui.sale.openedState = saleState(ui.sale);
+    formStart(); formButtons();
   }
   /* Скидка / Без сдачи: закрыть разницу между суммой и оплатой отдельной строкой */
   /* телефон: итоги свёрнуты в одну строку, по нажатию раскрываются */
@@ -7115,7 +7233,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   }
   /* при отметке «чек: нет» сумма оплаты сама округляется до сотни (и обратно при «чек: да») */
   function rndPayAmount(pays, i, totalNo, target = rndTarget) {
-    const p = pays[i]; if (!p || p.refund) return;
+    const p = pays[i]; if (!p || p.refund || savedPostedPay(p)) return;
     const other = r2(pays.reduce((a, x, j) => a + (j !== i && !x.refund ? (+x.amount || 0) : 0), 0)), R = target(totalNo);
     if (R == null) return;
     if (rndOkPay(p) && Math.abs((+p.amount || 0) - r2(totalNo - other)) < 0.005 && pays.every((x, j) => j === i || x.refund || !(+x.amount > 0) || rndOkPay(x))) p.amount = r2(R - other);
@@ -7161,7 +7279,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       const rest = r2(c.rem - g);
       if (c.rem <= 0.004) { info = `Наряд уже оплачен — это будет переплата.`; btns = `<button class="btn small" data-act="calc-pay" data-w="${where}" data-m="all">Записать ${rub(g)}</button>`; }
       else if (rest > 0.004) { info = `После оплаты останется: <b>${rub(rest)}</b>`; btns = `<button class="btn small primary" data-act="calc-pay" data-w="${where}" data-m="all">Записать оплату ${rub(g)}</button>`; }
-      else if (rest < -0.004) { const nx = -rest; info = `Сдача: <b class="pos">${rub(-rest)}</b> <span class="muted small" title="Если не нажать ни одну кнопку, при сохранении запишется вся сумма ${rub(g)} — переплата ${rub(-rest)} будет числиться за клиентом">· не нажал — сохранится переплатой</span>`; btns = `<button class="btn small primary" data-act="calc-pay" data-w="${where}" data-m="change">Сдачу выдал</button><button class="btn small" data-act="calc-pay" data-w="${where}" data-m="noch" title="Клиент оставил сдачу — это доход СТО, в бланк не печатается. Сдача считается от остатка к оплате">Без сдачи (+${fmt(nx, nx % 1 ? 2 : 0)} ₽)</button>`; }
+      else if (rest < -0.004) { const nx = -rest; info = `Сдача: <b class="pos">${rub(-rest)}</b> <span class="muted small">· выбери, как учесть сдачу</span>`; btns = `<button class="btn small primary" data-act="calc-pay" data-w="${where}" data-m="change">Сдачу выдал</button><button class="btn small" data-act="calc-pay" data-w="${where}" data-m="noch" title="Клиент оставил сдачу — это доход СТО, в бланк не печатается. Сдача считается от остатка к оплате">Без сдачи (+${fmt(nx, nx % 1 ? 2 : 0)} ₽)</button>`; }
       else { info = `Ровно, без сдачи.`; btns = `<button class="btn small primary" data-act="calc-pay" data-w="${where}" data-m="all">Записать оплату ${rub(g)}</button>`; }
     } else info = c.rem > 0.004 ? `Осталось <b>${rub(c.rem)}</b> — впиши, сколько дал клиент.` : '';
     const pre = ed ? 'cg' : 'scg';
@@ -7216,12 +7334,12 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   });
   function rcAll(where, v) {
     const ed = where === 'ed', X0 = ed ? ui.editor : ui.sale;
-    if (ed && X0.order.completionStep === 50 && X0.origPays.some(p => p.amount && !kindIsSup(p) && p.receipt != null && p.receipt !== v)) {
+    if (ed && X0.order.completionStep === 50 && X0.origPays.some(p => p.amount && !savedPostedPay(p) && !kindIsSup(p) && p.receipt != null && p.receipt !== v)) {
       toast('У сохранённой оплаты уже указана другая отметка чека.'); return;
     }
     X0.rc = v; X0.err = '';
     if (ed) { ui.editor.order.rc = v; assignPreliminary(ui.editor.order, v, D.orders); } /* запоминаем в наряде, даже если оплат ещё нет */
-    X0.pays.forEach(p => { if (!kindIsSup(p)) p.receipt = v; });
+    X0.pays.forEach(p => { if (!savedPostedPay(p) && !kindIsSup(p) && !(ed && savedLegacyOrderPay(X0,p))) p.receipt = v; });
     if (hasManagedAdvance(ed?'order':'sale',ed?X0.order.id:X0.id) || (!ed && saleRoundingFixed(X0))) { ed ? paintEditor() : paintSale(); return; }
     /* последняя оплата закрывала наряд — подгоняем её под новую сумму (ровную или точную) */
     const lines0 = ed ? ui.editor.order.works : ui.sale.rows, nl = lines0.find(x => x.kind === 'noch');
@@ -7232,11 +7350,150 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       if (v > 0.004) { nl.sum = v; if (!ed) nl.price = v; } else lines0.splice(lines0.indexOf(nl), 1);
       ed ? paintEditor() : paintSale(); return;
     }
-    const i = X0.pays.map((p, j) => (p.refund ? -1 : j)).filter(j => j >= 0).pop();
+    const i = X0.pays.map((p, j) => (p.refund || (ed && savedLegacyOrderPay(X0,p)) ? -1 : j)).filter(j => j >= 0).pop();
     if (i != null && !(ed && X0.order.completionStep === 50)) { const lines = ed ? ui.editor.order.works : ui.sale.rows, old = lines.filter(x => x.kind === 'rnd' && x.auto).reduce((a, x) => a + (x.sum || 0), 0), noch = lines.filter(x => x.kind === 'noch').reduce((a, x) => a + (x.sum || 0), 0); rndPayAmount(X0.pays, i, r2((ed ? edTotals().total : saleTotals().sum) - old - noch), ed ? rndTarget : saleRndTarget); }
     ed ? paintEditor() : paintSale();
   }
+  const CLOSED_CREDIT_REFUNDS=true;
+  function closedCreditAvailable(data,idx,o) {
+    if (!o?.doneDate || o.num==null) return 0;
+    const e=advanceEndpoint(data,idx,{kind:'order',id:o.id});
+    return e?.exact ? advanceFree(e,idx) : 0;
+  }
+  function closedCreditOnDate(data,o,date) {
+    const ref={kind:'order',id:o.id};
+    const touching=r=>['from','to'].some(k=>advanceSame(ref,advanceRef(r,k)));
+    const sameOrder=r=>r.order!=null && String(r.order)===String(o.num);
+    const later=(data.pays || []).some(r=>sameOrder(r) && r.date>date) ||
+      (data.creditSettlements || []).some(r=>r.oid===o.id && r.date>date) ||
+      (data.creditTransfers || []).some(r=>touching(r) && r.date>date);
+    if (!later) return closedCreditAvailable(data,S.index(data),o);
+    const timed={...data,pays:data.pays.filter(r=>!sameOrder(r) || !(r.date>date)),
+      creditSettlements:(data.creditSettlements || []).filter(r=>r.oid!==o.id || !(r.date>date)),
+      creditTransfers:(data.creditTransfers || []).filter(r=>!touching(r) || !(r.date>date))};
+    return closedCreditAvailable(timed,S.index(timed),o);
+  }
+  function markedClosedCredit(data) {
+    return [...(data.creditSettlements || []).filter(r=>r.closedCreditTip).map(row=>({row,kind:'tip'})),
+      ...data.pays.filter(r=>r.closedCreditRefund).map(row=>({row,kind:'refund'}))];
+  }
+  function closedCreditRelatedLog(data,oid) {
+    const o=data.orders.find(r=>r.id===oid);
+    const ref={kind:'order',id:oid};
+    return [o, o?.num == null ? [] : data.pays.filter(p=>String(p.order)===String(o.num)),
+      o?.num == null ? [] : data.parts.filter(p=>String(p.order)===String(o.num)),
+      (data.creditSettlements || []).filter(r=>r.oid===oid),
+      (data.creditTransfers || []).filter(r=>['from','to'].some(k=>advanceSame(ref,advanceRef(r,k))))];
+  }
+  function closedCreditConcurrent(base,mine,theirs) {
+    const prior=new Set(markedClosedCredit(base).map(x=>x.row.id));
+    for (const [a,b] of [[mine,theirs],[theirs,mine]]) for (const {row} of markedClosedCredit(a)) {
+      if(prior.has(row.id)) continue;
+      const seen=markedClosedCredit(b).find(x=>x.row.id===row.id);
+      if (seen) {
+        if (sameCloudData(seen.row,row)) continue;
+        return 'Операцию с переплатой изменили на другом устройстве.';
+      }
+      if (!sameCloudData(closedCreditRelatedLog(base,row.oid),closedCreditRelatedLog(b,row.oid)))
+        return 'На другом устройстве уже изменили наряд или его переплату. Операции не объединены.';
+    }
+    return '';
+  }
+  function closedCreditProblem(before,after,checkAdd=true) {
+    const prior=markedClosedCredit(before), final=markedClosedCredit(after);
+    if (!prior.length && !final.length) return '';
+    const fm=new Map(final.map(x=>[x.row.id,x]));
+    if (fm.size!==final.length) return 'Обнаружено повторение операции с переплатой.';
+    const seen=new Set(prior.map(x=>x.row.id));
+    const existingOrders=new Map(after.orders.map(o=>[o.id,o]));
+    for (const p of prior) {
+      if (!sameCloudData(p,fm.get(p.row.id))) return 'Сохранённый зачёт или возврат переплаты нельзя переписать или удалить.';
+      const next=existingOrders.get(p.row.oid);
+      if (!next?.doneDate || next.doneDate>p.row.date || (p.kind==='refund' && next.num!==p.row.order))
+        return 'После зачёта или возврата переплаты нельзя переоткрыть наряд или перепривязать операцию.';
+    }
+    const fresh=final.filter(x=>!seen.has(x.row.id));
+    if (!fresh.length || !checkAdd) return '';
+    const x=S.index(before), y=S.index(after), byOrder=new Map();
+    for (const {row:r,kind} of fresh) {
+      const o=x.ordersById[r.oid], next=y.ordersById[r.oid], sum=kind==='tip'?r.amount:-r.amount;
+      const date=String(r.date||''), time=new Date(date+'T00:00:00Z');
+      if (!o?.doneDate || !next?.doneDate || !(sameCloudData(o,next) || (kind==='tip' && closedNarrativeOnly(o,next) && closedWorkMonthOpen(o.doneDate,before) && closedWorkMonthOpen(o.doneDate,after))) || !r.id
+          || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(+time) || time.toISOString().slice(0,10)!==date ||
+          date<o.doneDate || date>S.todayISO() || !closedWorkMonthOpen(date,before) || !closedWorkMonthOpen(date,after) ||
+          !(sum>0) || !Number.isFinite(sum) || r2(sum)!==sum ||
+          (kind==='tip' ? (r.tip!==sum || r.rounding!==0 || r.saleId || r.writeoff) :
+           (!r.app || !r.refund || typeof r.receipt!=='boolean' || !closedPayTypes.includes(r.type) ||
+            r.order!==o.num || r.tr || r.link || r.to || r.supPay || r.close || r.paymentRounding)))
+        return 'Зачёт или возврат не сохранён: проверь сумму, наряд и дату открытого месяца.';
+      byOrder.set(o.id,r2((byOrder.get(o.id)||0)+sum));
+    }
+    const dated=new Map();
+    for (const {row,kind} of fresh.slice().sort((a,b)=>a.row.date.localeCompare(b.row.date))) {
+      const o=x.ordersById[row.oid], used=r2((dated.get(o.id)||0)+(kind==='tip'?row.amount:-row.amount));
+      if (used>closedCreditOnDate(before,o,row.date)) return 'На выбранную дату такой свободной переплаты ещё не было.';
+      dated.set(o.id,used);
+    }
+    for (const [id,amount] of byOrder) {
+      const o=x.ordersById[id], next=y.ordersById[id];
+      if (amount>closedCreditAvailable(before,x,o) || S.orderTotals(next,y).debt>0)
+        return 'Доступная переплата изменилась. Открой наряд заново.';
+    }
+    // A credit operation must not touch the reconciliation gap or any locked monthly report.
+    const delta=r2(S.today(after,y).check-S.today(before,x).check);
+    if (!Number.isFinite(delta) || delta!==0)
+      return 'Операция остановлена: она изменила бы «Сверку».';
+    for (const [m,c] of Object.entries(before.cfg.closed || {})) if(c && !c.unlocked &&
+      !sameCloudData(S.monthReport(before,x,m),S.monthReport(after,y,m)))
+      return 'Операция остановлена: она изменила бы отчёт закрытого месяца.';
+    return '';
+  }
+  function closedCreditDialog(E,refund) {
+    if (!E || isRO() || E.closedMetadata || $('#closed-credit-dialog')) return;
+    if (editorDirty(E)) { toast('Сначала сохрани или отмени изменения в наряде.'); return; }
+    const o=X.ordersById[E.orig.id], max=closedCreditAvailable(D,X,o), today=S.todayISO();
+    if (!(max>0) || (refund ? !CLOSED_CREDIT_REFUNDS : isLockedM(NOW_M()))) { toast('Нет свободной переплаты или текущий месяц закрыт.'); return; }
+    const d=document.createElement('dialog'); d.id='closed-credit-dialog'; d.className='close-draft advance-dialog';
+    d.setAttribute('aria-labelledby','closed-credit-title');
+    const title=refund?'Вернуть переплату клиенту':'Без сдачи';
+    d.innerHTML=`<h3 id="closed-credit-title">${title} · ${esc(numTxt(o))}</h3>
+      <p class="small">Свободная переплата: <b>${rub(max)}</b></p>
+      <form class="advance-form">
+        <label class="f">Сумма, ₽<input name="amount" type="number" step="0.01" min="0.01" max="${max}" value="${max}" required></label>
+        ${refund ? `<label class="f">Дата возврата<input name="day" type="date" min="${esc(o.doneDate)}" max="${today}" value="${today}" required></label>
+          <label class="f">Откуда вернул<select name="method">${closedPayTypes.map(k=>`<option value="${k}">${k}</option>`).join('')}</select></label>
+          <label class="f">Чек возврата пробит<select name="receipt" required><option value="">Выбери</option><option value="yes">Да</option><option value="no">Нет</option></select></label>` : ''}
+        <p class="muted small">${refund?'Записывает уже сделанный возврат. Деньги не переводит и чек не пробивает.':'Клиент оставил сдачу. Исходная оплата и касса не изменятся.'}</p>
+        <p class="neg small" role="alert" hidden></p>
+        <div class="actions"><button type="submit" class="btn primary">Сохранить</button><button type="button" class="btn ghost">Отмена</button></div>
+      </form>`;
+    const form=d.querySelector('form'), f=form.elements, error=d.querySelector('[role=alert]');
+    form.querySelector('[type=button]').onclick=()=>d.close();
+    d.addEventListener('keydown',e=>e.stopPropagation());
+    d.addEventListener('close',()=>d.remove(),{once:true});
+    form.onsubmit= boundFormStage(e=>{
+      e.preventDefault();
+      if (!d.open) return;
+      const cur=X.ordersById[o.id], amount=f.amount.valueAsNumber, date=refund?f.day.value:S.todayISO();
+      const fail=s=>{error.textContent=s;error.hidden=false;};
+      if (!sameCloudData(cur,o) || closedCreditAvailable(D,X,cur)!==max || !(amount>0) || amount>max || r2(amount)!==amount || isLockedM(S.monthOf(date)))
+        return fail('Переплата изменилась или дата закрыта для записи. Открой наряд заново.');
+      if (refund && (!closedPayTypes.includes(f.method.value) || !['yes','no'].includes(f.receipt.value)))
+        return fail('Укажи способ возврата и отметку о чеке.');
+      const next={...D};
+      if (refund) next.pays=[...D.pays,{id:uid('y'),oid:o.id,order:o.num,date,amount:-amount,app:true,
+        refund:true,closedCreditRefund:true,receipt:f.receipt.value==='yes',type:f.method.value,name:'Возврат переплаты',note:'По закрытому наряду'}];
+      else next.creditSettlements=[...(D.creditSettlements || []),{id:uid('tip'),oid:o.id,date,amount,tip:amount,rounding:0,closedCreditTip:true}];
+      const problem=closedCreditProblem(D,next) || invalidOrderBalance(next);
+      if(problem) return fail(problem);
+      if (refund) D.pays=next.pays; else D.creditSettlements=next.creditSettlements;
+      d.close();
+      if(changed(refund?'Возврат переплаты клиенту':'Зачтена переплата без сдачи')!==false) openOrder(o.id);
+    });
+    document.body.append(d);d.showModal();
+  }
   function roundBtns(t, where) {
+    if (where==='ed' && ui.editor.orig.doneDate) return '';
     if (where === 'sa' && ui.sale.id && S.monthOf(ui.sale.date) < NOW_M()) {
       const sale = X.sales.find(g => g.id === ui.sale.id);
       if (sale && sale.debt < 0) return isRO() ? '' : `<button class="btn small" data-act="settle-sale-credit">Зачесть переплату ${rub(-sale.debt)} без сдачи</button>`;
@@ -7270,7 +7527,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       const E = ui.editor, d = -nochAmount('ed'); if (!(d < -0.004)) return;
       const o = E.order;
       o.works.push({ id: uid('w'), name: RND_LBL.noch, kind: 'noch', sum: -d, sub: 0, nik: 0, done: o.doneDate || null });
-      toast(tipSplit(E.pays, -d));
+      toast(tipSplit(E.pays, -d, p=>!savedLegacyOrderPay(E,p)));
       paintEditor(); return;
     }
     const Sx = ui.sale, d = -nochAmount('sa'); if (!(d < -0.004)) return;
@@ -7279,8 +7536,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     paintSale();
   }
   /* сдачу, оставленную с наличной оплаты, выделяем в отдельную оплату «без чека»: чек пробит на сумму наряда, налог — только с неё */
-  function tipSplit(pays, n) {
-    const cands = pays.filter(p => p.app && !p.refund && p.type === 'Наличные' && (+p.amount || 0) > n + 0.001);
+  function tipSplit(pays, n, eligible = () => true) {
+    const cands = pays.filter(p => eligible(p) && !savedPostedPay(p) && p.app && !p.refund && p.type === 'Наличные' && (+p.amount || 0) > n + 0.001);
     const p = cands.filter(x => x.receipt === true).pop() || cands.pop();
     if (!p) return 'Добавлена строка «Сдача» — это доход СТО';
     p.amount = r2(p.amount - n);
@@ -7325,6 +7582,9 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       <button class="x sm" data-act="sp-del" data-i="${i}" aria-label="Удалить запчасть">×</button></div>`;
   }
   function paintSale(top) {
+    return formRead(()=>{ paintSaleRaw(top); formButtons(); });
+  }
+  function paintSaleRaw(top) {
     const host = $('#saleEd'), Sx = ui.sale;
     if (Sx) try { saRndSync(); } catch (er) { console.warn(er); }
     if (!Sx) { host.hidden = true; host.innerHTML = ''; if (!ui.editor) { document.body.classList.remove('locked'); if (draftLast) draftClear(); } return; }
@@ -7333,8 +7593,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const fromStock = saleIsFromStock(Sx.rows), t = saleTotals(), own = isOwn(Sx.client), sups = [...new Set([...(D.cfg.suppliers || []), 'Склад'])];
     host.hidden = false; document.body.classList.add('locked');
     setHTML(host, `<div class="sheet" role="dialog" aria-modal="true" aria-label="Продажа запчастей">
-      <header class="sheet-head"><button class="btn ghost" data-act="sale-close">Закрыть</button><h2>${fromStock ? 'Продажа со склада' : 'Продажа без наряда'}</h2>${eyeBtn()}<button class="btn primary" data-act="sale-save">Сохранить</button></header>
-      <div class="sheet-body">
+      <header class="sheet-head"><button class="btn ghost" data-act="sale-close">Закрыть</button><h2>${fromStock ? 'Продажа со склада' : 'Продажа без наряда'}</h2>${eyeBtn()}${formUndoHTML}<button class="btn primary" data-act="sale-save">Сохранить</button></header>
+      ${formStateHTML}<div class="sheet-body">
         ${Sx.err ? `<div class="note bad">${esc(Sx.err)}</div>` : ''}${(() => { const m = (Sx.origRows || []).map(p => S.partPeriod(p, X)).find(x => x && x !== 'work' && isLockedM(x)); return m ? `<div class="note">🔒 <span><b>${esc(S.monthLabel(m))} закрыт</b> — продажа только для просмотра. Принять оплату долга сегодняшним днём можно.</span></div>` : ''; })()}
         <section class="block"><div class="grid g4">
           <label class="f span2">Кому<input id="sa-client" list="dl-clients" value="${esc((Sx.client + (Sx.note ? ' ' + Sx.note : '')).trim())}" data-sa="client" autocomplete="off" placeholder="Клиент, Антон или Глеб"></label>
@@ -7352,7 +7612,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
           ${own ? `<label class="f chk"><input type="checkbox" id="sa-personal" data-sa="personal" ${Sx.personal ? 'checked' : ''}> Списать ${rub(t.sum)} с доли ${esc(Sx.client)} (как в Excel: минус, безнал, «${esc(Sx.client)}»)</label>
             ${!Sx.personal && Sx.legacyPaid ? `<label class="f" style="max-width:260px">Оплачено раньше, ₽<input id="sa-legacy" value="${esc(nv(Sx.legacyPaid))}" data-sa="legacyPaid" inputmode="decimal"></label>` : ''}` : `
             ${Sx.legacyPaid ? `<label class="f" style="max-width:260px">Оплачено раньше, ₽<input id="sa-legacy" value="${esc(nv(Sx.legacyPaid))}" data-sa="legacyPaid" inputmode="decimal"></label>` : ''}
-            <div class="lines">${paymentTimeline(Sx.pays,'sale',Sx.id,(p, i) => `<div class="line pay">
+            <div class="lines">${paymentTimeline(Sx.pays,'sale',Sx.id,(p, i) => savedPostedPay(p) ? postedPayHTML(Sx,p,i,'sale') : `<div class="line pay">
               <label class="f">Дата<input id="sy-d-${i}" type="date" value="${esc(p.date)}" data-sy="${i}" data-k="date"></label>
               <label class="f num">Сумма, ₽<input id="sy-a-${i}" value="${esc(nv(p.amount))}" data-sy="${i}" data-k="amount" inputmode="decimal"></label>
               <label class="f">Как платил<select id="sy-t-${i}" data-sy="${i}" data-k="kind">${payKinds(false, p).map(k => `<option value="${k.k}"${payKind(p) === k.k ? ' selected' : ''}>${k.label}</option>`).join('')}</select></label>
@@ -7421,6 +7681,10 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }
     if (el.dataset.sy != null) {
       const p = Sx.pays[+el.dataset.sy], k = el.dataset.k;
+      if (!p) return;
+      if (savedPostedPay(p) && k!=='paymentMemo' &&
+          !(k==='kind' && !p.refund && PAY_KINDS.some(x=>x.k===el.value && closedPayTypes.includes(x.type))))
+        {toast(postedPayMessage);return;}
       if (k === 'paymentMemo') {
         if (canEditSalePayMemo(Sx,p)) setPayMemo(p,el.value);
         return;
@@ -7460,8 +7724,9 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     return true;
   }
   function saveSale() {
+    if(!calcReadyToSave('sa'))return;
     if (saveSalePaymentMemosOnly(ui.sale)) return;
-    if (ui.sale && !calcAutoCommit('sa')) return;
+
     if (ui.sale) ui.sale.rows.forEach(p => { delete p.qtyNew; });
     ui.stash = { sale: ui.sale };
     const Sx = ui.sale;
@@ -7476,7 +7741,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const link = Sx.link || uid('k');
     const oldIds = new Set(Sx.origRows.map(p => p.id));
     D.parts = D.parts.filter(p => !oldIds.has(p.id));
-    D.pays = D.pays.filter(p => !(Sx.link && p.link === Sx.link));
+    const shownIds=new Set((Sx.openedState ? JSON.parse(Sx.openedState)[6] : Sx.pays).map(y=>y.id));
+    D.pays = D.pays.filter(p => !(Sx.link && p.link === Sx.link) || postedPay(p) && !shownIds.has(p.id));
     const changedRows = JSON.stringify(rows.map(p => [p.id, p.sup, p.art, p.name, p.cost, p.qty, p.price, p.sum, p.no, p.ret, p.retDone])) !== JSON.stringify(Sx.origRows.map(p => [p.id, p.sup, p.art, p.name, p.cost, p.qty, p.price, p.sum, p.no, p.ret, p.retDone]));
     const origPaid = r2(Sx.origRows.reduce((a, p) => a + (p.paid || 0), 0));
     const blk = hasManagedAdvance('sale',Sx.id) ? Sx.id : rows[0].id;
@@ -7498,6 +7764,55 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   }
 
   /* ----- Клиенты ----- */
+  function clientOrderUndated(o) { return awaitsVisit(o) && !visitDate(o); }
+  function clientOrderDue(o,t) { return S.clientOrderDebt(o,t,clientOrderUndated(o)); }
+  function clientDebtSummary(cid,orders,sales) {
+    const balances=orders.map(o=>{
+      const t=S.orderTotals(o,X);
+      return {ref:{kind:'order',id:o.id},due:clientOrderDue(o,t),surplus:t.debt<0,credit:t.debt<0 && !legacyResidualHidden(o,t)?-t.debt:0};
+    });
+    const salesRows=sales.map(g=>({ref:{kind:'sale',id:g.id},due:g.debt>5?g.debt:0,surplus:g.debt<0,credit:Math.max(0,-g.debt)}));
+    const cents=n=>Math.round(n*100);
+    const sumDue=rows=>rows.reduce((n,r)=>n+cents(r.due),0);
+    const od=sumDue(balances),sd=sumDue(salesRows),all=[...balances,...salesRows];
+    const credit=r2(all.reduce((n,r)=>n+r.credit,0));
+    let usable=0,free=0;
+    if (od+sd>0 && all.some(r=>r.surplus) && !isLockedM(NOW_M())) {
+      const seen=new Set();
+      for (const r of all) {
+        if ((!r.surplus && !r.due) || seen.has(advanceKey(r.ref))) continue;
+        seen.add(advanceKey(r.ref));
+        const ep=advanceEndpoint(D,X,r.ref);
+        if (!ep?.exact || ep.cid!==cid) continue;
+        if (ep.debt<0) free+=cents(advanceFree(ep,X));
+        // Cap by this card's displayed debt: the transfer menu can also see estimated work.
+        if (!ep.closed && ep.debt>0) usable+=cents(Math.min(r.due,ep.debt));
+      }
+    }
+    let off=Math.min(free,usable);
+    // If even a manual transfer would currently be blocked by inconsistent financial links, keep the full debt.
+    if (off>0 && (X._clientAdvanceGuard ??= invalidOrderBalance(D))) off=0;
+    return {od:od/100,sd:sd/100,credit,debt:(od+sd-off)/100,offset:off/100};
+  }
+  function clientDebtBadge({od,sd,debt,offset}) {
+    const row=(label,value,cls='')=>`<span class="rl ${cls}"><span>${label}</span><b>${value}</b></span>`;
+    return `<span class="cl-debt-detail ${debt?'neg':'muted'} small"><span data-client-total-debt tabindex="0" aria-describedby="cl-debt-tip">Долг всего: <b>${rub(debt)}</b></span>
+      <span class="round-list cl-debt-tip" id="cl-debt-tip" role="tooltip"><strong>Из чего складывается долг</strong>
+        ${row('По нарядам',rub(od))}${row('Покупки без наряда',rub(sd))}
+        ${offset ? row('Доступно к зачёту','−' + rub(offset)) : ''}
+        ${row('Осталось к оплате',rub(debt),'cl-debt-result')}
+        ${offset ? '<span class="muted small">Аванс учтён в расчёте, но не перенесён.</span>' : ''}
+      </span></span>`;
+  }
+  function clientOrderAmounts(o,t) {
+    const due=clientOrderDue(o,t), undated=clientOrderUndated(o);
+    const status=!o.doneDate && (!due || undated) ? (o.completedDate ? '<span class="pill st-done">Выполнен</span>' :
+      awaitsVisit(o) ? '<span class="pill st-sched">' + visitLabel(o) + '</span>' :
+      inSched(o) ? '<span class="pill st-sched">запись</span>' : '<span class="pill st-work">в работе</span>') : '';
+    const balance=due ? `<span class="cl-balance-line neg small">${undated?'Долг за запчасти':'Долг'} <span>${rub(due)}</span></span>` :
+      t.debt < 0 && !legacyResidualHidden(o,t) ? `<span class="cl-balance-line pos small">Переплата <span>${rub(-t.debt)}</span></span>` : '';
+    return `<span class="cl-amount-main"><b>${rub(t.total)}</b>${status}</span>${balance}`;
+  }
   function viewClients() {
     if (ui.cdraft) return viewClientCard();
     const q = low(ui.cq || '');
@@ -7505,10 +7820,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const list = D.clients.map(p => {
       const st = X.cstat[p.id];
       const hay = low([p.name, p.nick, p.phone, String(p.phone || '').replace(/\D/g, ''), ...p.cars.map(c => c.car + ' ' + c.plate + ' ' + c.vin)].join(' '));
-      let od = 0, credit = 0; st.orders.forEach(o => { const t = S.orderTotals(o, X); if ((o.completedDate || o.doneDate) && t.debt > 0) od += t.debt; if (t.debt < 0 && !legacyResidualHidden(o,t)) credit -= t.debt; });
-      const sd = (X.salesByPerson[p.id] || []).reduce((a, g) => a + (g.debt > 5 ? g.debt : 0), 0);
-      for (const sale of X.salesByPerson[p.id] || []) if (sale.debt < 0) credit -= sale.debt;
-      return { p, st, hay, credit: r2(credit), od: r2(od), sd: r2(sd), debt: r2(od + sd) };
+      return {p,st,hay,...clientDebtSummary(p.id,st.orders,X.salesByPerson[p.id] || [])};
     }).filter(r => qVars(q).some(qq => qq.split(' ').filter(Boolean).every(t => r.hay.includes(t))));
     const nDebt = list.filter(r => r.debt > 0).length;
     const shown = ui.clCredit ? list.filter(r => r.credit > 0).sort((a,b) => b.credit - a.credit) : ui.clDebt ? list.filter(r => r.debt > 0).sort((a, b) => b.debt - a.debt) : list.sort((a, b) => (b.st.last || '').localeCompare(a.st.last || ''));
@@ -7516,25 +7828,25 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     return `<div class="toolbar"><input id="cq" class="search" type="search" placeholder="Поиск: имя, прозвище, машина, номер, VIN, телефон" value="${esc(ui.cq || '')}" data-act="cl-search" autocomplete="off"><button class="btn primary" data-act="cl-new">+ Клиент</button></div>
       <div class="toolbar"><label class="chk-line"><input type="checkbox" data-cldebt="1" ${ui.clDebt ? 'checked' : ''}> С долгом <span class="muted">(${nDebt})</span></label><label class="chk-line"><input type="checkbox" data-clcredit="1" ${ui.clCredit ? 'checked' : ''}> С переплатой <span class="muted">(${list.filter(r => r.credit > 0).length})</span></label>${ui.clDebt ? `<span class="muted small">всего должны: <b class="neg">${rub(shown.reduce((a, r) => a + r.debt, 0))}</b></span>` : ''}</div>
       <p class="muted small">Клиентов: ${fmt(shown.length)}. Клиент — это человек (имя + прозвище), у него может быть несколько машин.</p>
-      <ul class="clients">${shown.slice(0, lim).map(({ p, st, od, sd, credit }) => {
-        const debt = od + sd, dtip = [od > 5 ? 'наряды ' + rub(od) : '', sd > 5 ? 'покупки без наряда ' + rub(sd) : ''].filter(Boolean).join(', ');
+      <ul class="clients">${shown.slice(0, lim).map(({ p, st, od, sd, credit, debt, offset }) => {
+        const dtip = offset ? '' : [od > 0 ? 'наряды ' + rub(od) : '', sd > 5 ? 'покупки без наряда ' + rub(sd) : ''].filter(Boolean).join(', ');
         const open = ui.openRows.has(p.id);
         return `<li class="${open ? 'is-open' : ''}"><div class="client" role="button" tabindex="0" aria-expanded="${open}" data-act="toggle-row" data-id="${esc(p.id)}">
           <span class="arr" aria-hidden="true">${open ? '▾' : '▸'}</span>
           <span class="c-name"><b>${esc(p.name)}</b>${p.nick ? ' <span class="nick">' + esc(p.nick) + '</span>' : ''}${p.phone ? '<span class="muted small">' + esc(p.phone) + '</span>' : ''}</span>
           <span class="c-cars">${p.cars.map(c => `<span class="car-chip">${esc(c.car || 'без названия')}${c.plate ? ' ' + plate(c.plate) : ''}</span>`).join('') || '<span class="muted small">машин нет</span>'}</span>
-          <span class="c-meta muted small">нарядов ${st.count}${credit ? ` · <span class="pos">переплата ${rub(credit)}</span>` : ''}${st.last ? ' · был ' + dshort(st.last) : ''}${debt > 5 ? ` · <span class="neg" title="${esc(dtip)}">долг ${rub(debt)}</span>${ui.clDebt ? ` <span class="muted">(${esc(dtip)})</span>` : ''}` : ''}</span>
+          <span class="c-meta muted small"><span>нарядов ${st.count}${st.last ? ' · был ' + dshort(st.last) : ''}</span>${credit || debt ? `<span class="cl-client-balances">${debt > 0 ? `<span class="neg" title="${esc(dtip)}">Долг ${rub(debt)}</span>` : ''}${credit ? `<span class="pos">Переплата ${rub(credit)}</span>` : ''}${ui.clDebt && dtip ? `<span class="muted">(${esc(dtip)})</span>` : ''}</span>` : ''}</span>
         </div>${open ? clientDetail(p, st) : ''}</li>`;
       }).join('')}</ul>
       ${shown.length > lim ? `<button class="btn wide" data-act="cl-more">Показать ещё (${shown.length - lim})</button>` : ''}`;
   }
   function clientDetail(p, st) {
     const orders = st.orders.slice().sort((a, b) => (b.start || b.doneDate || '').localeCompare(a.start || a.doneDate || '')).slice(0, 6);
-    return `<div class="detail">
+    return `<div class="detail cl-client-detail">
       <div class="d-col"><h4>Машины</h4>${p.cars.length ? `<table class="dt"><tbody>${p.cars.map(c => `<tr><td>${esc(c.car || 'без названия')}</td><td>${c.plate ? plate(c.plate) : ''}</td><td class="mono small">${esc(c.vin)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small">Машин нет.</p>'}
         ${p.phone ? `<p class="small">Телефон: <b>${esc(p.phone)}</b></p>` : ''}</div>
-      <div class="d-col"><h4>Последние наряды${st.count > 6 ? ` <span class="muted">(6 из ${st.count})</span>` : ''}</h4>${orders.length ? `<table class="dt"><tbody>${orders.map(o => { const t = S.orderTotals(o, X); const car = p.cars.find(c => c.id === o.carId);
-        return `<tr><td class="nowrap">${receiptNumber(o, numTxt(o))}</td><td class="nowrap">${dshort(o.start || o.doneDate)}</td><td>${esc(car ? car.car : o.car)}</td><td class="r nowrap muted">${o.mileage ? fmt(o.mileage) + '\u00a0км' : ''}</td><td class="r nowrap"><b>${rub(t.total)}</b>${(o.completedDate || o.doneDate) && t.debt > 0 ? ` <span class="neg small">долг ${rub(t.debt)}</span>` : !o.doneDate ? ' ' + (o.completedDate ? '<span class="pill st-done">Выполнен</span>' : awaitsVisit(o) ? '<span class="pill st-sched">' + visitLabel(o) + '</span>' : inSched(o) ? '<span class="pill st-sched">запись</span>' : '<span class="pill st-work">в работе</span>') : ''}</td></tr>`; }).join('')}</tbody></table>` : '<p class="muted small">Нарядов нет.</p>'}</div>
+      <div class="d-col cl-recent"><h4>Последние наряды${st.count > 6 ? ` <span class="muted">(6 из ${st.count})</span>` : ''}</h4>${orders.length ? `<table class="dt cl-recent-table"><colgroup><col class="cl-recent-ref"><col><col class="cl-recent-amount"></colgroup><tbody>${orders.map(o => { const t = S.orderTotals(o, X); const car = p.cars.find(c => c.id === o.carId);
+        return `<tr><td>${receiptNumber(o, numTxt(o))}${o.start || o.doneDate ? `<small class="muted cl-line-meta">${dshort(o.start || o.doneDate)}</small>` : ''}</td><td>${esc(car ? car.car : o.car)}${o.mileage ? `<small class="muted cl-line-meta">${fmt(o.mileage)}&nbsp;км</small>` : ''}</td><td class="r">${clientOrderAmounts(o,t)}</td></tr>`; }).join('')}</tbody></table>` : '<p class="muted small">Нарядов нет.</p>'}</div>
       <div class="d-actions"><button class="btn small primary" data-act="cl-open" data-id="${esc(p.id)}">Открыть карточку</button></div>
     </div>`;
   }
@@ -7553,15 +7865,527 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     return JSON.stringify([sale.client, sale.note, sale.cid || null, sale.car, sale.date,
       sale.rows, sale.pays, sale.rc, sale.personal, sale.supHow, sale.legacyPaid]);
   }
+  // Only for the lifetime of a synchronous editor action. Timers, file writes
+  // and the cloud always see the committed D. Existing save validators run
+  // against the candidate, then run again at the actual commit boundary.
+  let formTx=null, formScope=null, formCommit=false, formEvent=false;
+  const rawForm=()=>ui.editor || ui.sale;
+  const formHost=()=>ui.editor?'editor':'saleEd';
+  const formBody=()=>document.getElementById(formHost())?.querySelector('.sheet-body');
+  function formStart() {
+    if (formScope || formCommit || !rawForm()) return;
+    formTx={form:rawForm(), base:snap(), shadow:null, steps:[], field:null, label:'',
+      month:NOW_M(), proposal:null, asks:null, type:ui.editor?'editor':'sale'};
+  }
+  function formActive() {
+    return formTx && rawForm() && (formScope || formTx.form===rawForm()) ? formTx : null;
+  }
+  const calcHasInput=f=>!!String(f?.calc?.given ?? '').trim();
+  function formChanged() {
+    const t=formActive(), f=rawForm();
+    return !!(t?.shadow || t?.proposal || (ui.editor ? editorDirty(f) : f && saleState(f)!==f.openedState) ||
+      calcHasInput(f));
+  }
+  function formMark(f=rawForm()) {
+    if(!f)return '';
+    return ui.editor ? JSON.stringify([editorState(f),f.calc,f.customerPartDraft,f.detached,f.detachedPays,f.startDateIncomplete]) :
+      JSON.stringify([saleState(f),f.calc]);
+  }
+  function formRead(fn) {
+    const t=formActive();
+    if(formScope || formCommit || !t?.shadow)return fn();
+    const real=D, index=X, w=dirty;
+    formScope={read:true};
+    try {
+      D=JSON.parse(t.shadow); D.log=clone(real.log); reindex();
+      return fn();
+    } finally { D=real; X=index; dirty=w; formScope=null; }
+  }
+  function formEventRun(fn) {
+    const old=formEvent;formEvent=true;
+    try{return fn();}finally{formEvent=old;}
+  }
+  function formButtons() {
+    const t=formActive(), f=rawForm();
+    if(!t || !f)return;
+    const host=document.getElementById(formHost());
+    const b=host?.querySelector('[data-act=form-undo]'), save=host?.querySelector('[data-act='+ (ui.editor?'save-order':'sale-save') +']');
+    if(b)b.disabled=!t.steps.length || isRO();
+    if(save && !isRO() && (t.shadow || t.proposal))save.disabled=false;
+    const state=host?.querySelector('[data-form-state]');
+    if(state) {
+      state.hidden=!formChanged();
+      state.textContent=t.proposal?'Удаление подготовлено. Нажми «Сохранить» для удаления.':t.shadow && t.label?t.label+' · не сохранено':'Есть несохранённые изменения';
+    }
+    const body=formBody();
+    if(body)body.inert=!!t.proposal;
+  }
+  const formStateHTML='<p class="note small" data-form-state hidden aria-live="polite"></p>';
+  const formUndoHTML='<button type="button" class="btn ghost" data-act="form-undo" title="Отменить последнее изменение в черновике" aria-label="Отменить последнее изменение в черновике" disabled>↶</button>';
+  function formStep(t, shot, field) {
+    if(field && t.field===field)return;
+    t.steps.push(shot);
+    if(t.steps.length>40)t.steps.shift();
+    t.field=field || null;
+  }
+  function formShot(t) {
+    return {f:clone(rawForm()), mark:formMark(), shadow:t.shadow, label:t.label, proposal:t.proposal, asks:t.asks};
+  }
+  function formInput(el,fn) {
+    const t=formActive();
+    if(!t || formScope || formCommit)return fn();
+    const s=formShot(t);
+    const field=el.tagName==='SELECT' || ['checkbox','radio','date'].includes(el.type) ? null : el.id || Object.entries(el.dataset).map(([k,v])=>k+':'+v).join('/') || el.name || null;
+    const out=formEventRun(()=>formRead(fn));
+    if(s.mark!==formMark())formStep(t,s,field);
+    formButtons();
+    return out;
+  }
+  function formUndo() {
+    const t=formActive();
+    if(!t?.steps.length || isRO())return;
+    const s=t.steps.pop();
+    if(s.undoCalcPayment && s.f.calc)s.f.calc.given='';
+    if(s.f.catalogAdd?.row) s.f.catalogAdd.row=s.f.order.works.find(w=>w.id===s.f.catalogAdd.row.id) || s.f.catalogAdd.row;
+    ui[t.type]=s.f; t.form=s.f; t.shadow=s.shadow; t.label=s.label; t.proposal=s.proposal; t.asks=s.asks; t.field=null;
+    if (ui.editor) paintEditor(); else paintSale();
+    formButtons();
+    toast('Последнее изменение черновика отменено');
+  }
+  function formSandbox(t,fn,final=false) {
+    if (formScope || formCommit) return fn();
+    const real=D, index=X, previous=hist.cur, w=dirty, asks=ui.wtAsk, cdraft=ui.cdraft;
+    const s=formShot(t), scope={accepted:false,bad:false,label:t.label};
+    formScope=scope;
+    let err='';
+    try {
+      D=JSON.parse(t.shadow || t.base); D.log=clone(real.log); reindex();
+      hist.cur=snap();
+      if(t.asks)ui.wtAsk=clone(t.asks);
+      fn();
+      scope.asks=ui.wtAsk;
+      if(scope.accepted && !scope.bad) scope.result=snap();
+      err=rawForm()?.err || '';
+    } catch(e) { scope.bad=true; err='Действие не подготовлено. Черновик сохранён без этой правки.'; console.warn(e); }
+    finally {
+      D=real; X=index; dirty=w; hist.cur=previous; formScope=null;
+      ui.stash=null; ui.wtAsk=asks; ui.cdraft=cdraft;
+    }
+    if(!scope.bad && scope.accepted && !final) {
+      t.shadow=scope.result===t.base?null:scope.result;
+      t.label=scope.label; t.asks=scope.asks;
+    } else if (scope.bad || final && !scope.accepted || !rawForm()) {
+      ui[t.type]=s.f;
+      if(s.f.catalogAdd?.row) s.f.catalogAdd.row=s.f.order.works.find(w=>w.id===s.f.catalogAdd.row.id) || s.f.catalogAdd.row;
+      if(err) s.f.err=err;
+    }
+    t.form=rawForm();
+    if(!final && !scope.bad && (s.mark!==formMark() || s.shadow!==t.shadow))formStep(t,s,null);
+    return scope;
+  }
+  function formStage(fn) {
+    const t=formActive();
+    if(!t || formScope || formCommit)return fn();
+    if(t.proposal)return;
+    if (snap()!==t.base) { toast('База изменилась. Черновик не записан; не закрывай его без проверки.'); return; }
+    const scope=formSandbox(t,fn);
+    if(ui.editor)paintEditor();else if(ui.sale)paintSale();
+    formButtons();
+    if(scope.accepted && !scope.bad)draftTick();
+    if(scope.accepted && !scope.bad)toast(scope.label+' · черновик. Нажми «Сохранить».');
+    else if(scope.bad && rawForm()?.err)toast(rawForm().err);
+  }
+  function boundFormStage(fn) {
+    const bound=formActive();
+    return e=>{
+      if(!bound)return fn(e);
+      e.preventDefault();
+      if(bound!==formActive()){e.preventDefault();toast('Карточка уже изменилась. Открой действие заново.');return;}
+      formStage(()=>fn(e));
+    };
+  }
+  function formDelete() {
+    const t=formActive();
+    if(!t || t.proposal || isRO())return;
+    if((ui.editor ? D.pays.filter(p=>p.order!=null && p.order===ui.editor.orig.num) :
+        D.pays.filter(p=>ui.sale.link && p.link===ui.sale.link)).some(p=>postedPay(p) || isSavedCustomerPay(p,customerPaySources(D)))){
+      toast(postedPayMessage);return;
+    }
+    formStep(t,formShot(t),null); t.proposal='delete'; t.form.confirmDelete=false;
+    if(ui.editor)paintEditor();else paintSale();
+    formButtons();
+  }
+  function commitForm(close=false,client=null) {
+    const t=formActive(), f=rawForm();
+    if(!t || !f || isRO())return false;
+    if(!t.proposal && !calcReadyToSave(ui.editor?'ed':'sa'))return false;
+    if (t.base!==snap() || t.month!==NOW_M() || ui.conflict || (cloud && (cl.deferred || cl.recoveryConflict || cl.recoveryStale))) {
+      toast('База или месяц изменились. Ничего не записано. Черновик не сброшен.'); return false;
+    }
+    const scroll=formBody()?.scrollTop || 0, order=ui.editor?.order?.id;
+    const sale=ui.sale?.id, saleHead=ui.sale?.rows?.find(p=>(p.name || '').trim() || p.art || p.sum)?.id;
+    let candidate=t.shadow, label=t.label, asks=t.asks, pending=ui.editor?editorDirty(f):saleState(f)!==f.openedState;
+    const original=formShot(t);
+    if(t.proposal || pending || ui.editor?.isNew || (ui.sale && !ui.sale.id) || numIn(String(f.calc?.given || ''))>0) {
+      const result=formSandbox(t,()=>{
+        if(t.proposal==='delete') {
+          if(ui.editor)deleteOrder();else deleteSaleFromForm();
+        } else if(ui.editor) saveOrder(null,true);
+        else saveSale();
+      },true);
+      if(!result.accepted || result.bad) {
+        if(ui.editor)paintEditor();else if(ui.sale)paintSale();
+        formButtons(); return false;
+      }
+      candidate=result.result; label=result.label || label; asks=result.asks;
+    }
+    if(!candidate || candidate===t.base) {
+      if(close){ui[t.type]=null;formTx=null;draftClear();render();paintSale();}
+      if(client)goClient(client);
+      return true;
+    }
+    const real=D, idx=X, uncommitted=clone(original.f), priorDirty=dirty;
+    const labelAll=label && !(pending && t.shadow) ? label : order?'Наряд: сохранены изменения':'Продажа: сохранены изменения';
+    formCommit=true;
+    let ok=false;
+    try {
+      const next=JSON.parse(candidate); next.log=clone(real.log);
+      const issue=advanceImmutable(real,next) || protectedPastReturns(real,next) || lockedOrderChange(real,next) || invalidOrderBalance(next);
+      if(issue){toast(issue);return false;}
+      D=next; X=idx; ui[t.type]=null; ui.stash=null;
+      ok=changed(labelAll)!==false;
+    } catch(e) { console.warn(e); toast('Сохранить не удалось. Черновик не сброшен.'); }
+    finally {
+      formCommit=false;
+      if(!ok){D=real; X=idx; dirty=priorDirty; ui[t.type]=uncommitted; t.form=uncommitted; render(); paintSale();}
+    }
+    if(!ok)return false;
+    draftClear(); formTx=null;
+    if(asks)ui.wtAsk=asks;
+    if(ui.cdraft?.id && X.clientById[ui.cdraft.id])ui.cdraft=clone(X.clientById[ui.cdraft.id]);
+    if(client)goClient(client);
+    else if(!close && !t.proposal){
+      if(order && X.ordersById[order])openOrder(order);
+      else if(!order && (X.sales.some(x=>x.id===sale) || X.sales.some(x=>x.id===saleHead)))openSale(X.sales.some(x=>x.id===sale)?sale:saleHead);
+      const b=formBody(); if(b)b.scrollTop=scroll;
+    }
+    render(); paintSale();
+    return true;
+  }
+  function deleteSaleFromForm() {
+    const s=ui.sale;
+    if(!s?.id || !s.origRows.length)return;
+    const ids=new Set(s.origRows.map(p=>p.id));
+    if(D.parts.filter(p=>ids.has(p.id)).some(p=>!s.origRows.some(q=>sameCloudData(p,q))))return;
+    ui.stash={sale:s};
+    D.parts=D.parts.filter(p=>!ids.has(p.id));
+    if(s.link)D.pays=D.pays.filter(p=>p.link!==s.link);
+    ui.sale=null;paintSale();changed('Продажа удалена');
+  }
+  function formDelta(a,b) {
+    const keys=new Set(), sections=['orders','parts','pays','clients','stock','schedule','workTypes','creditTransfers','creditSettlements','returnOutcomes'];
+    const numbers=new Map([...a.orders,...b.orders].filter(o=>o.num!=null).map(o=>[String(o.num),o.id]));
+    const owners=new Map([...a.parts,...b.parts].map(p=>[String(p.id),p]));
+    const refs=(k,r)=>{
+      if(!r)return;
+      if(r.id!=null)keys.add(k+':'+r.id);
+      if(k==='orders')keys.add('owner:'+r.id);
+      if(r.oid!=null)keys.add('owner:'+r.oid);
+      if(r.order!=null && numbers.has(String(r.order)))keys.add('owner:'+numbers.get(String(r.order)));
+      if(r.saleId!=null)keys.add('sale:'+r.saleId);
+      if(r.blk!=null)keys.add('sale:'+r.blk);
+      if(r.link)keys.add('link:'+r.link);
+      if(k==='stock' || k==='parts' && low(r.sup)==='склад')if(r.art)keys.add('stock-art:'+low(r.art));
+      if(k==='returnOutcomes' && r.sourceId)refs('parts',owners.get(String(r.sourceId)));
+      if(k==='creditTransfers')for(const side of ['from','to']){
+        const end=advanceRef(r,side);
+        if(end)keys.add((end.kind==='order'?'owner:':'sale:')+end.id);
+      }
+    };
+    for(const k of sections){
+      const x=new Map((a[k]||[]).map(r=>[r.id,r])), y=new Map((b[k]||[]).map(r=>[r.id,r]));
+      for(const id of new Set([...x.keys(),...y.keys()])){
+        const old=x.get(id), next=y.get(id);
+        if(sameCloudData(old,next))continue;
+        refs(k,old);refs(k,next);
+      }
+    }
+    for(const k of new Set([...Object.keys(a.cfg || {}),...Object.keys(b.cfg || {})]))
+      if(!sameCloudData(a.cfg?.[k],b.cfg?.[k]))keys.add('cfg:'+k);
+    return keys;
+  }
+  function formMergeProblem(base,a,b) {
+    const known=new Set((base.log || []).map(x=>x.id));
+    const present=d=>new Set((d.log || []).map(x=>x.id));
+    const touched=(mine,other)=>{
+      const marks=(mine.log || []).some(x=>x.formPackage && !known.has(x.id));
+      const undo=(base.log || []).at(-1)?.formPackage && !present(mine).has(base.log.at(-1).id);
+      if(!marks && !undo)return false;
+      const m=formDelta(base,mine), o=formDelta(base,other);
+      // Reindex initializes these specific values independently on each
+      // device when a shared copy predates them. Identical initialization
+      // is not a second user edit; actual data differences still conflict.
+      const initOnly=new Set(['cfg:oilAddInit','cfg:vznosBefore','cfg:rndInit','cfg:oilRule2']);
+      for(const k of m)if(o.has(k)){
+        const key=k.slice(4);
+        if(initOnly.has(k) && base.cfg?.[key]==null && mine.cfg?.[key]!=null &&
+           sameCloudData(mine.cfg[key],other.cfg?.[key]))continue;
+        return true;
+      }
+      return false;
+    };
+    return touched(a,b)||touched(b,a)?'Один наряд, продажа или связанные записи изменились на двух устройствах. Ни одна правка не отправлена поверх другой.':'';
+  }
+  // A receipt marked in a draft may not have been issued outside the app.
+  // The exception only reverses an isolated, last saved client payment.
+  let explicitReceiptUndo=null;
+  function oneUnissuedReceipt(earlier,later) {
+    if(!earlier || !later)return null;
+    const known=new Map((earlier.pays || []).map(p=>[p.id,p]));
+    const all=later.pays || [], added=all.filter(p=>!known.has(p.id));
+    if(added.length!==1 || all.length!==known.size+1 || new Set(all.map(p=>p.id)).size!==all.length)return null;
+    const pay=added[0];
+    if(!pay.id || !pay.app || pay.receipt!==true || pay.refund || pay.supPay || pay.to || pay.tr || pay.trFrom || pay.oid ||
+       pay.lateOrderPayment || pay.closedCreditRefund || pay.close || pay.paymentRounding ||
+       !(pay.amount>0) || !Number.isFinite(pay.amount) || r2(pay.amount)!==pay.amount || !closedPayTypes.includes(pay.type) ||
+       ![earlier,later].every(d=>closedWorkMonthOpen(pay.date,d)))return null;
+    if(all.some(p=>p.id!==pay.id && !sameCloudData(p,known.get(p.id))))return null;
+    const rest=d=>{const {log,orders,parts,pays,...r}=d;return r;};
+    if(!sameCloudData(rest(earlier),rest(later)))return null;
+    const keyed=(a,b,adapt=(x)=>x)=>{
+      const map=new Map(a.map(r=>[r.id,r]));
+      return map.size===a.length && b.length===a.length && new Set(b.map(r=>r.id)).size===b.length &&
+        b.every(r=>map.has(r.id) && sameCloudData(adapt(map.get(r.id)),adapt(r)));
+    };
+    if(pay.order!=null){
+      const o=later.orders.filter(o=>String(o.num)===String(pay.order));
+      if(o.length!==1 || o[0].doneDate || o[0].finalized || pay.link)return null;
+      const owner=o[0];
+      if([earlier,later].some(d=>activeAdvanceRows(d).some(r=>['from','to'].some(k=>advanceSame(advanceRef(r,k),{kind:'order',id:owner.id})))))return null;
+      const adapt=x=>{
+        if(x.id!==owner.id)return x;
+        const {rc,preliminaryNum,reservedDoc,edited,...value}=x;
+        return {...value,note:value.note || '',carId:value.carId ?? null};
+      };
+      if(!keyed(earlier.orders,later.orders,adapt) || !keyed(earlier.parts,later.parts))return null;
+    } else {
+      if(!pay.link || !keyed(earlier.orders,later.orders))return null;
+      const owned=earlier.parts.filter(p=>p.link===pay.link);
+      if(!owned.length || owned.some(p=>p.order!=null || !p.client || low(p.client).startsWith('сто') || isOwn(p.client)))return null;
+      const sale=owned[0].blk || owned[0].id;
+      if([earlier,later].some(d=>activeAdvanceRows(d).some(r=>['from','to'].some(k=>advanceSame(advanceRef(r,k),{kind:'sale',id:sale})))))return null;
+      const adjust=x=>{
+        if(x.link!==pay.link)return x;
+        const {paid,edited,...value}=x;
+        return {...value,note:value.note || '',car:value.car || ''};
+      };
+      if(!keyed(earlier.parts,later.parts,adjust))return null;
+      const total=d=>r2(d.parts.filter(p=>p.link===pay.link).reduce((sum,p)=>sum+(+p.paid||0),0));
+      if(r2(total(later)-total(earlier))!==pay.amount)return null;
+    }
+    return pay;
+  }
+  function allowedUnissuedSync(before,after) {
+    const last=before.log?.at(-1), log=after.log || [];
+    if(!last?.formPackage)return null;
+    const i=log.findLastIndex(e=>e.unissuedReceiptUndo?.reverts===last.id);
+    if(i<0 || before.log?.some(e=>e.id===log[i].id))return null;
+    const mark=log[i].unissuedReceiptUndo;
+    if(after.pays?.some(p=>p.id===mark.pay))return null;
+    let atCancellation=after;
+    if(i<log.length-1){
+      if(log.slice(i+1).some(e=>!e.rev))return null;
+      const real=D;
+      try {
+        D=clone(after);
+        for(let j=log.length-1;j>i;j--)logApplyRev(log[j].rev);
+        atCancellation=D;
+      } catch(e) { return null; }
+      finally {D=real;}
+    }
+    const pay=oneUnissuedReceipt(atCancellation,before);
+    return pay?.id===mark.pay ? pay.id : null;
+  }
+  function tryUnissuedReceiptUndo(dir,journal,e,next) {
+    if(dir!==-1 || journal || !e.formPackage || e.lid!==hist.freshLid || e.lid!==D.log.at(-1)?.id ||
+        snap()!==hist.cur || isRO() || saving || ui.conflict || (cloud && (cl.busy || cl.deferred || cl.recoveryConflict || cl.recoveryStale)))return false;
+    const pay=oneUnissuedReceipt(next,D);
+    if(!pay)return false;
+    if(formUndoProblem(D,next,null))return false;
+    if(!confirm(`Отменить запись об оплате ${rub(pay.amount)}?\nПодтверди только если кассовый чек ещё не пробит. Если чек пробит, даже если его не отдали клиенту, нажми «Отмена». AGservice не отменяет чек и не возвращает деньги.`))return true;
+    const previous=D, index=X, wasDirty=dirty;
+    explicitReceiptUndo={pay:pay.id,reverts:e.lid};
+    let kept=false;
+    try {
+      D=normalize(next);D.log=clone(previous.log);X=index;
+      kept=changed('Отменена запись об оплате: чек ещё не пробит')!==false;
+    } finally {
+      explicitReceiptUndo=null;
+      if(!kept){D=previous;X=index;dirty=wasDirty;render();}
+    }
+    if(kept)toast('Запись оплаты отменена. Теперь можно внести правильную сумму.');
+    return true;
+  }
+  function formExactAdvance(before,next) {
+    const prior=next.creditTransfers || [], rows=before.creditTransfers || [];
+    if(rows.length!==prior.length+1)return null;
+    const known=new Set(prior.map(x=>x.id)), gone=rows.filter(x=>!known.has(x.id));
+    if(gone.length!==1 || gone[0].version!==2 || gone[0].reverses)return null;
+    if(!sameCloudData(rows.filter(x=>x.id!==gone[0].id),prior) ||
+       !sameCloudData({...before,log:undefined,creditTransfers:undefined},{...next,log:undefined,creditTransfers:undefined}))return null;
+    return gone[0].id;
+  }
+  // All undo routes use the same constraint. Correcting a note or
+  // payment method does not change receipt identity or cash amount.
+  // Existing posted receipts/refunds are different from an unsaved draft row.
+  const postedPay = p => !!p && (p.refund || p.receipt===true);
+  function customerPaySources(data) {
+    const links=new Set();
+    for(const row of data.parts || [])if(row.link && row.order==null && row.client &&
+      !low(row.client).startsWith('сто') && !isOwn(row.client))links.add(row.link);
+    return links;
+  }
+  function isSavedCustomerPay(p,links) {
+    return !!p && !p.supPay && (+p.amount || 0)>0 && (p.order!=null || !!p.link && links.has(p.link));
+  }
+  function savedPostedPay(p) {
+    if(!p?.id)return false;
+    const old=D.pays.find(y=>y.id===p.id);
+    return postedPay(old) || isSavedCustomerPay(old,old?.link ? customerPaySources(D) : new Set());
+  }
+  const postedPayMessage='Сохранённую оплату или возврат нельзя удалять и менять по сумме или дате. Можно изменить примечание.';
+  const postedCore = p => [p.amount,p.date,p.receipt,!!p.refund,p.link || '',p.oid || '',p.to || '',
+    p.tr || '',p.trFrom || '',!!p.supPay,!!p.close,+p.paymentRounding||0,
+    !!p.closedCreditRefund,!!p.lateOrderPayment];
+  function postedPayMutationProblem(before,after, protectNonReceipt=false, unissued=null) {
+    const links=protectNonReceipt ? customerPaySources(before) : null;
+    const locked=(before.pays || []).filter(p=>postedPay(p) || links && isSavedCustomerPay(p,links));
+    if(!locked.length)return '';
+    const next=new Map(), first=new Map();
+    for(const p of after.pays || []) { if(!next.has(p.id))next.set(p.id,[]);next.get(p.id).push(p); }
+    for(const p of before.pays || []) first.set(p.id,(first.get(p.id)||0)+1);
+    const ownerMap=d=>{
+      const index=new Map();
+      for(const o of d.orders || []){
+        if(o.num==null)continue;
+        const key=String(o.num);
+        if(!index.has(key))index.set(key,[]);
+        index.get(key).push(o.id);
+      }
+      return index;
+    };
+    const ownersBefore=ownerMap(before), ownersAfter=ownerMap(after);
+    const idAt=(owners,num)=>num==null ? [] : owners.get(String(num)) || [];
+    const liveOrder=(owners,num)=>{const ids=idAt(owners,num);return ids.length===1 ? ids[0] : '';};
+    const grouped=(d,link)=>(d.parts || []).filter(t=>t.link===link);
+    const ownerSame=(p,q)=>{
+      if((p.order??null)===(q.order??null)){
+        if(p.order==null)return true;
+        const old=idAt(ownersBefore,p.order), now=idAt(ownersAfter,q.order);
+        return sameCloudData(old,now);
+      }
+      const a=liveOrder(ownersBefore,p.order), b=liveOrder(ownersAfter,q.order);
+      if(a && a===b)return true; // Internal number changed, same order.
+      // An existing whole-purchase link can be attached/detached as a unit.
+      // Never permit a lone payment to move to a different customer/order.
+      if(p.refund || !p.link || p.link!==q.link ||
+          !((p.order==null && b) || (q.order==null && a)))return false;
+      const x=grouped(before,p.link), y=grouped(after,q.link);
+      if(!x.length || x.length!==y.length || x.some(t=>(t.order??null)!==(p.order??null)) ||
+          y.some(t=>(t.order??null)!==(q.order??null)))return false;
+      const ym=new Map(y.map(t=>[t.id,t]));
+      return ym.size===x.length && x.every(t=>ym.has(t.id));
+    };
+    for(const p of locked){
+      const matches=next.get(p.id) || [];
+      if(unissued && p.id===unissued && p.receipt===true && !p.refund && !matches.length)continue;
+      if(first.get(p.id)!==1 || matches.length!==1){
+        // Some historical imports have repeated payment IDs. Reading or
+        // changing unrelated rows must not force a migration of that data.
+        if(sameCloudData((before.pays || []).filter(y=>y.id===p.id),matches))continue;
+        return postedPayMessage;
+      }
+      const q=matches[0];
+      if(!sameCloudData(postedCore(p),postedCore(q)) || !ownerSame(p,q))return postedPayMessage;
+      if(p.type!==q.type && (p.refund || !closedPayTypes.includes(p.type) || !closedPayTypes.includes(q.type)))
+        return 'Способ сохранённого возврата или нестандартной оплаты нельзя изменить обычной правкой.';
+    }
+    return '';
+  }
+  function postedPayHTML(f,p,i,mode) {
+    const editableMethod=!p.refund && closedPayTypes.includes(p.type);
+    const prefix=mode==='sale'?'sy':'y', key=mode==='sale'?'sy':'y';
+    const method=editableMethod ? `<label class="f">Как платил<select aria-label="Как платил" data-${key}="${i}" data-k="kind">${payKinds().filter(x=>closedPayTypes.includes(x.type)).map(x=>`<option value="${x.k}"${x.type===p.type?' selected':''}>${esc(x.label)}</option>`).join('')}</select></label>`
+      : `<span>${esc(p.type)}</span>`;
+    return `<div class="line pay posted-pay" data-protected-payment title="${esc(postedPayMessage)}">
+      <span>${dshort(p.date)}</span><b>${rub(p.amount)}</b>${method}
+      <small class="muted nowrap">${p.refund?'Возврат':p.receipt===true?'С чеком':p.receipt===false?'Без чека':'Чек не указан'}</small>
+      ${payMemoField(f,p,i,mode)}
+      ${payFoldHead(p,i,mode)}
+    </div>`;
+  }
+  function postedPaymentUndoProblem(before,next) {
+    const all=d=>{
+      const byId=new Map(), protectedIds=new Set();
+      for(const p of d.pays || []){
+        if(!byId.has(p.id))byId.set(p.id,[]);
+        byId.get(p.id).push(p);
+        if(p.refund || p.receipt===true)protectedIds.add(p.id);
+      }
+      return {byId,protectedIds};
+    };
+    const a=all(before), b=all(next);
+    for(const id of new Set([...a.protectedIds,...b.protectedIds])){
+      const aa=a.byId.get(id) || [], bb=b.byId.get(id) || [];
+      if(sameCloudData(aa,bb))continue;
+      if(aa.length!==1 || bb.length!==1)
+        return 'Возврат и оплату с чеком нельзя убрать или восстановить этим откатом. Проведи отдельное исправление.';
+      const [x]=aa,[y]=bb;
+      if((x.refund || y.refund) && x.type!==y.type || !sameCloudData(postedCore(x),postedCore(y)) || (x.order??null)!==(y.order??null))
+        return 'Возврат и оплату с чеком нельзя изменить этим откатом. Проведи отдельное исправление.';
+    }
+    return '';
+  }
+  function formUndoProblem(before,next,tip) {
+    if(isRO())return 'Изменения недоступны в режиме просмотра.';
+    if(ui.conflict || (cloud && (cl.deferred || cl.recoveryConflict || cl.recoveryStale)))
+      return 'Сначала проверь синхронизацию: состояние общей базы изменилось.';
+    if(!sameCloudData(before.cfg.closed,next.cfg.closed))return 'Отмена не должна менять закрытие месяца.';
+    const real=D, index=X;
+    try {
+      D=next; X=S.index(next);
+      if(lockCheck(before).length)return 'Не отменено: действие затрагивает закрытый месяц.';
+    } finally {D=real;X=index;}
+    return invalidOrderBalance(next) || lockedOrderChange(tip ? {...before,creditSettlements:before.creditSettlements.filter(x=>x.id!==tip)} : before,next);
+  }
+  function formExactTip(before,next) {
+    // A genuine internal tip only. No refunds, tender, linked changes,
+    // manual correction, period reopening, or inferred history.
+    const rows=before.creditSettlements||[], kept=next.creditSettlements||[];
+    const ids=new Set(kept.map(x=>x.id)), gone=rows.filter(x=>!ids.has(x.id));
+    if(gone.length!==1)return null;
+    const r=gone[0];
+    if(!r.closedCreditTip || r.writeoff || r.rounding!==0 || !(r.amount>0) || r.amount!==r.tip ||
+      !closedWorkMonthOpen(r.date,before) || !closedWorkMonthOpen(r.date,next))return null;
+    if(!sameCloudData(rows.filter(x=>x.id!==r.id),kept))return null;
+    const rest=d=>({...d,log:undefined,creditSettlements:undefined,orders:d.orders.filter(o=>o.id!==r.oid)});
+    if(!sameCloudData(rest(before),rest(next)))return null;
+    const saved=before.orders.find(o=>o.id===r.oid), reverted=next.orders.find(o=>o.id===r.oid);
+    if(!sameCloudData(saved,reverted) && !(closedNarrativeOnly(saved,reverted) &&
+      closedWorkMonthOpen(saved.doneDate,before) && closedWorkMonthOpen(reverted.doneDate,next)))return null;
+    const o=next.orders.find(o=>o.id===r.oid);
+    if(!o?.doneDate || closedCreditAvailable(next,S.index(next),o)<r.amount)return null;
+    return r.id;
+  }
   function requestFormClose(kind) {
     const order = kind === 'editor';
     const draft = ui[kind];
     if (!draft) return;
     const discard = () => {
-      ui[kind] = null;
+      ui[kind] = null; formTx=null;
       if (order) paintEditor(); else paintSale();
     };
-    const modified = order ? editorDirty(draft) : saleState(draft) !== draft.openedState;
+    const modified = formChanged();
     if (!modified && !(numIn(String(draft.calc?.given || '')) > 0)) { discard(); return; }
     const dialog = document.createElement('dialog');
     dialog.className = 'close-draft';
@@ -7573,7 +8397,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       if (ui[kind] !== draft) return;
       if (dialog.returnValue === 'discard') discard();
       if (dialog.returnValue === 'save') {
-        if (order) saveOrder(null, true); else saveSale();
+        commitForm(true);
       }
     }, { once: true });
     document.body.append(dialog);
@@ -7619,14 +8443,15 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const ordersAll = st.orders.slice().sort((a, b) => (b.start || b.doneDate || '').localeCompare(a.start || a.doneDate || ''));
     const orders = !mq ? ordersAll : ordersAll.filter(o => { const ps = (o.num != null ? X.partsByOrder[o.num] || [] : []).filter(mq), ws = (o.works || []).filter(w => !w.kind && mq({ name: w.name })); if (ps.length || ws.length) { hits[o.id] = { ps, ws }; return true; } return false; });
     const salesAll = (!isNew && X.salesByPerson[d.id]) || [], sales = !mq ? salesAll : salesAll.filter(g => { const ps = g.rows.filter(p => !p.kind && mq(p)); if (ps.length) { hits[g.id] = { ps, ws: [] }; return true; } return false; });
+    const debtSummary = isNew ? null : clientDebtSummary(d.id,ordersAll,salesAll);
     let total = 0, debt = 0;
-    const rows = orders.map(o => { const t = S.orderTotals(o, X); total += t.total; if ((o.completedDate || o.doneDate) && t.debt > 0) debt += t.debt; const car = d.cars.find(c => c.id === o.carId);
+    const rows = orders.map(o => { const t = S.orderTotals(o, X); total += t.total; debt += clientOrderDue(o,t); const car = d.cars.find(c => c.id === o.carId);
       const open = ui.openRows.has(o.id), hh = hits[o.id];
-      return `<li class="${open ? 'is-open' : ''}${hh ? ' clq-hit' : ''}"><div class="hist" role="button" tabindex="0" aria-expanded="${open}" data-act="toggle-row" data-id="${esc(o.id)}"><span class="arr" aria-hidden="true">${open ? '▾' : '▸'}</span><span class="o-num${receiptNumClass(o)}">${orderNumberHTML(o)}</span><span>${dshort(o.start || o.doneDate)}</span><span>${esc(car ? car.car : o.car)}</span><span class="mil">${o.mileage ? fmt(o.mileage) + '\u00a0км' : ''}</span><span class="r"><b>${rub(t.total)}</b>${(o.completedDate || o.doneDate) && t.debt > 0 ? ` <span class="neg small">долг ${rub(t.debt)}</span>` : !o.doneDate ? ' ' + (o.completedDate ? '<span class="pill st-done">Выполнен</span>' : awaitsVisit(o) ? '<span class="pill st-sched">' + visitLabel(o) + '</span>' : inSched(o) ? '<span class="pill st-sched">запись</span>' : '<span class="pill st-work">в работе</span>') : ''}${t.debt < 0 && !legacyResidualHidden(o,t) ? `<span class="pos small">переплата ${rub(-t.debt)}</span>` : ''}</span></div>${hh ? `<ul class="clq-found">${hh.ps.map(p => clqLine(p)).join('')}${hh.ws.map(w => clqLine(w, true)).join('')}</ul>` : ''}${open ? orderDetail(o, t) : ''}</li>`; }).join('');
+      return `<li class="${open ? 'is-open' : ''}${hh ? ' clq-hit' : ''}"><div class="hist" role="button" tabindex="0" aria-expanded="${open}" data-act="toggle-row" data-id="${esc(o.id)}"><span class="arr" aria-hidden="true">${open ? '▾' : '▸'}</span><span class="o-num${receiptNumClass(o)}">${orderNumberHTML(o)}</span><span>${dshort(o.start || o.doneDate)}</span><span>${esc(car ? car.car : o.car)}</span><span class="mil">${o.mileage ? fmt(o.mileage) + '\u00a0км' : ''}</span><span class="r cl-history-amount">${clientOrderAmounts(o,t)}</span></div>${hh ? `<ul class="clq-found">${hh.ps.map(p => clqLine(p)).join('')}${hh.ws.map(w => clqLine(w, true)).join('')}</ul>` : ''}${open ? orderDetail(o, t) : ''}</li>`; }).join('');
     const used = new Set(orders.map(o => o.carId));
     return `<div class="toolbar">${ui.returnSale ? '<button class="btn ghost" data-act="resume-client-sale">‹ Вернуться в продажу</button>' : '<button class="btn ghost" data-act="cl-back">‹ Все клиенты</button>'}</div>
       ${ui.cerr ? `<div class="note bad">${esc(ui.cerr)}</div>` : ''}
-      <section class="block"><div class="block-head"><h3>${isNew ? 'Новый клиент' : esc(label(d))}</h3></div>
+      <section class="block"><div class="block-head cl-debt-head"><h3>${isNew ? 'Новый клиент' : esc(label(d))}</h3>${debtSummary ? clientDebtBadge(debtSummary) : ''}</div>
         <div class="grid g3">
           <label class="f">Имя<input id="cf-name" value="${esc(d.name)}" data-cf="name"></label>
           <label class="f">Прозвище / откуда<input id="cf-nick" value="${esc(d.nick)}" data-cf="nick" placeholder="Лысый, Каменск, от Игоря…"></label>
@@ -9778,6 +10603,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   document.addEventListener('submit',e=>{
     if(e.target.id!=='order-catalog-form')return;
     e.preventDefault();
+    formStage(()=>{
     const E=ui.editor,d=E?.catalogAdd;
     if(!orderCatalogAllowed(E)||!d||!E.order.works.includes(d.row))return;
     const name=orderCatalogName(d.row);
@@ -9793,6 +10619,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     E.catalogAdd=null;E.wsug=null;
     if(changed('Добавлена работа в прайс из наряда')===false)return;
     paintEditor();toast('«'+name+'» добавлена в прайс');
+    });
   });
   function workSugg(q, packages = false) {
     const words = wk(q).split(' ').filter(Boolean);
@@ -10137,7 +10964,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       beginStockEdit(e.target.dataset.stockDrag);
     }
   });
-  document.addEventListener('click', e => {
+  function appClick(e) {
     const b = e.target.closest('[data-act]');
     if (!b) {
       const draft = ui.editor;
@@ -10513,10 +11340,10 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       case 'sale-new': openSale(null); break;
       case 'sale-open': openSale(b.dataset.id); break;
       case 'sale-close': requestFormClose('sale'); break;
-      case 'sale-save': saveSale(); break;
+      case 'sale-save': commitForm(); break;
       case 'sale-del-ask': ui.sale.confirmDelete = true; paintSale(); break;
       case 'sale-del-no': ui.sale.confirmDelete = false; paintSale(); break;
-      case 'sale-del': { ui.stash = { sale: ui.sale }; const Sx = ui.sale, ids = new Set(Sx.origRows.map(p => p.id)); D.parts = D.parts.filter(p => !ids.has(p.id)); if (Sx.link) D.pays = D.pays.filter(p => p.link !== Sx.link); ui.sale = null; paintSale(); toast('Продажа удалена'); changed(); break; }
+      case 'sale-del': formDelete(); break;
       case 'sp-row-edit': {
         const Sx = ui.sale, i = +b.dataset.i;
         if (!Sx?.rows[i]) break;
@@ -10534,8 +11361,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       case 'sp-paste-close': ui.sale.paste = null; paintSale(); break;
       case 'sp-paste-add': { const Sx = ui.sale; Sx.rows = Sx.rows.filter(p => (p.name || '').trim() || p.art || p.sum); Sx.paste.items.filter(x => x.on).forEach(it => { const price = salePrice(it.cost); Sx.rows.push(saleRowNew({ sup: Sx.paste.sup, art: it.art, name: it.name, brand: it.brand, cost: it.cost, qty: it.qty, price, sum: r2(price * it.qty), no: it.no != null ? it.no : !!Sx.paste.no })); }); Sx.paste = null; paintSale(); break; }
       case 'sy-add': { const {rem} = payCalc('sa'); ui.sale.pays.push({ id: uid('y'), date: S.todayISO(), amount: rem > 0 ? rem : null, type: 'Наличные', receipt: null, name: '', note: '', app: true }); paintSale(); break; }
-      case 'sy-del': ui.sale.pays.splice(+b.dataset.i, 1); paintSale(); break;
-      case 'sy-rc': { const Sx = ui.sale; Sx.pays[+b.dataset.i].receipt = b.dataset.v === '1'; Sx.err = ''; const old = Sx.rows.filter(p => p.kind === 'rnd' && p.auto).reduce((a, p) => a + (p.sum || 0), 0); if (!hasManagedAdvance('sale',Sx.id) && !saleRoundingFixed(Sx)) rndPayAmount(Sx.pays, +b.dataset.i, r2(saleTotals().sum - old), saleRndTarget); paintSale(); break; }
+      case 'sy-del': if(savedPostedPay(ui.sale.pays[+b.dataset.i])){toast(postedPayMessage);break;} ui.sale.pays.splice(+b.dataset.i, 1); paintSale(); break;
+      case 'sy-rc': { const Sx = ui.sale; if(savedPostedPay(Sx.pays[+b.dataset.i])){toast(postedPayMessage);break;} Sx.pays[+b.dataset.i].receipt = b.dataset.v === '1'; Sx.err = ''; const old = Sx.rows.filter(p => p.kind === 'rnd' && p.auto).reduce((a, p) => a + (p.sum || 0), 0); if (!hasManagedAdvance('sale',Sx.id) && !saleRoundingFixed(Sx)) rndPayAmount(Sx.pays, +b.dataset.i, r2(saleTotals().sum - old), saleRndTarget); paintSale(); break; }
       case 'cash-chk-open': ui.cashChk = !ui.cashChk; ui.cashChkDate = null; ui.cashChkTime = null; render(); break;
       case 'cash-chk-add': { const v = (ui.cashChkDate || S.todayISO()) + ' ' + (ui.cashChkTime || nowHM()); const a = new Set(D.cfg.cashChecks || []); if (a.has(v)) { toast('Этот пересчёт уже отмечен'); break; } a.add(v); D.cfg.cashChecks = [...a].sort(); toast('Пересчёт кассы ' + dshort(v.slice(0, 10)) + ' в ' + v.slice(11, 16) + ' отмечен'); changed(); break; }
       case 'stk-sale-open': ui.tab = 'sales'; try { localStorage.setItem('sto.tab', ui.tab); } catch (er) {} openSale(b.dataset.id); render(); break;
@@ -10547,6 +11374,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         if (!x || !x.kind) break;
         if (x.kind === 'rnd' && x.auto) {
           const py = pays.slice().reverse().find(p => (+p.amount || 0) > 0 && !p.refund);
+          if (savedPostedPay(py)) { toast(postedPayMessage); break; }
           if (py) { py.amount = r2((+py.amount || 0) - (x.sum || 0)); toast('Округление убрано — оплата теперь ' + rub(py.amount)); }
           L.splice(i, 1);
           if (ed) paintEditor(); else paintSale();
@@ -10558,10 +11386,10 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       case 's-more': ui.slimit = (ui.slimit || 40) + 60; render(); break;
       case 'toggle-row': { const id = b.dataset.id; if (ui.openRows.has(id)) ui.openRows.delete(id); else ui.openRows.add(id); render(); break; }
       case 'close-editor': requestFormClose('editor'); break;
-      case 'go-client': { const E = ui.editor; if (!E) break; if (!E.orig.finalized && editorDirty(E)) { E.goClient = b.dataset.id; paintEditor(); break; } goClient(b.dataset.id); break; }
+      case 'go-client': { const E = ui.editor; if (!E) break; if (formChanged()) { E.goClient = b.dataset.id; paintEditor(); break; } goClient(b.dataset.id); break; }
       case 'go-client-cancel': if (ui.editor) { ui.editor.goClient = null; paintEditor(); } break;
-      case 'go-client-nosave': { const id = ui.editor && ui.editor.goClient; if (id) goClient(id); break; }
-      case 'go-client-save': { const id = ui.editor && ui.editor.goClient; if (!id) break; ui.editor.goClient = null; saveOrder(id); break; }
+      case 'go-client-nosave': { const id = ui.editor && ui.editor.goClient; if (id) { formTx=null; goClient(id); } break; }
+      case 'go-client-save': { const id = ui.editor && ui.editor.goClient; if (!id) break; ui.editor.goClient = null; commitForm(true,id); break; }
       case 'late-pay': if (E) latePaymentDialog(E); break;
       case 'clear-order-start': {
         if (!canClearOrderStart(E)) break;
@@ -10617,7 +11445,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         }
         paintEditor(); break;
       }
-      case 'save-order': saveOrder(); break;
+      case 'save-order': commitForm(); break;
       case 'rnd-disc': roundApply('disc', b.dataset.w); break;
       case 'settle-sale-credit': {
         const draft = ui.sale, date = S.todayISO();
@@ -10632,6 +11460,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         break;
       }
       case 'settle-credit': settleCredit(E); break;
+      case 'closed-credit-tip': closedCreditDialog(E,false); break;
+      case 'closed-credit-refund': closedCreditDialog(E,true); break;
       case 'rnd-tip': roundApply('tip', b.dataset.w); break;
       case 'work-row-done': {
         if(!orderCatalogAllowed(E) || !isEd(E,'w',+b.dataset.i))break;
@@ -10688,6 +11518,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       case 'pick-change': E.picking = true; E.pickQ = ''; paintEditor(); setTimeout(() => { const f = $('#e-pick'); if (f) f.focus(); }, 30); break;
       case 'pick-cancel': E.picking = false; paintEditor(); break;
       case 'visit-customer': {
+        if(formChanged()) {toast('Сохрани или отбрось черновик перед переходом к клиенту.');break;}
         if (!X.clientById[b.dataset.id]) break;
         if (ui.sale) {
           ui.returnSale = {draft:ui.sale, tab:ui.tab};
@@ -10725,8 +11556,12 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       case 'cmvs-toggle': e.preventDefault(); ui.cmvSaleOpen = b.dataset.open !== '1'; render(); break;
       case 'cmv-do': moveCars(); break;
       case 'cl-more': ui.climit = (ui.climit || 60) + 100; render(); break;
-      case 'del-pay': E.pays.splice(+b.dataset.i, 1); paintEditor(); break;
-      case 'pay-receipt': { E.pays[+b.dataset.i].receipt = b.dataset.v === '1'; E.err = ''; const W = E.order.works, old = W.filter(w => w.kind === 'rnd' && w.auto).reduce((a, w) => a + (w.sum || 0), 0); if (E.order.completionStep !== 50 && !hasManagedAdvance('order',E.order.id)) rndPayAmount(E.pays, +b.dataset.i, r2(edTotals().total - old)); paintEditor(); break; }
+      case 'del-pay': {
+        if (!E || savedLegacyOrderPay(E,E.pays[+b.dataset.i])) break;
+        if(savedPostedPay(E.pays[+b.dataset.i])){toast(postedPayMessage);break;}
+        E.pays.splice(+b.dataset.i,1); paintEditor(); break;
+      }
+      case 'pay-receipt': { if(savedPostedPay(E.pays[+b.dataset.i])){toast(postedPayMessage);break;} E.pays[+b.dataset.i].receipt = b.dataset.v === '1'; E.err = ''; const W = E.order.works, old = W.filter(w => w.kind === 'rnd' && w.auto).reduce((a, w) => a + (w.sum || 0), 0); if (E.order.completionStep !== 50 && !hasManagedAdvance('order',E.order.id)) rndPayAmount(E.pays, +b.dataset.i, r2(edTotals().total - old)); paintEditor(); break; }
       case 'legacy-residual-toggle': toggleLegacyResidual(); break;
       case 'advance-pay-open': openAdvanceLink(b.dataset.kind,b.dataset.id); break;
       case 'advance-open': openAdvance(b.dataset.kind,b.dataset.id); break;
@@ -10779,7 +11614,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       }
       case 'ask-delete': E.confirmDelete = true; paintEditor(); break;
       case 'cancel-delete': E.confirmDelete = false; paintEditor(); break;
-      case 'delete-order': deleteOrder(); break;
+      case 'delete-order': formDelete(); break;
       case 'clear-error': ui.error = ''; render(); break;
       case 'import-apply': applyImport(); break;
       case 'import-cancel': ui.importPreview = null; render(); break;
@@ -10971,7 +11806,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       }
       case 'pp-del': { const ps = D.cfg.params.slice().sort((a, c) => (a.from < c.from ? -1 : 1)); const x = ps[+b.dataset.i]; if (saveFiscalSettings({params:D.cfg.params.filter(p=>p!==x)})) changed(); break; }
     }
-  });
+  }
   function focusLast(sel) { const els = document.querySelectorAll('#editor ' + sel); if (els.length) els[els.length - 1].focus(); }
 
   /* Вставка: Excel (столбцы через Tab) или копия со страницы сайта поставщика */
@@ -10993,6 +11828,23 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   function pasteNote(P) {
     return P.siteNote ? `<p class="muted small">${P.siteNote}</p>` : '';
   }
+  const formStageClicks=new Set(['rk-hide','rk-hide-line','visit-accept','close-order','reopen','part-ret','settle-credit','settle-sale-credit','writeoff-residual','legacy-residual-toggle','sale-link']);
+  document.addEventListener('click',e=>{
+    const b=e.target.closest('[data-act]'), a=b?.dataset.act, t=formActive();
+    if(!t || !b || !b.closest('#editor,#saleEd'))return appClick(e);
+    if(a==='form-undo')return formUndo();
+    if(['close-editor','sale-close','save-order','sale-save','delete-order','sale-del','go-client','go-client-save','go-client-nosave'].includes(a))return appClick(e);
+    if(t.proposal)return;
+    if(a==='advance-pay-open' && formChanged()){toast('Сохрани или отбрось черновик перед переходом.');return;}
+    if(formStageClicks.has(a))return formStage(()=>appClick(e));
+    const s=formShot(t);
+    formEventRun(()=>formRead(()=>appClick(e)));
+    if(formActive()===t && s.mark!==formMark()){
+      s.undoCalcPayment=a==='calc-pay';
+      formStep(t,s,null);
+    }
+    formButtons();
+  });
   function applySite(P, res) {
     if (res.sup) P.sup = res.sup;
     if (res.late) P.no = true;
@@ -11024,14 +11876,14 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   document.addEventListener('input', capFirst, true);
   // Chromium may omit the last input event when clearing a previously incomplete date.
   document.addEventListener('keyup', e => {
-    if (e.target?.id === 'e-visit' && (e.key === 'Delete' || e.key === 'Backspace')) onEditorInput(e.target);
+    if (e.target?.id === 'e-visit' && (e.key === 'Delete' || e.key === 'Backspace')) formInput(e.target,()=>onEditorInput(e.target));
   });
   document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target && e.target.id === 'login-pin') { e.preventDefault(); const b = document.querySelector('[data-act=login-go]'); if (b) b.click(); } });
   document.addEventListener('input', e => {
     const el = e.target;
-    if (el.dataset.calc) { calcInput(el); return; }
-    if (el.closest('#editor')) { onEditorInput(el); return; }
-    if (el.closest('#saleEd')) { onSaleInput(el); return; }
+    if (el.dataset.calc) { formInput(el,()=>calcInput(el)); return; }
+    if (el.closest('#editor')) { formInput(el,()=>onEditorInput(el)); return; }
+    if (el.closest('#saleEd')) { formInput(el,()=>onSaleInput(el)); return; }
     const a = el.dataset.act;
     if (a === 's-search') { ui.sq = el.value; ui.slimit = 40; render(); return; }
     if (a === 'search') { ui.q = el.value; ui.limit = 40; render(); return; }
@@ -11098,8 +11950,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (el.dataset.rkhow != null) { ui.rkHow = el.value; render(); return; }
     if (el.dataset.rksrc != null) { ui.rkSrc = el.value; return; }
     if (el.dataset.cmrg) { if (ui.cmrg) ui.cmrg.keep = el.value; render(); return; }
-    if (el.closest('#editor')) { if (el.tagName === 'SELECT' || el.type === 'checkbox' || el.id === 'e-visit') onEditorInput(el); return; }
-    if (el.closest('#saleEd')) { if (el.dataset.sa === 'client') onSaleInput(el); return; }
+    if (el.closest('#editor')) { if (el.tagName === 'SELECT' || el.type === 'checkbox' || el.id === 'e-visit') formInput(el,()=>onEditorInput(el)); return; }
+    if (el.closest('#saleEd')) { if (el.dataset.sa === 'client') formInput(el,()=>onSaleInput(el)); return; }
     if ((a === 'xl-create' || a === 'xl-reload') && el.files && el.files[0]) { readExcel(el.files[0], a === 'xl-create' ? 'create' : 'replace'); el.value = ''; return; }
     if (a === 'fb-open' && el.files && el.files[0]) { openFallback(el.files[0]); el.value = ''; return; }
     if (a === 'cloud-upload' && el.files && el.files[0]) { cloudUploadFile(el.files[0]); el.value = ''; return; }
@@ -11206,6 +12058,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   });
   document.addEventListener('focusout', e => {
     const t = e.target;
+    const tForm=formActive(); if(tForm && t.closest('#editor,#saleEd'))tForm.field=null;
     if (ui.editor && ui.editor.wsug && t && /^w-n-\d+$/.test(t.id)) setTimeout(() => { const a = document.activeElement; if (ui.editor && ui.editor.wsug && !(a && a.closest && a.closest('.wsugg')) && !(a && a.id === t.id)) { ui.editor.wsug = null; paintEditor(); } }, 150);
   });
   document.addEventListener('keydown', e => {
@@ -11220,7 +12073,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (ui.editor && ui.editor.wsug && e.target && /^w-n-\d+$/.test(e.target.id)) {
       const E = ui.editor, list = workSugg(E.wsug.q || '', E.wsug.packages);
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); E.wsug.sel = Math.max(0, Math.min(list.length - 1, (E.wsug.sel || 0) + (e.key === 'ArrowDown' ? 1 : -1))); paintEditor(); return; }
-      if (e.key === 'Enter' && list.length) { e.preventDefault(); const item = list[Math.min(E.wsug.sel || 0, list.length - 1)]; if (item.packageGroup) showServicePackages(E.wsug.i); else pickWork(E.wsug.i, item.name); return; }
+      if (e.key === 'Enter' && list.length) { e.preventDefault(); const item = list[Math.min(E.wsug.sel || 0, list.length - 1)]; if (item.packageGroup) showServicePackages(E.wsug.i); else formInput(e.target,()=>pickWork(E.wsug.i, item.name)); return; }
       if (e.key === 'Escape') { e.preventDefault(); E.wsug = null; paintEditor(); return; }
       if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); const i = E.wsug.i; E.wsug = null; paintEditor(); const f = $('#w-s-' + i); if (f) f.focus(); return; }
     }
@@ -11237,7 +12090,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }
     if (e.key === 'Escape' && ui.sale) { e.preventDefault(); requestFormClose('sale'); return; }
     if (e.key === 'Escape' && ui.editor) { e.preventDefault(); requestFormClose('editor'); }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (ui.editor) saveOrder(); else if (cloud) cloudSync(); else if (handle) writeFile(false); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (rawForm()) commitForm(); else if (cloud) cloudSync(); else if (handle) writeFile(false); }
   });
 
   function saveStockItem() {
@@ -11817,7 +12670,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     f.querySelector('[type=button]').addEventListener('click',()=>d.close());
     d.addEventListener('keydown',e=>e.stopPropagation());
     d.addEventListener('close',()=>d.remove(),{once:true});
-    f.addEventListener('submit',e=>{
+    f.addEventListener('submit',boundFormStage(e=>{
       e.preventDefault(); const actual=X.ordersById[orderId], sel=selected(), reason=el.reason.value.trim();
       if(!reason || reason.length>160)return fail('Укажи причину исправления.');
       if(isRO()||JSON.stringify(actual)!==originalJSON||!closedWorkMonthOpen(actual.doneDate,D))return fail('Наряд или месяц изменился. Открой исправление заново.');
@@ -11860,7 +12713,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       if(changed(label)===false){d.close();return;}
       d.close();openOrder(orderId);const body=$('#editor .sheet-body');if(body)body.scrollTop=scroll;
       toast('Исправление сохранено. Наряд остаётся закрытым.');
-    });
+    }));
     document.body.append(d);d.showModal();
   }
   // Undo the final closure only. Completion, prices, identification and payment stay in place.
@@ -11889,7 +12742,61 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       (!same(S.monthReport(before,x,m),S.monthReport(next,y,m)) || !same(S.workers(before,x,m),S.workers(next,y,m))))return false;
     return true;
   }
+  // Исторические наряды с датой закрытия не всегда имеют флаг finalized.
+  // Их проведённые оплаты защищены независимо от замка месяца; новые записи этим не ограничены.
+  function legacyClosedPayProblem(previous,next,identify=false) {
+    const owners=new Map(previous.orders.filter(o=>o.doneDate && !o.finalized && o.num!=null).map(o=>[String(o.num),o]));
+    if (!owners.size) return '';
+    const after=new Map();
+    for (const p of next.pays) {
+      if (!after.has(p.id)) after.set(p.id,[]);
+      after.get(p.id).push(p);
+    }
+    for (const p of previous.pays) {
+      const o=p.order==null ? null : owners.get(String(p.order));
+      if (!o) continue;
+      const candidates=after.get(p.id) || [];
+      const i=candidates.findIndex(q=>sameCloudData(p,q));
+      if (i<0) return (identify?'Наряд '+numTxt(o)+': ':'')+'Сохранённые оплаты закрытого наряда менять или удалять нельзя.';
+      candidates.splice(i,1);
+    }
+    return '';
+  }
+  // Only an isolated last payment added by this session may be undone with ↶.
+  // Never authorize an undo based on a label, a historic journal entry or a price difference.
+  function singleLegacyPaymentStep(before,after) {
+    if (isRO() || ui.conflict || saving || (cloud && (cl.busy || cl.recoveryConflict || cl.recoveryDraft || cl.recoveryStale || cl.deferred))) return null;
+    if (after.pays.length!==before.pays.length+1) return null;
+    const ids=new Set(before.pays.map(p=>p.id)), fresh=after.pays.filter(p=>!ids.has(p.id));
+    if (fresh.length!==1 || !sameCloudData(after.pays.filter(p=>ids.has(p.id)),before.pays)) return null;
+    const p=fresh[0];
+    if (!p.id || !p.createdAt || p.order==null || !p.app || !(p.amount>0) || !Number.isFinite(p.amount) ||
+        !closedPayTypes.includes(p.type) || typeof p.receipt!=='boolean' ||
+        p.refund || p.to || p.supPay || p.tr || p.trFrom || p.close || p.link || p.paymentRounding ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(p.date || '') || ![before,after].every(d=>closedWorkMonthOpen(p.date,d))) return null;
+    const owns=d=>d.orders.filter(o=>o.num!=null && String(o.num)===String(p.order));
+    const a=owns(before), b=owns(after);
+    const old=a[0], row=b[0];
+    const stable=o=>({...o,note:o.note || ''});
+    if (a.length!==1 || b.length!==1 || !old.id || !old.doneDate || old.finalized || !sameCloudData(stable(old),stable(row))) return null;
+    const otherOrders=d=>d.orders.filter(o=>o.id!==old.id);
+    if (!sameCloudData(otherOrders(before),otherOrders(after))) return null;
+    const ref={kind:'order',id:old.id};
+    if ([before,after].some(d=>activeAdvanceRows(d).some(r=>['from','to'].some(side=>advanceSame(ref,advanceRef(r,side)))))) return null;
+    const rest=d=>{const {log,pays,orders,...other}=d;return other;};
+    if (!sameCloudData(rest(before),rest(after))) return null;
+    const months=Object.entries(before.cfg.closed || {}).filter(([,v])=>v && !v.unlocked);
+    if (months.length) {
+      const x=S.index(before),y=S.index(after);
+      if (months.some(([m])=>!sameCloudData(S.monthReport(before,x,m),S.monthReport(after,y,m)))) return null;
+    }
+    return p;
+  }
   function lockedOrderChange(previous, next, identify = false) {
+    const creditIssue=closedCreditProblem(previous,next);
+    if (creditIssue) return creditIssue;
+    const legacyPaymentIssue=legacyClosedPayProblem(previous,next,identify);
+    if (legacyPaymentIssue) return legacyPaymentIssue;
     const blocked = (msg,o) => identify && o ? 'Наряд ' + numTxt(o,o.num) + ': ' + msg : msg;
     const nextOrders = new Map(next.orders.map(o => [o.id,o]));
     for (const o of previous.orders) {
@@ -11922,6 +12829,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
         }
         byId.delete(old.id);
       }
+      if (key==='pays') for (const [id,p] of byId) if (p.closedCreditRefund) byId.delete(id);
       if (byId.size) return blocked('Закрытый наряд заблокирован.',byNum?.get(byId.values().next().value.order));
     }
     return payCorrections.size ? closedPayAccounting(previous,payCorrections) : '';
@@ -12003,7 +12911,10 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     }
   }
   function merge3(base, mine, theirs, identifyLocked = false) {
+    const edited=formMergeProblem(base,mine,theirs);if(edited)throw new Error(edited);
     wpCatalogMergeGuard(base,mine,theirs);
+    const creditConflict=closedCreditConcurrent(base,mine,theirs);
+    if (creditConflict) throw new Error(creditConflict);
     monthClosingMergeGuard(base,mine,theirs);
     verifyRestoreGeneration(base,mine,theirs);
     checkPurchaseMerge(base,mine,theirs);
@@ -12125,7 +13036,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     const cancellation=journalAdvanceCancellation(base,base.log?.at(-1));
     const lastOn = side => cancellation && sameCloudData(base.log.at(-1),side.log?.at(-1)) &&
       sameCloudData(cancellation,journalAdvanceCancellation(side,side.log?.at(-1))) ? side.log.at(-1) : null;
-    const issue = advanceImmutable(mine,out,true,lastOn(mine)) || advanceImmutable(theirs,out,true,lastOn(theirs)) || advanceMergeLimit(mine,theirs,out) || protectedPastReturns(mine,out) || protectedPastReturns(theirs,out) || lockedOrderChange(mine,out,identifyLocked) || lockedOrderChange(theirs,out,identifyLocked) || invalidOrderBalance(out); if (issue) throw new Error(issue);
+    const issue = postedPayMutationProblem(base,out,false,allowedUnissuedSync(base,out)) || postedPayMutationProblem(mine,out,false,allowedUnissuedSync(mine,out)) || postedPayMutationProblem(theirs,out,false,allowedUnissuedSync(theirs,out)) || advanceImmutable(mine,out,true,lastOn(mine)) || advanceImmutable(theirs,out,true,lastOn(theirs)) || advanceMergeLimit(mine,theirs,out) || protectedPastReturns(mine,out) || protectedPastReturns(theirs,out) || lockedOrderChange(mine,out,identifyLocked) || lockedOrderChange(theirs,out,identifyLocked) || invalidOrderBalance(out); if (issue) throw new Error(issue);
     const internal = new Map();
     for (const o of out.orders || []) if (o.num != null) {
       const key = String(o.num), other = internal.get(key);
@@ -12368,6 +13279,9 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     return rows;
   }
   function recoveryMoneyConflict(base,mine,theirs) {
+    const edited=formMergeProblem(base,mine,theirs);if(edited)return edited;
+    const creditConflict=closedCreditConcurrent(base,mine,theirs);
+    if (creditConflict) return creditConflict;
     try { monthClosingMergeGuard(base,mine,theirs); } catch (e) { return e.message; }
     const prior=recoverySupplierState(base), local=recoverySupplierState(mine), remote=recoverySupplierState(theirs);
     for (const id of new Set([...prior.keys(),...local.keys(),...remote.keys()])) {
@@ -12866,6 +13780,7 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (cl.baseJson) {
       const base=JSON.parse(cl.baseJson);
       verifyRestoreGeneration(base,D,base);
+      const savedPayIssue=postedPayMutationProblem(base,D,false,allowedUnissuedSync(base,D));if(savedPayIssue)throw new Error(savedPayIssue);
     }
     if (cl.baseJson?.includes('"reverses"')) {
       const prior=JSON.parse(cl.baseJson);
@@ -12959,17 +13874,19 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   document.addEventListener('visibilitychange', () => { if (cloud && !document.hidden) cloudSync(); });
 
   /* ---------- черновик открытого наряда / продажи: переживёт отключение света ---------- */
-  let draftTimer = 0, draftLast = '';
+  let draftTimer = 0, draftLast = '', draftTxLast='';
   function draftTick() {
     const st = ui.editor ? { kind: 'order', s: ui.editor } : ui.sale ? { kind: 'sale', s: ui.sale } : null;
     if (!st) { if (draftLast) { draftLast = ''; idb.set('draft', null); } return; }
     let j; try { j = JSON.stringify(st.s); } catch (e) { return; }
-    if (j === draftLast) return;
-    draftLast = j;
-    idb.set('draft', { kind: st.kind, at: new Date().toISOString(), json: j, num: st.kind === 'order' ? st.s.order && st.s.order.num : null, who: st.kind === 'order' ? (st.s.order && st.s.order.client) || '' : st.s.client || '' });
+    const t=formActive(), tx=t ? {base:t.base,shadow:t.shadow,label:t.label,proposal:t.proposal,month:t.month,asks:t.asks} : null;
+    const checkpoint=JSON.stringify(tx);
+    if (j === draftLast && checkpoint === draftTxLast) return;
+    draftLast = j; draftTxLast=checkpoint;
+    idb.set('draft', { kind: st.kind, at: new Date().toISOString(), json: j, tx, num: st.kind === 'order' ? st.s.order && st.s.order.num : null, who: st.kind === 'order' ? (st.s.order && st.s.order.client) || '' : st.s.client || '' });
   }
   function draftStart() { clearInterval(draftTimer); draftTimer = setInterval(draftTick, 3000); }
-  function draftClear() { draftLast = ''; idb.set('draft', null); }
+  function draftClear() { if(formScope || formCommit)return; draftLast = ''; idb.set('draft', null); }
   async function draftCheck() {
     const d = await idb.get('draft');
     if (!d || !d.json) return;
@@ -12977,8 +13894,21 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     ui.draftOffer = d; render();
   }
   function draftRestore() {
+    if(!D){toast('Сначала дождись загрузки базы. Черновик сохранён.');return;}
     const d = ui.draftOffer; ui.draftOffer = null; if (!d) return;
-    try { const s = JSON.parse(d.json); if (d.kind === 'order') { ui.editor = s; paintEditor(true); } else { ui.sale = s; paintSale(true); } toast('Черновик восстановлен — проверь и нажми «Сохранить»'); }
+    try {
+      const s=JSON.parse(d.json); if(d.kind==='order')ui.editor=s;else ui.sale=s;
+      formStart();
+      if(d.tx && typeof d.tx.base==='string')Object.assign(formTx,d.tx);
+      else {
+        const exists=ui.editor?X.ordersById[s.order.id]:X.sales.find(x=>x.id===s.id);
+        // Старый архив не хранит снимок базы. Можно читать, но не
+        // применять его поверх существующей записи вслепую.
+        if(exists || (ui.editor ? !s.isNew : !!s.id))formTx.base='';
+      }
+      if(ui.editor)paintEditor(true);else paintSale(true);
+      toast(formTx.base===snap()?'Черновик восстановлен — проверь и нажми «Сохранить»':'Открыт архивный черновик для просмотра: общая база уже изменилась.');
+    }
     catch (e) { toast('Черновик не читается'); }
     render();
   }
