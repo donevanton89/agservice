@@ -1556,6 +1556,52 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
 .cl-client-balances > :is(.neg,.pos) { white-space: nowrap; }
 @media (max-width: 720px) { .cl-client-balances { justify-content: flex-start; } }
 @media (max-width: 620px) { .hist:has(.cl-history-amount) { grid-template-columns: max-content max-content minmax(0,1fr) fit-content(53%); } }
+
+/* Сетка возврата в блоке оплат наряда. */
+#editor .block:has(.rp-draft){--rp-pad:12px;--rp-gap:10px;--rp-amount:104px;--rp-date:154px}
+#editor .line.pay.rp-draft,#editor .line.pay.rp-saved{
+  display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:auto;align-items:start;gap:8px;
+  padding:10px var(--rp-pad,12px);border:1px solid var(--line);border-radius:10px;background:var(--surface-2);min-width:0;
+}
+#editor .line.pay.rp-saved{background:var(--surface)}
+.rp-saved > :is(summary,.rp-saved-summary){display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:10px;align-items:center;min-height:41px;list-style:none}
+.rp-saved > summary{cursor:pointer;border-radius:4px}
+.rp-saved > summary::-webkit-details-marker{display:none}
+.rp-saved > summary:focus-visible{outline:2px solid var(--accent)}
+.rp-saved-text{display:grid;min-width:0;gap:2px}
+.rp-saved-text small{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.rp-saved-memo{margin-top:8px;min-width:0}
+.rp-saved-memo input{width:100%;min-width:0}
+.rp-negative{color:var(--bad);white-space:nowrap;line-height:1.2}
+.rp-head{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:36px}
+#editor .rp-head .x{display:grid;place-items:center;flex:none;width:36px;height:36px;padding:0;margin:0;align-self:center;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--muted)}
+.rp-fields{display:grid;grid-template-columns:var(--rp-date) var(--rp-amount) minmax(0,1fr);grid-template-areas:"dt val how";gap:var(--rp-gap);align-items:end}
+.rp-fields .rp-date{grid-area:dt}.rp-fields .rp-amount{grid-area:val}.rp-fields .rp-method{grid-area:how}
+#editor .rp-fields .f,#editor .block:has(.rp-draft) .calc-row>.f{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;width:auto;min-width:0;margin:0}
+#editor :is(.rp-fields,.block:has(.rp-draft) .calc-row) :is(input,select){width:100%;height:44px;min-height:44px;max-height:44px;box-sizing:border-box;margin:0;background:var(--surface);border:1px solid var(--line);border-radius:8px}
+#editor :is(.rp-fields,.block:has(.rp-draft) .calc-row) :is(input,select):focus{outline:none;box-shadow:0 0 0 1px var(--accent) inset;border-color:var(--accent)}
+#editor .rp-fields .num input{font-variant-numeric:tabular-nums;text-align:right}
+#editor .rp-fields input[type=date]{padding-inline:7px;min-width:0}
+#editor .rp-fields input[type=date]::-webkit-datetime-edit{padding:0}
+#editor .block:has(.rp-draft) .calc-row{grid-template-columns:var(--rp-date) var(--rp-amount) minmax(0,1fr);gap:var(--rp-gap);padding:10px var(--rp-pad)}
+#editor .block:has(.rp-draft) .calc-row>.f:first-child{grid-column:2}
+#editor .block:has(.rp-draft) .calc-info{grid-column:1/-1}
+@media(min-width:761px){
+  #editor .block:has(.rp-draft) .line.pay.posted-pay{display:grid;grid-template-columns:minmax(80px,var(--rp-date)) minmax(70px,var(--rp-amount)) minmax(150px,1fr) minmax(112px,1.15fr) max-content;align-items:end;gap:var(--rp-gap);padding:10px var(--rp-pad);min-width:0}
+  #editor .block:has(.rp-draft) .posted-pay>.f{width:auto;min-width:0;margin:0;grid-row:1;align-self:end}
+  #editor .block:has(.rp-draft) .posted-pay>.f:not(.pay-memo-field){grid-column:3}
+  #editor .block:has(.rp-draft) .posted-pay>.pay-memo-field{grid-column:4}
+  #editor .block:has(.rp-draft) .posted-pay>small{grid-column:5;grid-row:1;align-self:end;padding-bottom:9px}
+}
+@media(max-width:760px){
+  #editor .block:has(.rp-draft){--rp-amount:96px}
+  #editor .block:has(.rp-draft) .posted-pay:has(>.pay-fold-trigger[aria-expanded="false"]){padding-inline:var(--rp-pad)}
+  #editor .line.pay.rp-saved{padding-block:7px}
+  .rp-fields{grid-template-columns:var(--rp-amount) minmax(0,1fr);grid-template-areas:"val dt" "how how"}
+  #editor .block:has(.rp-draft) .calc-row{grid-template-columns:var(--rp-amount) minmax(0,1fr)}
+  #editor .block:has(.rp-draft) .calc-row>.f:first-child{grid-column:1}
+}
+@media(max-width:350px){#editor .block:has(.rp-draft){--rp-pad:10px;--rp-gap:8px;--rp-amount:86px}}
 </style>
 
 <header class="top">
@@ -4855,12 +4901,15 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
           ${paymentTimeline(E.pays,'order',o.id,(p, i) => p.closedCreditRefund || savedLegacyOrderPay(E,p) ?
             `<div class="line pay ro-line">${p.closedCreditRefund ? '<span>Возврат переплаты</span>' : ''}<span>${dshort(p.date)}</span><b>${rub(p.amount)}</b><span>${esc(p.type)}</span><span>Чек: ${p.receipt == null ? '—' : p.receipt ? 'Да' : 'Нет'}</span>${payShownNote(p) ? `<span class="pay-memo-read">${esc(payShownNote(p))}</span>` : ''}</div>`
             : savedPostedPay(p) && p.app ? postedPayHTML(E,p,i,"order") : p.app && p.refund ? `
-            <div class="line pay refund">
-              <span class="pill st-debt">Возврат клиенту</span>
-              <label class="f">Дата<input id="y-d-${i}" type="date" value="${esc(p.date)}" data-y="${i}" data-k="date"></label>
-              <label class="f num">Отдал, ₽<input id="y-a-${i}" value="${esc(p.amount == null ? '' : nv(Math.abs(p.amount)))}" data-y="${i}" data-k="amount" inputmode="decimal"></label>
-              <label class="f">Как отдал<select id="y-t-${i}" data-y="${i}" data-k="kind">${payKinds(true, p).map(k => `<option value="${k.k}"${payKind(p) === k.k ? ' selected' : ''}>${k.label.replace('Перевод', 'Переводом от').replace('Антону', 'Антона').replace('Глебу', 'Глеба')}</option>`).join('')}</select></label>
-              <button class="x" data-act="del-pay" data-i="${i}" aria-label="Удалить возврат"><svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7m0-7l-7 7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
+            <div class="line pay refund rp-draft">
+              <div class="rp-head"><strong>Возврат клиенту</strong>
+                <button class="x" data-act="del-pay" data-i="${i}" aria-label="Удалить возврат"><svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 16 16"><path d="M4.5 4.5l7 7m0-7l-7 7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
+              </div>
+              <div class="rp-fields">
+                <label class="f rp-date">Дата<input id="y-d-${i}" type="date" value="${esc(p.date)}" data-y="${i}" data-k="date"></label>
+                <label class="f num rp-amount">Сумма, ₽<input id="y-a-${i}" value="${esc(p.amount == null ? '' : nv(Math.abs(p.amount)))}" data-y="${i}" data-k="amount" inputmode="decimal"></label>
+                <label class="f rp-method">Как вернул<select id="y-t-${i}" data-y="${i}" data-k="kind">${payKinds(true, p).map(k => `<option value="${k.k}"${payKind(p) === k.k ? ' selected' : ''}>${k.label.replace('Перевод', 'Переводом от').replace('Антону', 'Антона').replace('Глебу', 'Глеба')}</option>`).join('')}</select></label>
+              </div>
             </div>` : !p.app ? `
             <div class="line pay ro-line"><span>${dshort(p.date)}</span><b>${rub(p.amount)}</b><span>${esc(p.type)}</span><span>чек: ${p.receipt === true ? 'да' : p.receipt === false ? 'нет' : '—'}</span><span class="muted small">из «Платежей»</span></div>` : `
             <div class="line pay">
@@ -8313,6 +8362,14 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     return '';
   }
   function postedPayHTML(f,p,i,mode) {
+    if (mode === 'order' && p.refund) {
+      const kind = payKinds(true,p).find(k => k.k === payKind(p));
+      const memo = payMemoField(f,p,i,mode);
+      const content = `<span class="rp-saved-text"><strong>Возврат клиенту</strong><small>${dshort(p.date)} · ${esc(kind?.label || p.type)}</small></span><b class="rp-negative">${rub(p.amount).replace(/^-/, '−')}</b>`;
+      return memo
+        ? `<details class="line pay rp-saved" data-protected-payment><summary aria-label="Возврат клиенту: примечание">${content}</summary><div class="rp-saved-memo">${memo}</div></details>`
+        : `<div class="line pay rp-saved" data-protected-payment><div class="rp-saved-summary">${content}</div></div>`;
+    }
     const editableMethod=!p.refund && closedPayTypes.includes(p.type);
     const prefix=mode==='sale'?'sy':'y', key=mode==='sale'?'sy':'y';
     const method=editableMethod ? `<label class="f">Как платил<select aria-label="Как платил" data-${key}="${i}" data-k="kind">${payKinds().filter(x=>closedPayTypes.includes(x.type)).map(x=>`<option value="${x.k}"${x.type===p.type?' selected':''}>${esc(x.label)}</option>`).join('')}</select></label>`
