@@ -1,13 +1,18 @@
 /* AGservice: программа открывается и без интернета (берётся последняя скачанная версия).
    Есть интернет — берём свежую версию, но ждём не больше 4 секунд, иначе открываем сохранённую. */
-const C = 'ag-v14';
+const C = 'ag-v17';
 const home = new URL('./', self.location.href);
+const viewer = new URL('./AGservice-copy-viewer.html', home);
 self.addEventListener('install', e => { e.waitUntil((async()=>{
   // Do not discard the old offline shell if the new one cannot be read.
   const page=await fetch(home.href,{cache:'no-cache'});
   if(!page.ok||!page.headers.get('content-type')?.includes('text/html'))throw Error('AGservice page unavailable');
-  if(!(await page.clone().text()).includes('<meta name="ag-release" content="queue-catalog-v2">'))throw Error('AGservice page not updated');
+  if(!(await page.clone().text()).includes(`<meta name="ag-release" content="${C.slice(4)}">`))throw Error('AGservice page not updated');
+  const copyViewer=await fetch(viewer.href,{cache:'no-cache'});
+  if(!copyViewer.ok||!copyViewer.headers.get('content-type')?.includes('text/html')||
+    !(await copyViewer.clone().text()).includes(`<meta name="ag-copy-viewer" content="${C.slice(4)}">`))throw Error('AGservice offline viewer not updated');
   const cache=await caches.open(C);
+  await cache.put(viewer.href,copyViewer);
   await cache.put(home.href,page);
   await Promise.allSettled(['./manifest.webmanifest','./agw-192.png','./agw-512.png','./icon-maskable-192.png','./icon-maskable-512.png','./apple-touch-icon.png'].map(p=>cache.add(p)));
   await self.skipWaiting();
@@ -16,6 +21,10 @@ self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Pr
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== self.location.origin) return;
+  if (u.pathname === viewer.pathname) {
+    e.respondWith(caches.open(C).then(c=>c.match(viewer.href)).then(saved=>saved||fetch(e.request)));
+    return;
+  }
   const home = new URL('./', self.location.href);
   if (e.request.mode === 'navigate' && (u.pathname === home.pathname || u.pathname === home.pathname + 'index.html')) {
     const cache = caches.open(C);

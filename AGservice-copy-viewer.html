@@ -1,0 +1,1259 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ag-copy-viewer" content="17"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<title>AGservice · Просмотр резервной копии</title>
+<style>
+:root{color-scheme:light;--surface:#fffaf0;--warm:#f6eee1;--ink:#302821;--muted:#6b5b4b;--line:#e3d5c1} *{box-sizing:border-box}
+body{margin:0;background:#f2eade;color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{width:min(980px,100%);margin:0 auto;padding:clamp(12px,4vw,36px)} h1{font-size:clamp(24px,5vw,36px);margin:0 0 8px} h2{font-size:20px;margin:0 0 8px}
+section,details.how{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:clamp(12px,3vw,20px);margin-bottom:14px}
+p{margin:6px 0 12px}.muted{color:var(--muted)}.chip{display:inline-block;background:var(--warm);border-radius:999px;padding:4px 11px;font-size:13px;font-weight:650}
+input,select{font:inherit;color:inherit;background:var(--warm);border:1px solid var(--line);border-radius:8px;padding:7px;max-width:100%;min-width:0} input[type=file]{width:min(100%,520px)}
+label{display:grid;gap:4px;margin:8px 0;max-width:100%} [role=status]{overflow-wrap:anywhere} .error{color:#8f2922} summary{cursor:pointer;font-weight:650}
+ul,ol{padding-left:23px;margin:8px 0}.rows{list-style:none;padding:0}.rows li{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)} .rows li>span{min-width:0;white-space:pre-line;overflow-wrap:anywhere}.rows li>b{flex:none}
+.rows button{font:inherit;text-align:left;background:var(--warm);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:5px 8px;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))} .grid section{margin:0}[hidden]{display:none!important}
+</style></head>
+<body><main><h1>Просмотр резервной копии</h1><p class="chip">Только просмотр · без подключения к Яндекс Диску</p>
+<details class="how" open><summary>Что делать, если AGservice не открывается или очередь застряла</summary>
+<ol>
+<li>Не очищай данные браузера и не вводи те же операции повторно. В очереди могут оставаться записи, которые ещё не попали на Диск.</li>
+<li>Открой этот просмотрщик в Chrome или Edge. Если интернета нет, запусти заранее скачанный HTML-файл с компьютера. Вход в Яндекс не нужен.</li>
+<li>Выбери файл «AGservice-резерв … .json» из папки копий на ПК. Подойдёт и скачанная копия с Диска в формате JSON или JSON.GZ. Если файл не прошёл проверку, выбери более раннюю копию. Сохрани повреждённый файл отдельно, не исправляй его вручную.</li>
+<li>Проверь дату копии, нужный наряд, оплаты и отчёт за нужный месяц. Правки, которые не успели отправиться, могут отсутствовать в копии. Этот просмотр ничего не отправляет, не записывает и не меняет рабочую базу.</li>
+<li>Когда Диск снова доступен, открой рабочую AGservice. В «Журнале» нажми «Проверить отправку» и разбери оставшиеся правки. Для отката всей базы закрой AGservice на других устройствах, затем выбери «Настройки → База и копии → Выбрать резервную копию». Сверь изменения и только после этого подтверди восстановление. Перед заменой программа сохранит и проверит отдельную копию текущей базы.</li>
+</ol></details>
+<section><label for="file">Выбрать файл копии<input id="file" type="file" accept=".json,.gz,application/json,application/gzip"></label>
+<p id="status" role="status" class="muted">Файл обрабатывается в этом окне, не загружается в интернет.</p><p id="counts" class="muted" hidden></p></section>
+<div class="grid" id="results" hidden>
+<section><h2>Отчёт за месяц</h2><label>Месяц<select id="month"></select></label><ul id="report" class="rows"></ul></section>
+<section><h2>Наряды</h2><label>Номер, клиент или автомобиль<input id="order-search" placeholder="Например, 497" autocomplete="off"></label><ul id="orders" class="rows"></ul><div id="order-description"></div></section>
+<section><h2>Деньги за выбранный месяц</h2><label>Назначение или примечание<input id="pay-search" autocomplete="off"></label><p class="muted" id="pay-count"></p><ul id="pays" class="rows"></ul></section>
+<section><h2>Склад</h2><label>Название или артикул<input id="stock-search" autocomplete="off"></label><p class="muted" id="stock-count"></p><ul id="stock" class="rows"></ul></section>
+</div></main>
+<script>/* СТО Учёт — ядро: чтение Excel, перенос данных, расчёты. Работает и в браузере, и в Node. */
+(function (G) {
+  const STO = (G.STO = G.STO || {});
+
+  /* ---------- даты и месяцы ---------- */
+  const MONTHS = ['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
+  const MONTHS_CAP = MONTHS.map(m => m[0].toUpperCase() + m.slice(1));
+  const MONTHS_GEN = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
+  STO.MONTHS_CAP = MONTHS_CAP;
+  STO.MONTHS_GEN = MONTHS_GEN;
+
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function serialToISO(n) {
+    const d = new Date(Date.UTC(1899, 11, 30) + Math.round(n * 86400000));
+    return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());
+  }
+  function monthOf(iso) { return iso ? iso.slice(0, 7) : null; }
+  function monthFromText(v) {
+    if (v == null || v === '') return null;
+    if (typeof v === 'number') return monthOf(serialToISO(v));
+    const m = String(v).trim().toLowerCase().match(/^([а-яё]+)\s+(\d{4})$/);
+    if (!m) return null;
+    const i = MONTHS.indexOf(m[1]);
+    return i < 0 ? null : m[2] + '-' + pad(i + 1);
+  }
+  function monthLabel(key) {
+    if (!key) return '';
+    const [y, m] = key.split('-');
+    return MONTHS_CAP[+m - 1] + ' ' + y;
+  }
+  function addMonths(key, k) {
+    let [y, m] = key.split('-').map(Number);
+    m += k; while (m > 12) { m -= 12; y++; } while (m < 1) { m += 12; y--; }
+    return y + '-' + pad(m);
+  }
+  function todayISO() {
+    const d = new Date();
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+  Object.assign(STO, { pad, serialToISO, monthOf, monthFromText, monthLabel, addMonths, todayISO });
+
+  /* ---------- чтение .xlsx/.xlsm без библиотек ---------- */
+  async function inflateRaw(u8) {
+    const s = new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new Uint8Array(await new Response(s).arrayBuffer());
+  }
+  async function unzip(buf, want) {
+    const u8 = new Uint8Array(buf), dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    let e = u8.length - 22;
+    while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < 0) throw new Error('Это не файл Excel (.xlsx/.xlsm)');
+    const n = dv.getUint16(e + 10, true);
+    let p = dv.getUint32(e + 16, true);
+    const td = new TextDecoder(), out = {};
+    for (let i = 0; i < n; i++) {
+      const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+      const nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true);
+      const lo = dv.getUint32(p + 42, true);
+      const name = td.decode(u8.subarray(p + 46, p + 46 + nl));
+      p += 46 + nl + xl + cl;
+      if (!want(name)) continue;
+      const start = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true);
+      const raw = u8.subarray(start, start + csize);
+      out[name] = td.decode(method === 0 ? raw : await inflateRaw(raw));
+    }
+    return out;
+  }
+  const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+  function unx(s) {
+    return s
+      .replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, c) =>
+        c[0] === '#' ? String.fromCodePoint(/x/i.test(c[1]) ? parseInt(c.slice(2), 16) : parseInt(c.slice(1), 10)) : ENT[c] ?? m)
+      .replace(/_x([0-9A-Fa-f]{4})_/g, (m, h) => String.fromCharCode(parseInt(h, 16)));
+  }
+  function attr(tag, name) {
+    const m = tag.match(new RegExp('\\s' + name + '="([^"]*)"'));
+    return m ? m[1] : null;
+  }
+  function texts(xml) {
+    let s = '';
+    xml = xml.replace(/<rPh[\s\S]*?<\/rPh>/g, '');
+    const re = /<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g;
+    let m;
+    while ((m = re.exec(xml))) s += m[1];
+    return unx(s);
+  }
+  function parseSheet(xml, sst) {
+    const rows = {};
+    const re = /<c r="([A-Z]+)(\d+)"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
+    let m;
+    while ((m = re.exec(xml))) {
+      const inner = m[4];
+      if (inner == null) continue;
+      const t = attr(m[3], 't');
+      let val = null;
+      if (t === 'inlineStr') val = texts(inner);
+      else {
+        const v = inner.match(/<v>([\s\S]*?)<\/v>/);
+        if (!v) continue;
+        const raw = v[1];
+        if (t === 's') val = sst[+raw];
+        else if (t === 'str') val = unx(raw);
+        else if (t === 'b') val = raw === '1';
+        else if (t === 'e') val = null;
+        else val = parseFloat(raw);
+      }
+      if (val === null || val === '' || (typeof val === 'number' && isNaN(val))) continue;
+      (rows[+m[2]] = rows[+m[2]] || {})[m[1]] = val;
+    }
+    return rows;
+  }
+  async function readWorkbook(buf) {
+    const files = await unzip(buf, n => n === 'xl/workbook.xml' || n === 'xl/_rels/workbook.xml.rels' || n === 'xl/sharedStrings.xml' || /^xl\/worksheets\/sheet\d+\.xml$/.test(n));
+    const sst = [];
+    if (files['xl/sharedStrings.xml']) {
+      const re = /<si>([\s\S]*?)<\/si>/g;
+      let m;
+      while ((m = re.exec(files['xl/sharedStrings.xml']))) sst.push(texts(m[1]));
+    }
+    const rels = {};
+    (files['xl/_rels/workbook.xml.rels'].match(/<Relationship\s[^>]*>/g) || []).forEach(tag => {
+      rels[attr(tag, 'Id')] = attr(tag, 'Target');
+    });
+    const sheets = {};
+    (files['xl/workbook.xml'].match(/<sheet\s[^>]*>/g) || []).forEach(tag => {
+      const name = unx(attr(tag, 'name'));
+      let target = rels[attr(tag, 'r:id')] || '';
+      target = target.replace(/^\/?xl\//, '').replace(/^\//, '');
+      const xml = files['xl/' + target];
+      if (xml) sheets[name] = parseSheet(xml, sst);
+    });
+    return sheets;
+  }
+  STO.readWorkbook = readWorkbook;
+
+  /* ---------- перенос из Работа.xlsm ---------- */
+  function txt(v) {
+    if (v == null) return '';
+    const s = String(v).trim();
+    return s === '—' || s === '-' ? '' : s;
+  }
+  function num(v) {
+    if (v == null || v === '') return null;
+    if (typeof v === 'number') return v;
+    const s = String(v).replace(/\s/g, '').replace(',', '.');
+    const n = parseFloat(s);
+    return isNaN(n) ? null : n;
+  }
+  function dt(v) { return typeof v === 'number' && v > 1000 ? serialToISO(v) : null; }
+  function lastRow(rows) { return Math.max(0, ...Object.keys(rows).map(Number)); }
+  const r2 = x => Math.round(x * 100) / 100;
+  const low = s => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  STO.low = low;
+
+  const DEFAULT_MARKUP = [
+    { upTo: 500, k: 1.3 }, { upTo: 1000, k: 1.28 }, { upTo: 5000, k: 1.25 }, { upTo: 10000, k: 1.22 }, { upTo: null, k: 1.2 },
+  ];
+  STO.DEFAULT_MARKUP = DEFAULT_MARKUP;
+  const DEFAULT_FIXED = ['Налог', 'Аренда', 'Бухгалтер', 'Электричество', 'Взносы', 'Эквайринг', 'Аренда терминала'];
+  STO.DEFAULT_FIXED = DEFAULT_FIXED;
+  STO.CASH_TYPES = ['Наличные', '₽'];
+  STO.PAY_TYPES = ['Наличные', 'безнал', '₽/безнал', 'Карта', 'QR'];
+  STO.ACCOUNTS = ['Антон', 'Глеб', 'Копилка', 'Масло/антифриз', 'ИП карта (Антон)'];
+
+  function emptyData() {
+    return {
+      v: 2,
+      cfg: { params: [], markup: DEFAULT_MARKUP, suppliers: ['Rossko', 'ПП', 'Mikado', 'ОЗОН'], balanceSuppliers: ['Rossko', 'ПП', 'Mikado'], fixedNames: DEFAULT_FIXED, closed: {} },
+      orders: [], parts: [], pays: [], stock: [], workTypes: [], clients: [], schedule: [],
+    };
+  }
+  STO.emptyData = emptyData;
+
+  function transform(S) {
+    const need = ['Работа', 'Запчасти+расходы', 'Платежи', 'Склад', 'Вид работ', 'Клиенты', 'Итог'];
+    const miss = need.filter(n => !S[n]);
+    if (miss.length) throw new Error('В файле нет листов: ' + miss.join(', '));
+    const today = todayISO();
+    const D = emptyData();
+
+    /* наряды и работы (лист «Работа») */
+    const W = S['Работа'];
+    const groups = [];
+    const byNum = {};
+    let cur = null;
+    for (let r = 3, L = lastRow(W); r <= L; r++) {
+      const row = W[r];
+      if (!row) continue;
+      if (!['B', 'D', 'E', 'F', 'G', 'L', 'N', 'O', 'P', 'Q'].some(c => row[c] != null && row[c] !== '')) continue;
+      const n = num(row.B);
+      if (n != null) {
+        if (byNum[n]) { byNum[n].rows.push({ r, row }); continue; }
+        cur = { num: n, key: 'n' + n, rows: [] };
+        groups.push(cur); byNum[n] = cur;
+      } else {
+        const prev = cur && cur.num == null && cur.rows[cur.rows.length - 1].row;
+        const same = prev && txt(prev.F) === txt(row.F) && txt(prev.G) === txt(row.G) && prev.E === row.E && prev.D === row.D && row.Q == null;
+        if (!same) { cur = { num: null, key: 'x' + r, rows: [] }; groups.push(cur); }
+      }
+      cur.rows.push({ r, row });
+    }
+    D.orders = groups.map(g => {
+      const first = f => { for (const { row } of g.rows) { const v = txt(row[f]); if (v) return v; } return ''; };
+      const works = [];
+      let paid = 0, allDone = true, maxDone = null, minStart = null, mileage = null;
+      g.rows.forEach(({ r, row }) => {
+        const done = dt(row.D), start = dt(row.E);
+        if (!done) allDone = false; else if (!maxDone || done > maxDone) maxDone = done;
+        if (start && (!minStart || start < minStart)) minStart = start;
+        if (mileage == null && num(row.M) != null) mileage = num(row.M);
+        paid += num(row.Q) || 0;
+        if (txt(row.L) || num(row.N) || num(row.O) || num(row.P) || done) {
+          works.push({ id: 'w' + r, name: txt(row.L), sum: num(row.N) || 0, sub: num(row.O) || 0, nik: num(row.P) || 0, done });
+        }
+      });
+      const o = {
+        id: g.key, num: g.num, client: first('F'), car: first('G'), note: first('H'), vin: first('I'), plate: first('J'),
+        phone: first('K'), mileage, start: minStart, doneDate: allDone && g.rows.length ? maxDone : null, works, paid: r2(paid),
+        R: g.rows.reduce((s, { row }) => s + (typeof row.R === 'number' ? row.R : 0), 0),
+      };
+      if (o.note === '0') o.note = '';
+      return o;
+    });
+
+    /* запчасти и расходы */
+    const Z = S['Запчасти+расходы'];
+    let blk = null;
+    for (let r = 3, L = lastRow(Z); r <= L; r++) {
+      const row = Z[r];
+      if (!row) continue;
+      if (!['E', 'F', 'H', 'I', 'K', 'O', 'U', 'L'].some(c => row[c] != null && row[c] !== '')) continue;
+      const date = dt(row.B);
+      if (row.L != null || row.U != null) blk = 'p' + r;
+      const p = {
+        id: 'p' + r, date, sup: txt(row.C), order: num(row.D), art: txt(row.E), name: txt(row.F).replace(/\s*\n\s*/g, ' '), brand: txt(row.G),
+        cost: num(row.H), qty: num(row.I) || 0, price: num(row.J), sum: num(row.K) || 0, client: txt(row.O), car: txt(row.P),
+        note: txt(row.Q), vin: txt(row.R), plate: txt(row.S), phone: txt(row.T), paid: num(row.U),
+        no: txt(row.W).toUpperCase() === 'НЕТ', ret: txt(row.M) === 'Возврат', retDone: !!txt(row.N),
+        month: monthFromText(row.A) || monthOf(date) || monthOf(today), blk: blk || 'p' + r,
+      };
+      if (blk === 'p' + r) p.V = typeof row.V === 'number' ? row.V : 0;
+      if (p.sup === 'Озон') p.sup = 'ОЗОН';
+      D.parts.push(p);
+    }
+
+    /* платежи — все движения денег */
+    const P = S['Платежи'];
+    for (let r = 3, L = lastRow(P); r <= L; r++) {
+      const row = P[r];
+      if (!row) continue;
+      const date = dt(row.A), amount = num(row.E);
+      if (!date || amount == null) continue;
+      let type = txt(row.G);
+      if (type === '₽') type = 'Наличные';
+      const H = txt(row.H);
+      D.pays.push({
+        id: 'y' + r, date, order: num(row.C), amount, type, receipt: H === 'Да' ? true : H === 'Нет' ? false : null,
+        name: String(row.I ?? '').trim().replace(/\s+/g, ' '), note: txt(row.J),
+      });
+    }
+
+    /* склад */
+    const K = S['Склад'];
+    for (let r = 2, L = lastRow(K); r <= L; r++) {
+      const row = K[r];
+      if (!row || !txt(row.B) || txt(row.B) === 'ЗАПЧАСТИ') continue;
+      D.stock.push({ id: 's' + r, art: txt(row.B), name: txt(row.C), brand: txt(row.D), cost: num(row.E), price: num(row.G), qtyBase: r2(num(row.F) || 0), oil: r < 8 });
+    }
+
+    /* справочники */
+    const V = S['Вид работ'];
+    const sups = [];
+    for (let r = 1, L = lastRow(V); r <= L; r++) {
+      const row = V[r];
+      if (!row) continue;
+      if (r > 1 && txt(row.D) && txt(row.D) !== 'Склад') sups.push(txt(row.D));
+      if (r === 1) { if (txt(row.D)) sups.push(txt(row.D)); continue; }
+      if (txt(row.A)) D.workTypes.push({ name: txt(row.A), price: num(row.B) });
+    }
+    if (sups.length) D.cfg.suppliers = sups;
+    const C = S['Клиенты'];
+    for (let r = 2, L = lastRow(C); r <= L; r++) {
+      const row = C[r];
+      if (!row || !txt(row.A)) continue;
+      D.clients.push({ name: txt(row.A), note: txt(row.B), car: txt(row.C), vin: txt(row.D), plate: txt(row.E), phone: txt(row.F) });
+    }
+    D.orders.forEach(o => { if (isPhone(o.plate)) { if (!o.phone) o.phone = normPhone(o.plate); o.plate = ''; } });
+    D.clients = buildClients(D.clients, D.orders);
+    const R = S['Расписание'];
+    if (R) for (let r = 2, L = lastRow(R); r <= L; r++) {
+      const row = R[r];
+      if (!row || !dt(row.A)) continue;
+      D.schedule.push({ id: 'r' + r, date: dt(row.A), client: txt(row.B), car: txt(row.C), note: txt(row.D) });
+    }
+
+    /* параметры налога, названия статей, закрытые месяцы */
+    const Iz = S['Итог'];
+    const fx = ['B', 'C', 'D', 'E', 'F', 'G', 'H'].map(c => String((Iz[89] && Iz[89][c]) ?? '').trim().replace(/\s+/g, ' ')).filter(Boolean);
+    if (fx.length) D.cfg.fixedNames = fx;
+    for (let r = 92; r <= 101; r++) {
+      const row = Iz[r];
+      if (!row || !dt(row.B)) continue;
+      D.cfg.params.push({
+        from: monthOf(dt(row.B)), usn: num(row.C) || 0, extra: num(row.D) || 0, rent: num(row.E) || 0, acc: num(row.F) || 0,
+        elec: num(row.G) || 0, vznosYear: num(row.H) || 0, acqCard: num(row.I) || 0, acqQr: num(row.J) || 0, term: num(row.K) || 0,
+      });
+    }
+    const IR = S['Итог_расчёт'];
+    if (IR && IR[4] && IR[91]) {
+      Object.keys(IR[91]).forEach(col => {
+        if (col === 'A') return;
+        const d = dt(IR[91][col]);
+        const m = monthFromText(IR[4][col]);
+        if (!d || !m) return;
+        D.cfg.closed[m] = { piggyRate: S.piggyRate(D.cfg, m), date: d, works: num(IR[92]?.[col]) || 0, stoProfit: num(IR[93]?.[col]) || 0, partsProfit: num(IR[94]?.[col]) || 0, stoExp: num(IR[95]?.[col]) || 0, itogo: num(IR[96]?.[col]) || 0 };
+      });
+    }
+    D.cfg.importedAt = new Date().toISOString();
+    D.cfg.importedRows = { works: D.orders.reduce((s, o) => s + o.works.length, 0), parts: D.parts.length, pays: D.pays.length };
+    return D;
+  }
+  STO.transform = transform;
+
+  /* ---------- клиенты: человек (имя + прозвище) и его машины ---------- */
+  function isPhone(v) { const s = String(v || ''); const d = s.replace(/\D/g, ''); return d.length >= 10 && d.length <= 12 && !/[A-Za-zА-Яа-яЁё]/.test(s); }
+  function normPhone(v) { let d = String(v || '').replace(/\D/g, ''); if (d.length === 11 && d[0] === '8') d = '7' + d.slice(1); return d.length === 11 ? '+' + d : String(v || '').trim(); }
+  function clientLabel(p) { return p ? (p.name + (p.nick ? ' ' + p.nick : '')).trim() : ''; }
+  function clientKey(name, nick) { return low(name) + '|' + low(nick); }
+  /* Из старого вида (строка = имя + машина) собирает людей со списком машин и привязывает к ним наряды */
+  function buildClients(rows, orders) {
+    const persons = [], byKey = {};
+    let n = 0;
+    rows.forEach(r => {
+      let plate = r.plate || '', phone = r.phone || '';
+      if (isPhone(plate)) { if (!phone) phone = plate; plate = ''; }
+      const k = clientKey(r.name, r.note);
+      let p = byKey[k];
+      if (!p) { p = { id: 'c' + ++n, name: r.name, nick: r.note || '', phone: '', cars: [] }; byKey[k] = p; persons.push(p); }
+      if (phone && !p.phone) p.phone = normPhone(phone);
+      if (r.car || r.vin || plate) {
+        const same = p.cars.find(c => (r.vin && c.vin === r.vin) || (!r.vin && !c.vin && low(c.car) === low(r.car)));
+        if (same) { if (!same.plate && plate) same.plate = plate; }
+        else p.cars.push({ id: p.id + 'a' + (p.cars.length + 1), car: r.car || '', plate, vin: r.vin || '' });
+      }
+    });
+    const byLabel = {};
+    persons.forEach(p => { const l = low(clientLabel(p)); if (!byLabel[l]) byLabel[l] = p; });
+    (orders || []).forEach(o => {
+      const p = byKey[clientKey(o.client, o.note)] || byLabel[low((o.client + ' ' + (o.note || '')).trim())] || byLabel[low(o.client)];
+      if (!p) return;
+      o.cid = p.id;
+      const c = p.cars.find(c => o.vin && c.vin === o.vin) || p.cars.find(c => o.plate && c.plate === o.plate) || p.cars.find(c => low(c.car) === low(o.car));
+      if (c) o.carId = c.id;
+    });
+    /* клиенты, которые есть только в нарядах (нет в листе «Клиенты»): заводим их тоже, кроме безымянных «Клиент» */
+    (orders || []).slice().sort((a, b) => (b.start || b.doneDate || '').localeCompare(a.start || a.doneDate || '')).forEach(o => {
+      if (o.cid || !o.client || low(o.client) === 'клиент') return;
+      const k = clientKey(o.client, o.note);
+      let p = byKey[k];
+      if (!p) { p = { id: 'c' + ++n, name: o.client, nick: o.note || '', phone: o.phone ? normPhone(o.phone) : '', cars: [] }; byKey[k] = p; persons.push(p); }
+      o.cid = p.id;
+      let c = p.cars.find(c => (o.vin && c.vin === o.vin) || (!o.vin && low(c.car) === low(o.car)));
+      if (!c && (o.car || o.vin || o.plate)) { c = { id: p.id + 'a' + (p.cars.length + 1), car: o.car || '', plate: o.plate || '', vin: o.vin || '' }; p.cars.push(c); }
+      if (c) o.carId = c.id;
+    });
+    return persons;
+  }
+  Object.assign(STO, { isPhone, normPhone, clientLabel, clientKey, buildClients });
+
+  /* ---------- вставка из выгрузки магазина ---------- */
+  function parsePaste(text) {
+    const rows = String(text || '').replace(/\r/g, '').split('\n').map(l => l.split('\t').map(c => c.trim())).filter(r => r.some(c => c));
+    if (!rows.length) return { items: [], header: false };
+    const toNum = s => { const n = parseFloat(String(s).replace(/\s| /g, '').replace(/[₽р]|руб\.?/gi, '').replace(',', '.')); return isNaN(n) ? null : n; };
+    const map = { art: -1, name: -1, brand: -1, price: -1, qty: -1 };
+    const h = rows[0].map(low);
+    const find = re => h.findIndex(x => re.test(x));
+    const header = h.some(x => /артикул|номер|код|наимен|описан|назван|бренд|производ|цена|кол|заказ/.test(x));
+    if (header) {
+      map.art = find(/артикул|номер|код/); map.name = find(/наимен|описан|назван|товар/); map.brand = find(/бренд|производ|марка/);
+      map.price = find(/цена|стоим/); map.qty = find(/кол|заказ|шт/);
+      rows.shift();
+    }
+    if (map.art < 0 && map.name < 0) Object.assign(map, { art: 0, name: 1, brand: 2, price: 3, qty: 4 });
+    if (map.price < 0) map.price = 3;
+    if (map.qty < 0) map.qty = 4;
+    const items = rows.map(r => ({
+      art: map.art >= 0 ? r[map.art] || '' : '', name: map.name >= 0 ? r[map.name] || '' : '', brand: map.brand >= 0 ? r[map.brand] || '' : '',
+      cost: toNum(r[map.price] ?? ''), qty: toNum(r[map.qty] ?? '') ?? 1,
+    })).filter(it => (it.art || it.name) && it.cost != null);
+    return { items, header };
+  }
+  STO.parsePaste = parsePaste;
+
+  /* ---------- вставка, скопированная прямо со страницы сайта (корзина/заказ Rossko и похожие) ----------
+     Каждое поле на своей строке: «Бренд Артикул», название, доставка…, цена, «N шт.», сумма. */
+  const MON_RU = ['январ', 'феврал', 'март', 'апрел', 'ма', 'июн', 'июл', 'август', 'сентябр', 'октябр', 'ноябр', 'декабр'];
+  function splitBrandArt(s, brands, htmlMap) {
+    const t = String(s || '').replace(/^\[|\]\(.*\)$/g, '').trim();
+    const key = t.replace(/\s+/g, '').toLowerCase();
+    if (htmlMap && htmlMap[key]) return htmlMap[key];
+    let best = '';
+    (brands || []).forEach(b => { const bb = b.replace(/\s+/g, '').toLowerCase(); if (bb && key.startsWith(bb) && key.length > bb.length && bb.length > best.replace(/\s+/g, '').length) best = b; });
+    if (best) {
+      let n = 0, i = 0; const bl = best.replace(/\s+/g, '').length;
+      while (i < t.length && n < bl) { if (!/\s/.test(t[i])) n++; i++; }
+      return { brand: best, art: t.slice(i).trim() };
+    }
+    if (/\s/.test(t)) {
+      const k = t.lastIndexOf(' '); let brand = t.slice(0, k).trim(), art = t.slice(k + 1);
+      const m = art.match(/^([A-Za-zА-Яа-яЁё]*[a-zа-яё])([A-Z0-9].*)$/);
+      if (m) { brand += ' ' + m[1]; art = m[2]; }
+      return { brand, art };
+    }
+    for (let i = 1; i < t.length; i++) {
+      const a = t[i - 1], b = t[i];
+      if ((/[a-zа-яё]/.test(a) && /[A-ZА-ЯЁ0-9]/.test(b)) || (/[A-Za-zА-Яа-яЁё]/.test(a) && /[0-9]/.test(b))) return { brand: t.slice(0, i), art: t.slice(i) };
+    }
+    return { brand: '', art: t };
+  }
+  function htmlBrandMap(html) {
+    const map = {};
+    if (!html || typeof DOMParser === 'undefined') return map;
+    try {
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      doc.querySelectorAll('a').forEach(a => {
+        const parts = [];
+        const walk = n => n.childNodes.forEach(c => { if (c.nodeType === 3) { const v = c.textContent.trim(); if (v) parts.push(v); } else walk(c); });
+        walk(a);
+        if (parts.length >= 2) map[parts.join('').replace(/\s+/g, '').toLowerCase()] = { brand: parts[0], art: parts.slice(1).join('') };
+      });
+    } catch (e) {}
+    return map;
+  }
+  function parseSitePaste(text, html, brands, today) {
+    const raw = String(text || '').replace(/\r/g, '').split('\n').map(l => l.replace(/ /g, ' ').trim()).filter(Boolean);
+    const isQty = l => /^\d+(?:[.,]\d+)?\s*шт\.?$/i.test(l);
+    if (!raw.some(isQty)) return null;
+    const num = l => /^-?[\d\s]+(?:[.,]\d+)?\s*(?:₽|руб\.?|р\.)?$/i.test(l) ? parseFloat(l.replace(/[^\d,.-]/g, '').replace(',', '.')) : null;
+    const isDate = l => /^\d{1,2}\s+(январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)/i.test(l);
+    const isNoise = l => l === 'i' || /^отменить$|^удалить$/i.test(l) || /склад|в пути|в наличии|под заказ|^\d+\s+(на|в)\s/i.test(l) || /^с \d{1,2}:\d{2}/.test(l);
+    const map = htmlBrandMap(html), items = [];
+    let start = 0, lastDelivery = '';
+    for (let i = 0; i < raw.length; i++) {
+      if (!isQty(raw[i])) continue;
+      const qty = parseFloat(raw[i].replace(',', '.'));
+      let pi = i - 1; while (pi >= start && num(raw[pi]) == null) pi--;
+      const cost = pi >= start ? num(raw[pi]) : null;
+      const sumLine = i + 1 < raw.length && num(raw[i + 1]) != null ? i + 1 : -1;
+      const rec = raw.slice(start, pi >= start ? pi : i);
+      start = (sumLine > 0 ? sumLine : i) + 1;
+      if (cost == null || !rec.length) continue;
+      const head = rec[0];
+      const nameLines = [];
+      for (let k = 1; k < rec.length; k++) { if (isDate(rec[k]) || isNoise(rec[k])) break; nameLines.push(rec[k]); }
+      const dl = rec.find(isDate);
+      if (dl) {
+        const m = dl.match(/^(\d{1,2})\s+([а-яё]+)/i), mi = MON_RU.findIndex(x => m[2].toLowerCase().startsWith(x));
+        if (mi >= 0) { const td = today || new Date().toISOString().slice(0, 10); let y = +td.slice(0, 4); if (mi + 1 < +td.slice(5, 7) - 6) y++;
+          const d = y + '-' + String(mi + 1).padStart(2, '0') + '-' + String(+m[1]).padStart(2, '0'); if (d > lastDelivery) lastDelivery = d; }
+      }
+      const ba = splitBrandArt(head, brands, map);
+      items.push({ art: ba.art, brand: ba.brand, name: nameLines.join(' '), cost, qty: isNaN(qty) ? 1 : qty });
+    }
+    const site = /rossko/i.test(html || '') || /rossko/i.test(text || '') ? 'Rossko' : '';
+    return { items, header: false, site, delivery: lastDelivery };
+  }
+  STO.parseSitePaste = parseSitePaste;
+
+  /* Mikado (portal.mikado-parts.ru): «БРЕНД · АРТИКУЛ», название, количество, цена за штуку «1 850,88 ₽», дальше доставка и статус */
+  function parseMikadoPaste(text) {
+    const lines = String(text || '').replace(/\r/g, '').split('\n').map(l => l.replace(/ /g, ' ').trim()).filter(Boolean);
+    const headRe = /^\[?(.+?)\s+[·•]\s+([^\]\s][^\]]*?)\]?(?:\(.*\))?$/;
+    const isHead = l => headRe.test(l) && !/₽/.test(l);
+    if (!lines.some(isHead)) return null;
+    const price = l => /^[\d\s]+(?:[.,]\d+)?\s*(?:₽|р\.?|руб\.?)$/i.test(l) ? parseFloat(l.replace(/[^\d,.]/g, '').replace(',', '.')) : null;
+    const items = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (!isHead(lines[i])) continue;
+      const m = lines[i].match(headRe);
+      let j = i + 1; const name = [];
+      while (j < lines.length && !isHead(lines[j]) && !/^\d+(?:[.,]\d+)?$/.test(lines[j]) && price(lines[j]) == null) { if (!/^new$/i.test(lines[j])) name.push(lines[j]); j++; }
+      let qty = 1, cost = null;
+      if (j < lines.length && /^\d+(?:[.,]\d+)?$/.test(lines[j])) { qty = parseFloat(lines[j].replace(',', '.')); j++; }
+      if (j < lines.length && price(lines[j]) != null) cost = price(lines[j]);
+      if (cost == null) continue;
+      items.push({ brand: m[1].trim(), art: m[2].trim().replace(/\s+NEW$/i, ''), name: name.join(' '), cost, qty });
+    }
+    return { items, header: false, site: 'Mikado', delivery: '' };
+  }
+  STO.parseMikadoPaste = parseMikadoPaste;
+
+  /* ПП (история заказов на сайте): строки через Tab —
+     дата время | № заказа | № позиции | (картинка) | бренд | артикул | название | склад | вес | срок | дата поставки | заказано | кол-во 2 | цена за шт. | сумма | статус */
+  function parsePPPaste(text) {
+    const rows = String(text || '').replace(/\r/g, '').split('\n').map(l => l.replace(/ /g, ' ').split('\t').map(c => c.trim()));
+    const isRow = c => /^\d{2}\.\d{2}\.\d{4}(\s+\d{1,2}:\d{2}(:\d{2})?)?$/.test(c[0] || '') && c.length >= 10;
+    if (!rows.some(isRow)) return null;
+    const num = v => { const t = String(v || '').replace(/\s/g, '').replace(',', '.'); return t !== '' && !isNaN(+t) ? +t : null; };
+    const items = [];
+    rows.filter(isRow).forEach(c => {
+      let d = -1;
+      for (let i = 3; i < c.length; i++) if (/^\d{2}\.\d{2}\.\d{4}$/.test(c[i])) { d = i; break; }
+      if (d < 0) return;
+      const qty = num(c[d + 1]), cost = num(c[d + 3]);
+      if (cost == null) return;
+      const mid = c.slice(3, d).filter(Boolean);           /* бренд, артикул, название, склад, вес, срок */
+      const brand = mid[0] || '', art = mid[1] || '', name = mid[2] || '';
+      const m = c[0].match(/^(\d{2})\.(\d{2})\.(\d{4})/);
+      items.push({ brand, art, name, cost, qty: qty || 1, date: m ? m[3] + '-' + m[2] + '-' + m[1] : '', status: c[d + 5] || '' });
+    });
+    return { items, header: false, site: 'ПП', delivery: '' };
+  }
+  STO.parsePPPaste = parsePPPaste;
+  STO.splitBrandArt = splitBrandArt;
+
+  /* ---------- расчёты ---------- */
+  function paramsFor(cfg, month) {
+    let p = null;
+    (cfg.params || []).slice().sort((a, b) => (a.from < b.from ? -1 : 1)).forEach(x => { if (x.from <= month) p = x; });
+    return p;
+  }
+  function taxStart(cfg) { return (cfg.params || []).map(p => p.from).sort()[0] || null; }
+  function markupPrice(cfg, cost) {
+    if (cost == null) return null;
+    for (const t of (cfg && cfg.markup) || DEFAULT_MARKUP) if (t.upTo == null || cost <= t.upTo) return r2(cost * t.k);
+    return cost;
+  }
+  Object.assign(STO, { paramsFor, taxStart, markupPrice });
+
+  function index(D) {
+    const ordersByNum = {}, ordersById = {}, partsByOrder = {}, paysByOrder = {}, stockByArt = {}, blocks = {};
+    D.orders.forEach(o => { ordersById[o.id] = o; if (o.num != null) ordersByNum[o.num] = o; });
+    D.parts.forEach(p => {
+      if (p.order != null) (partsByOrder[p.order] = partsByOrder[p.order] || []).push(p);
+      if (p.blk) (blocks[p.blk] = blocks[p.blk] || []).push(p);
+    });
+    D.pays.forEach(p => { if (p.order != null) (paysByOrder[p.order] = paysByOrder[p.order] || []).push(p); });
+    D.stock.forEach(s => { stockByArt[s.art] = s; });
+    const lastPay = D.pays.reduce((m, p) => (p.date > m ? p.date : m), '');
+    const settledCredit = {}, debtWriteoffs = {}, saleCredits = {}, transferred = Object.create(null), saleTransferred = Object.create(null);
+    for (const row of D.creditTransfers || []) {
+      const f = row.fromKind === 'sale' ? saleTransferred : transferred;
+      const t = row.toKind === 'sale' ? saleTransferred : transferred;
+      f[row.from] = r2((f[row.from] || 0) - row.amount);
+      t[row.to] = r2((t[row.to] || 0) + row.amount);
+    }
+    for (const entry of D.creditSettlements || []) {
+      if (entry.writeoff) debtWriteoffs[entry.oid] = r2((debtWriteoffs[entry.oid] || 0) + entry.amount);
+      if (entry.saleId) { saleCredits[entry.saleId] = r2((saleCredits[entry.saleId] || 0) + entry.amount); continue; }
+      settledCredit[entry.oid] = r2((settledCredit[entry.oid] || 0) + entry.amount);
+    }
+    const returnOutcomes = new Map((D.returnOutcomes || []).map(row => [String(row.sourceId), row]));
+    return { returnOutcomes, transferred, saleTransferred, debtWriteoffs, settledCredit, saleCredits, ordersByNum, ordersById, partsByOrder, paysByOrder, stockByArt, blocks, lastPay, fixed: new Set((D.cfg.fixedNames || DEFAULT_FIXED).map(low)) };
+  }
+  STO.index = index;
+
+  function partPeriod(p, X) {
+    if (p.order == null || p.keepMonth || !p.date || p.date < '2026-10-01') return p.month;
+    const o = X.ordersByNum[p.order];
+    return o && o.doneDate ? monthOf(o.doneDate) : 'work';
+  }
+  STO.partPeriod = partPeriod;
+  /* себестоимость проданного масла: закупка, запомненная в момент продажи (p.oilCost, с 10.11.2026);
+     если не запомнена — текущая закупка из карточки склада */
+  function oilSaleEligible(p, st) {
+    if (!st || !st.oil || p.client === 'СТО (масло/антифриз)') return false;
+    if (!st.oilStart) return true;
+    return low(p.sup) === 'склад' && p.date >= st.oilStart
+      && (!p.month || p.month >= st.oilStart.slice(0, 7))
+      && !Object.prototype.hasOwnProperty.call(st.preOilRows || {}, p.id);
+  }
+  STO.oilSaleEligible = oilSaleEligible;
+  const oilCostOf = (p, X) => {
+    const s = X.stockByArt[p.art];
+    if (p.fundArt === p.art && p.fundUnit != null && low(p.sup) === 'склад')
+      return p.fundUnit * (p.qty || 0);
+    if (!oilSaleEligible(p, s)) return 0;
+    const c = p.oilCost != null && p.oilArt === p.art ? p.oilCost : s.cost;
+    return c ? c * (p.qty || 0) : 0;
+  };
+  STO.oilCostOf = oilCostOf;
+
+  /* Долг блока запчастей, как столбец V в Excel: оплачено − (сумма − возвраты) */
+  function blockDebt(rows) {
+    const st = rows[0];
+    if (st && 'V' in st && !rows.some(p => p.app || p.edited)) return -(st.V || 0);
+    /* adj — замороженная разница со старым Excel (переезд 08.11.2026): старый долг не «прыгает» после правок */
+    let L = 0, U = 0, A = 0;
+    rows.forEach(p => { if (!p.ret) L += p.sum || 0; if (p.paid != null) U += p.paid; if (p.adj) A += p.adj; });
+    return L - U + A;
+  }
+  /* Долг по работам, как столбец R: сумма сделанных работ − оплачено */
+  function appPaid(o, X) { return o.num != null ? (X.paysByOrder[o.num] || []).reduce((s, p) => (p.app ? s + p.amount : s), 0) : 0; }
+  function worksDebt(o, X) {
+    const late = (X.paysByOrder[o.num] || []).filter(p => p.lateOrderPayment || p.closedCreditRefund);
+    const rounding = (X.settledCredit[o.id] || 0) - (X.transferred[o.id] || 0) + late.reduce((sum, p) => sum + (p.paymentRounding || 0), 0);
+    if ('R' in o && !o.edited) return -(o.R || 0) + rounding - late.reduce((sum, p) => sum + p.amount, 0);
+    return o.works.reduce((s, w) => s + (w.done ? w.sum || 0 : 0), 0) - (o.paid || 0) - appPaid(o, X) + (o.adj || 0) + rounding;
+  }
+
+  function orderTotals(o, X) {
+    const works = o.works.reduce((s, w) => s + (w.sum || 0), 0);
+    const parts = o.num != null ? X.partsByOrder[o.num] || [] : [];
+    /* запчасти — все заказанные в наряде (и полученные, и «НЕТ»), кроме возвратов (с 10.11.2026) */
+    const partsSum = parts.filter(p => !p.ret).reduce((s, p) => s + (p.sum || 0), 0);
+    const partsWait = parts.filter(p => p.no && !p.ret).reduce((s, p) => s + (p.sum || 0), 0);
+    const pays = o.num != null ? X.paysByOrder[o.num] || [] : [];
+    const blkIds = [...new Set(parts.map(p => p.blk).filter(Boolean))];
+    let debt = worksDebt(o, X) + o.works.reduce((s, w) => s + (w.done ? 0 : w.sum || 0), 0);
+    let partsPaid = 0;
+    blkIds.forEach(b => {
+      const rows = X.blocks[b] || [];
+      debt += blockDebt(rows) + (X.saleCredits[b] || 0);
+      rows.forEach(p => { if (p.paid != null && !p.stockIn) partsPaid += p.paid; });
+    });
+    parts.filter(p => !p.blk).forEach(p => { if (!p.ret) debt += p.sum || 0; });
+    const total = r2(works + partsSum + (X.settledCredit[o.id] || 0) - (X.debtWriteoffs[o.id] || 0) + pays.reduce((sum, p) => sum + (p.paymentRounding || 0), 0));
+    const waiting = parts.filter(p => p.no && !p.ret).length;
+    return { works: r2(works), parts: r2(partsSum), partsWait: r2(partsWait), total, paid: r2((o.paid || 0) + partsPaid + appPaid(o, X) + (X.transferred[o.id] || 0)), debt: r2(debt), waiting, partsList: parts, paysList: pays };
+  }
+  // Client-facing balance: ordered parts (including pending delivery), not planned work.
+  function clientOrderDebt(o, t, undated) {
+    if (o.completedDate || o.doneDate) return Math.max(0, t.debt);
+    if (!undated) return 0;
+    const due = r2(t.partsList.filter(p => !p.ret && !p.kind && !p.stockIn)
+      .reduce((n,p) => n + Math.max(0,+p.sum || 0),0));
+    return Math.max(0, Math.min(t.debt,r2(due-Math.max(0,t.paid))));
+  }
+  STO.clientOrderDebt = clientOrderDebt;
+  STO.orderTotals = orderTotals;
+  STO.blockDebt = blockDebt;
+
+  function stockQty(s, D) {
+    let q = s.qtyBase || 0;
+    D.parts.forEach(p => {
+      if (!p.app || p.ret || p.art !== s.art || p.no) return;
+      if (p.stockIn) q += (p.qty || 0) * (p.receiptLitres || (s.pourByLitre ? s.packLitres : 1));
+      else if (p.sup === 'Склад') q -= (p.qty || 0) * (s.pourByLitre && s.packSaleRows?.[p.id] ? s.packLitres : 1);
+    });
+    return r2(q);
+  }
+  STO.stockQty = stockQty;
+
+  const isCash = t => t === 'Наличные' || t === '₽';
+
+  /* Отчёт за месяц — как столбец листа «Итог_расчёт» */
+  // The VAT field opts that rate period into the bank-withholding model.
+  // An old locked month without this snapshot keeps its historical calculation.
+  function acquiringPolicy(cfg, month, params, type) {
+    const closed = cfg.closed?.[month];
+    if (closed && !closed.unlocked) return closed[type + 'Acquiring'] || null;
+    const prefix = type === 'qr' ? 'acqQr' : 'acqCard';
+    const vat = params?.[prefix + 'Vat'];
+    return Number.isFinite(vat) && vat >= 0 && vat <= 1
+      ? { rate: +params[prefix] || 0, vat } : null;
+  }
+  const cardCommissionPolicy = (cfg, month, params = paramsFor(cfg, month)) => acquiringPolicy(cfg, month, params, 'card');
+  const qrCommissionPolicy = (cfg, month, params = paramsFor(cfg, month)) => acquiringPolicy(cfg, month, params, 'qr');
+  const bankCommission = (base, policy) => r2(base * policy.rate * (1 + policy.vat));
+  // Derived cash effect, never a new ledger payment. A separately entered
+  // acquiring charge settles the accrued bank withholding instead of duplicating it.
+  function bankAcquiring(D, X) {
+    if (!D.cfg || !(D.cfg.params || []).some(p => Number.isFinite(p.acqCardVat) || Number.isFinite(p.acqQrVat)) &&
+        !Object.values(D.cfg.closed || {}).some(c => c.cardAcquiring || c.qrAcquiring)) return {};
+    const byMonth = new Map(), entry = m => {
+      if (!byMonth.has(m)) byMonth.set(m,{ card:0, qr:0, manual:0 });
+      return byMonth.get(m);
+    };
+    for (const p of D.pays) {
+      const m = monthOf(p.date);
+      if (!m) continue;
+      if (p.type === 'Карта' && p.amount > 0) entry(m).card += p.amount;
+      if (p.type === 'QR' && p.amount > 0) entry(m).qr += p.amount;
+      if (!p.tr && X.fixed?.has('эквайринг') && low(p.name) === 'эквайринг') entry(m).manual -= p.amount || 0;
+    }
+    const result = {};
+    let active = false, accrued = 0, entered = 0, previous = 0;
+    for (const [month, row] of [...byMonth].sort(([a],[b]) => a.localeCompare(b))) {
+      const policy = cardCommissionPolicy(D.cfg, month);
+      const qrPolicy = qrCommissionPolicy(D.cfg, month);
+      if (policy || qrPolicy) active = true;
+      if (!active) continue;
+      accrued = r2(accrued + (policy ? bankCommission(row.card, policy) : 0) + (qrPolicy ? bankCommission(row.qr, qrPolicy) : 0));
+      entered = r2(entered + row.manual);
+      const total = r2(Math.max(0, accrued - Math.max(0, entered)));
+      result[month] = { total, delta:r2(total - previous) };
+      previous = total;
+    }
+    return result;
+  }
+  function derivedBankFee(D, X, month) {
+    let cum = 0, delta = 0;
+    for (const [m,r] of Object.entries(bankAcquiring(D,X))) {
+      if (m <= month) cum = r.total;
+      if (m === month) delta = r.delta;
+    }
+    return { cum, delta };
+  }
+  STO.cardCommissionPolicy = cardCommissionPolicy;
+  STO.qrCommissionPolicy = qrCommissionPolicy;
+
+  function monthReport(D, X, month, opts) {
+    const cfg = D.cfg, start = taxStart(cfg), live = opts && opts.live;
+    let works = 0, sub = 0, nik = 0, rnd = 0;
+    /* w.kind / p.kind: 'rnd' — округление до 100 при оплате без чека, 'noch' — клиент не взял сдачу; в бланк не печатаются, в отчёте отдельной строкой */
+    D.orders.forEach(o => o.works.forEach(w => {
+      if (w.done && monthOf(w.done) === month) { if (w.kind) { rnd += w.sum || 0; return; } works += w.sum || 0; sub += w.sub || 0; nik += w.nik || 0; }
+    }));
+    for (const entry of D.creditSettlements || []) if (monthOf(entry.date) === month) rnd += entry.amount;
+    for (const p of D.pays) if (p.paymentRounding && monthOf(p.date) === month) rnd += p.paymentRounding;
+    let partsSale = 0, partsCost = 0, oilCost = 0, stoExp = 0, piggy = 0, oilBuy = 0, salesForRevenue = 0, oilSoldCost = 0;
+    D.parts.forEach(p => {
+      const per = p.receivedDate ? monthOf(p.receivedDate) : partPeriod(p, X);
+      if (per === month && !p.no && !p.ret && p.kind) rnd += p.sum || 0;
+      else if (per === month && !p.no && !p.ret) {
+        partsSale += p.sum || 0;
+        partsCost += (p.cost || 0) * (p.qty || 0);
+        oilCost += oilCostOf(p, X);
+        if (!low(p.client).startsWith('сто')) salesForRevenue += p.sum || 0;
+      }
+      if (p.month === month) {
+        if (p.client === 'СТО') stoExp += p.paid || 0;
+        if (p.client === 'СТО (копилка)') piggy += p.sum || 0;
+        if (p.client === 'СТО (масло/антифриз)') oilBuy += p.sum || 0;
+      }
+      if (!p.no && !p.ret && (p.fundMonth || p.month) === month) oilSoldCost += oilCostOf(p, X);
+    });
+    const stoProfit = works - sub - nik;
+    const liveParts = partsSale - partsCost - oilCost;
+    const liveItogo = stoProfit + liveParts + rnd - stoExp;
+    const closed = !live && cfg.closed && cfg.closed[month];
+    const partsProfit = closed ? closed.partsProfit : liveParts;
+    const stoExpShown = closed ? closed.stoExp : stoExp;
+    const rndShown = closed ? (closed.rnd || 0) : rnd;
+    const itogo = stoProfit + partsProfit + rndShown - stoExpShown;
+
+    const taxMode = !!start && month >= start;
+    const inMonth = p => monthOf(p.date) === month;
+    let revenue = 0, withReceipt = 0, receipts = 0, card = 0, qr = 0, noMark = 0, refunds = 0;
+    if (taxMode) {
+      D.pays.forEach(p => {
+        if (!inMonth(p)) return;
+        if (p.refund && p.amount < 0) {
+          if (p.receipt === true) { withReceipt += p.amount; refunds += -p.amount; }
+          if (p.receipt === true) revenue += p.amount;
+          return;
+        }
+        if (!(p.amount > 0)) return;
+        if (p.receipt === true) { withReceipt += p.amount; receipts++; }
+        if (p.receipt === true || p.receipt === false) revenue += p.amount;
+        else if (p.order != null) noMark++;
+        if (p.type === 'Карта') card += p.amount;
+        if (p.type === 'QR') qr += p.amount;
+      });
+    } else {
+      revenue = works + salesForRevenue;
+      withReceipt = revenue;
+    }
+    const nowM = monthOf(todayISO());
+    const status = closed ? (Math.round(liveItogo - closed.itogo) === 0 ? 'Закрыт' : 'Изменился') : month === nowM ? 'Текущий' : month < nowM ? 'Не закрыт' : '—';
+    const out = {
+      month, status, closed: closed || null, liveItogo: r2(liveItogo), diff: closed ? Math.round(liveItogo - closed.itogo) : 0, taxMode,
+      works: r2(works), sub: r2(sub), nik: r2(nik), stoProfit: r2(stoProfit), partsSale: r2(partsSale), partsProfit: r2(partsProfit),
+      rnd: r2(rndShown), stoExp: r2(stoExpShown), piggy: Math.round(piggy), oilBuy: Math.round(oilBuy), itogo: r2(itogo), revenue: r2(revenue),
+      withReceipt: r2(withReceipt), withoutReceipt: r2(revenue - withReceipt), receipts, noMark, refunds: r2(refunds), tax: 0, fixedSum: 0, rest: null, oilSoldCost,
+    };
+    if (taxMode) {
+      const pr = paramsFor(cfg, month);
+      const rate = pr.usn || 0;
+      /* взнос 1% с дохода ИП сверх 300 000 ₽ за год: доход = оплаты с чеком с января (+ доход до программы в год старта учёта) */
+      const VZ_LIM = 300000, y = month.slice(0, 4);
+      let yearBefore = y === start.slice(0, 4) ? (+cfg.ipIncomeBefore || 0) : 0;
+      if (!(opts && opts.noVz)) {
+        X._wr = X._wr || {};
+        for (let m = y + '-01'; m < month; m = addMonths(m, 1)) {
+          if (m < start) continue;
+          if (X._wr[m] == null) X._wr[m] = monthReport(D, X, m, { noVz: true }).withReceipt;
+          yearBefore += X._wr[m];
+        }
+      }
+      const yearInc = yearBefore + withReceipt;
+      const vz1 = opts && opts.noVz ? 0 : r2(0.01 * (Math.max(0, yearInc - VZ_LIM) - Math.max(0, yearBefore - VZ_LIM)));
+      /* взносы за дни ИП до начала учёта (регистрация 30.10.2026 → 2 дня октября) — начисляются в первом месяце учёта */
+      const vznosPre = month === start ? r2(+cfg.vznosBefore || 0) : 0;
+      const policy = cardCommissionPolicy(cfg, month, pr), qrPolicy = qrCommissionPolicy(cfg, month, pr);
+      const fixed = { rent: pr.rent || 0, acc: pr.acc || 0, elec: pr.elec || 0, term: pr.term || 0, vznos: (pr.vznosYear || 0) / 12 + vznosPre, acqCard: policy ? bankCommission(card, policy) : card * (pr.acqCard || 0), acqQr: qrPolicy ? bankCommission(qr, qrPolicy) : qr * (pr.acqQr || 0) };
+      /* свои виды постоянных расходов (Настройки → «+ Вид расхода»): cfg.fixedExtra [{k, name}], суммы — в строке периода pr.x[k] */
+      const fixedExtra = (cfg.fixedExtra || []).map(e => ({ k: e.k, name: e.name, sum: r2(+((pr.x || {})[e.k]) || 0) }));
+      fixedExtra.forEach(e => { fixed['x_' + e.k] = e.sum; });
+      const fixedSum = Object.values(fixed).reduce((a, b) => a + b, 0);
+      const paidByKind = {};
+      let paidFixed = 0;
+      D.pays.forEach(p => {
+        if (!inMonth(p) || !X.fixed.has(low(p.name))) return;
+        paidFixed -= p.amount; paidByKind[low(p.name)] = (paidByKind[low(p.name)] || 0) - p.amount;
+      });
+      const withheld = opts?.noVz || opts?.skipWithheld ? 0 : derivedBankFee(D, X, month).delta;
+      if (withheld) { paidFixed += withheld; paidByKind['эквайринг'] = r2((paidByKind['эквайринг'] || 0) + withheld); }
+      Object.assign(out, { params: pr, cardFeePolicy:policy, ...(qrPolicy ? { qrFeePolicy:qrPolicy } : {}), rate, vznosPre, usnTax: r2(withReceipt * rate), vz1, yearInc: r2(yearInc), vzLim: VZ_LIM, tax: r2(withReceipt * rate + vz1), fixed, fixedExtra, fixedSum: r2(fixedSum), card: r2(card), qr: r2(qr), paidFixed: r2(paidFixed), paidByKind });
+      out.rest = r2(itogo - out.tax - fixedSum);
+    }
+    return out;
+  }
+  STO.monthReport = monthReport;
+
+  /* Деньги на конец месяца и движения за месяц (строки 44–56) */
+  function money(D, X, month) {
+    const eom = month + '-31';
+    const acc = name => {
+      const n = low(name);
+      return D.pays.reduce((s, p) => (p.date <= eom && (p.type === 'безнал' || p.type === '₽/безнал') && low(p.name) === n ? s + p.amount : s), 0);
+    };
+    let cash = 0, ip = 0;
+    D.pays.forEach(p => {
+      if (p.date > eom) return;
+      if (isCash(p.type) || p.type === '₽/безнал') cash += p.amount;
+      if (p.type === 'Карта' || p.type === 'QR') ip += p.amount;
+      else if (p.type === 'безнал' && (low(p.name) === 'ип карта (антон)' || X.fixed.has(low(p.name)))) ip += p.amount;
+    });
+    const inM = p => monthOf(p.date) === month;
+    const zp = who => {
+      const n = low(who);
+      return D.pays.reduce((s, p) => {
+        if (!inM(p) || low(p.name) !== n || low(p.note) !== 'зп') return s;
+        if (isCash(p.type)) return s - p.amount;
+        if (p.type === 'безнал') return s + p.amount;
+        return s;
+      }, 0);
+    };
+    const personal = -D.pays.reduce((s, p) => (inM(p) && low(p.name) === 'личные расходы' ? s + p.amount : s), 0);
+    return { cash: r2(cash), anton: r2(acc('Антон')), gleb: r2(acc('Глеб')), piggy: r2(acc('Копилка')), ip: r2(ip - derivedBankFee(D,X,month).cum), personal: r2(personal), zpGleb: r2(zp('Глеб')), zpAnton: r2(zp('Антон')) };
+  }
+  STO.money = money;
+
+  /* Начислено налогов и постоянных расходов, но не оплачено (строка 80) */
+  function unpaid(D, X, month) {
+    const start = taxStart(D.cfg);
+    if (!start || month < start) return null;
+    let accrued = 0;
+    for (let m = start; m <= month; m = addMonths(m, 1)) { const r = monthReport(D, X, m, {skipWithheld:true}); accrued += r.tax + r.fixedSum; }
+    const eom = month + '-31', from = start + '-01';
+    const paid = -D.pays.reduce((s, p) => (p.date >= from && p.date <= eom && X.fixed.has(low(p.name)) ? s + p.amount : s), 0);
+    const paidTotal = paid + derivedBankFee(D,X,month).cum;
+    return { accrued: r2(accrued), paid: r2(paidTotal), left: r2(accrued - paidTotal) };
+  }
+  STO.unpaid = unpaid;
+  /* «Счёт» по каждому виду налога и постоянных расходов: долг с прошлых месяцев, начислено, оплачено, осталось.
+     Оплаты гасят самые старые начисления (за какой месяц висит долг — в debts). Итог совпадает с unpaid(). */
+  function fixedAccruals(r) {
+    if (!r.taxMode) return {};
+    const f = r.fixed, a = { 'налог': r.tax, 'взносы': f.vznos, 'аренда': f.rent, 'бухгалтер': f.acc, 'электричество': f.elec, 'аренда терминала': f.term, 'эквайринг': (f.acqCard || 0) + (f.acqQr || 0) };
+    (r.fixedExtra || []).forEach(e => { a[low(e.name)] = (a[low(e.name)] || 0) + e.sum; });
+    return a;
+  }
+  function fixedLedger(D, X, month) {
+    const start = taxStart(D.cfg);
+    if (!start || month < start) return null;
+    const kinds = new Map(), acquiring = bankAcquiring(D,X);
+    const K = k => kinds.get(k) || kinds.set(k, { open: 0, acc: 0, paid: 0, advance: 0, q: [] }).get(k);
+    const cents = n => Math.round(n * 100), net = x => x.q.reduce((sum, q) => sum + q.left, 0) - x.advance;
+    const post = (x, m, value) => {
+      if (value > 0) {
+        const used = Math.min(value, x.advance);
+        x.advance -= used;
+        if (value > used) x.q.push({ m, left: value - used });
+      } else if (value < 0) {
+        let credit = -value;
+        for (const q of x.q) {
+          const used = Math.min(q.left, credit);
+          q.left -= used; credit -= used;
+          if (!credit) break;
+        }
+        x.advance += credit;
+      }
+    };
+    for (let m = start; m <= month; m = addMonths(m, 1)) {
+      if (m === month) kinds.forEach(x => { x.open = net(x); });
+      const r = monthReport(D, X, m, {skipWithheld:true}), acc = fixedAccruals(r);
+      Object.keys(acc).forEach(k => {
+        const v = cents(acc[k] || 0); if (!v) return;
+        const x = K(k); post(x, m, v); if (m === month) x.acc += v;
+      });
+      const paid = {};
+      D.pays.forEach(p => { if (monthOf(p.date) === m && X.fixed.has(low(p.name))) paid[low(p.name)] = (paid[low(p.name)] || 0) - p.amount; });
+      if (acquiring[m]?.delta) paid['эквайринг'] = (paid['эквайринг'] || 0) + acquiring[m].delta;
+      Object.keys(paid).forEach(k => {
+        const x = K(k), v = cents(paid[k]);
+        if (m === month) x.paid += v;
+        post(x, m, -v);
+      });
+    }
+    const out = [];
+    kinds.forEach((x, k) => {
+      const byMonth = {};
+      x.q.forEach(q => { if (q.left) byMonth[q.m] = r2((byMonth[q.m] || 0) + q.left / 100); });
+      const debts = Object.entries(byMonth).filter(([m]) => m < month).map(([m, sum]) => ({ m, sum }));
+      out.push({ k, open: x.open / 100, acc: x.acc / 100, paid: x.paid / 100, left: net(x) / 100, debts, byMonth, advance: x.advance / 100 });
+    });
+    const tot = out.reduce((a, x) => ({ open: r2(a.open + x.open), acc: r2(a.acc + x.acc), paid: r2(a.paid + x.paid), left: r2(a.left + x.left) }), { open: 0, acc: 0, paid: 0, left: 0 });
+    return { kinds: out, tot };
+  }
+  STO.fixedLedger = fixedLedger;
+
+  /* ИП за период (квартал/год): налоги и взносы — начислено/уплачено/сроки, движение по ИП карте */
+  const IP_TAX = ['налог', 'взносы'];
+  function ipPeriod(D, X, months, date = todayISO()) {
+    const start = taxStart(D.cfg), asOf = monthOf(date);
+    const ms = [...new Set(months)].sort().filter(m => start && m >= start);
+    const o = { months: ms, inc: 0, usn: 0, vznos: 0, vz1: 0, paid: 0, card: 0, qr: 0, inOther: 0, out: {}, ipStart: 0, ipEnd: 0, acc: 0, left: 0, futureVznos: 0 };
+    if (!ms.length) return o;
+    const actual = ms.filter(m => m <= asOf), future = ms.filter(m => m > asOf);
+    for (const m of future) {
+      const p = paramsFor(D.cfg, m);
+      o.futureVznos += r2((+p?.vznosYear || 0) / 12 + (m === start ? r2(+D.cfg.vznosBefore || 0) : 0));
+    }
+    o.futureVznos = r2(o.futureVznos);
+    if (!actual.length) return o;
+    if (D.pays.some(p => p.date > date)) { D = { ...D, pays: D.pays.filter(p => !(p.date > date)) }; X = index(D); }
+    actual.forEach(m => {
+      const r = monthReport(D, X, m);
+      o.inc += r.withReceipt || 0; o.usn += r.usnTax || 0; o.vz1 += r.vz1 || 0; o.vznos += r2((r.fixed && r.fixed.vznos) || 0);
+    });
+    const set = new Set(actual);
+    D.pays.forEach(p => {
+      if (!set.has(monthOf(p.date))) return;
+      const n = low(p.name);
+      if (IP_TAX.includes(n)) o.paid -= p.amount;
+      if (p.type === 'Карта') o.card += p.amount;
+      else if (p.type === 'QR') o.qr += p.amount;
+      else if (p.type === 'безнал' && (n === 'ип карта (антон)' || X.fixed.has(n))) {
+        if (p.amount < 0) { const k = p.name || '—'; o.out[k] = (o.out[k] || 0) + p.amount; } else o.inOther += p.amount;
+      }
+    });
+    const prior = addMonths(actual[0], -1), last = actual[actual.length - 1];
+    o.acqWithheld = r2(derivedBankFee(D,X,last).cum - derivedBankFee(D,X,prior).cum);
+    o.ipStart = money(D, X, prior).ip; o.ipEnd = money(D, X, last).ip;
+    ['inc', 'usn', 'vznos', 'vz1', 'paid', 'card', 'qr', 'inOther'].forEach(k => { o[k] = r2(o[k]); });
+    Object.keys(o.out).forEach(k => { o.out[k] = r2(o.out[k]); });
+    o.acc = r2(o.usn + o.vznos + o.vz1);
+    const cache = X._ipDebtByDate ||= new Map();
+    if (!cache.has(date)) cache.set(date,fixedLedger(D, X, asOf));
+    const ledger = cache.get(date);
+    o.left = r2((ledger?.kinds || []).filter(k => IP_TAX.includes(k.k)).reduce((sum, k) =>
+      sum + actual.reduce((sub, m) => sub + (k.byMonth[m] || 0), 0), 0));
+    return o;
+  }
+  STO.ipPeriod = ipPeriod;
+
+  /* Счета Никиты и подрядчика: заработал по работам − выплачено, остаток переходит из месяца в месяц.
+     Выплата Никите — запись с Назначением «Никита» без отметки чека и без наряда (оплата клиента всегда с чеком да/нет). */
+  const WORKERS_START = { month: '2026-11', nik: 0, sub: 0 };
+  function workerPaySign(p) { return isCash(p.type) ? -p.amount : p.type === 'безнал' ? p.amount : 0; }
+  function isWorkerPay(p, who) {
+    const n = low((p.name || '').trim());
+    if (who === 'nik') return n === 'никита' && p.receipt == null && p.order == null && !p.link;
+    return n === 'подрядчик';
+  }
+  function workers(D, X, month) {
+    const st = Object.assign({}, WORKERS_START, D.cfg.workersStart || {});
+    if (!month || month < st.month) return null;
+    const res = {};
+    ['nik', 'sub'].forEach(who => {
+      let bal = st[who] || 0, open = bal, earned = 0, paid = 0, works = [], pays = [];
+      for (let m = st.month; m <= month; m = addMonths(m, 1)) {
+        let e = 0, pd = 0;
+        D.orders.forEach(o => (o.works || []).forEach(w => {
+          if (w.done && monthOf(w.done) === m && w[who]) { e += w[who]; if (m === month) works.push({ num: o.num, id: o.id, date: w.done, client: o.client, car: o.car, name: w.name, sum: w[who] }); }
+        }));
+        D.pays.forEach(p => {
+          if (monthOf(p.date) !== m || !isWorkerPay(p, who)) return;
+          const v = workerPaySign(p); if (!v) return;
+          pd += v; if (m === month) pays.push({ id: p.id, date: p.date, sum: r2(v), type: p.type, note: p.note || '' });
+        });
+        if (m === month) { open = bal; earned = e; paid = pd; }
+        bal += e - pd;
+      }
+      works.sort((a, b) => (a.date < b.date ? -1 : 1)); pays.sort((a, b) => (a.date < b.date ? -1 : 1));
+      res[who] = { open: r2(open), earned: r2(earned), paid: r2(paid), left: r2(bal), works, pays };
+    });
+    res.start = st.month;
+    return res;
+  }
+  STO.workers = workers;
+
+  /* «На сегодня»: поставщики, возвраты, запчасти в машинах, «Наше», сверка (строки 48–49, 58–88) */
+  function piggyRates(cfg) {
+    return { '2026-12': 0, ...cfg.piggyRates };
+  }
+  function piggyRate(cfg, month) {
+    if (cfg.closed?.[month]) return cfg.closed[month].piggyRate ?? 10;
+    const rates = piggyRates(cfg);
+    const start = Object.keys(rates).sort().reverse().find(m => m <= month);
+    return start ? rates[start] : 10;
+  }
+  STO.piggyRate = piggyRate;
+  STO.piggyRates = piggyRates;
+  function today(D, X, asOfDay) {
+    const month = monthOf(asOfDay || todayISO());
+    const rep = monthReport(D, X, month);
+    const mon = money(D, X, month);
+    const sups = (D.cfg.balanceSuppliers || ['Rossko', 'ПП', 'Mikado']).map(name => {
+      const n = low(name);
+      let bal = 0, retWait = 0;
+      D.pays.forEach(p => {
+        if (low(p.name) !== n) return;
+        if (isCash(p.type)) bal -= p.amount;
+        if (p.type === 'Карта' && p.order == null && !p.link) bal -= p.amount; /* оплата поставщику с ИП счёта */
+        if (p.type === 'безнал') bal += p.amount;
+      });
+      D.parts.forEach(p => {
+        if (low(p.sup) !== n) return;
+        const c = (p.cost || 0) * (p.qty || 0);
+        if (!p.no) bal -= c;
+        const outcome = X.returnOutcomes.get(String(p.id));
+        if (p.ret && (p.retDone || outcome?.kind === 'refund')) bal += c;
+        if (p.ret && !p.retDone && !p.retNo && !outcome) retWait += c; /* retNo — поставщик не принял, деталь ушла в расходы/на склад/клиенту */
+      });
+      return { name, balance: r2(bal), retWait: r2(retWait) };
+    });
+    let notArrived = 0, notArrivedSale = 0, inCars = 0;
+    D.parts.forEach(p => {
+      if (p.no) { notArrived += (p.cost || 0) * (p.qty || 0); notArrivedSale += p.sum || 0; }
+      if (!p.no && !p.ret && partPeriod(p, X) === 'work') inCars += (p.sum || 0) - (p.cost || 0) * (p.qty || 0) - oilCostOf(p, X);
+    });
+    // долги клиентов: столбцы V и R
+    let debts = 0;
+    Object.values(X.blocks).forEach(rows => { debts += blockDebt(rows); });
+    debts += Object.values(X.saleCredits).reduce((a,b) => a+b, 0) - Object.values(X.saleTransferred).reduce((a,b)=>a+b,0);
+    D.parts.forEach(p => { if (!p.blk && !p.ret && p.order != null) debts += p.sum || 0; });
+    D.orders.forEach(o => { debts += worksDebt(o, X); });
+    const liveOil = !rep.closed || rep.closed.unlocked;
+    const oilFund = D.pays.reduce((sum, p) => {
+      if (p.type !== 'безнал' || low(p.name) !== 'масло/антифриз') return sum;
+      if (liveOil && p.close === month) return sum;
+      return sum + p.amount;
+    }, liveOil ? rep.oilSoldCost : 0);
+    const ten = (piggyRate(D.cfg, month) / 100) * Math.max(0, rep.rest ?? 0);
+    const paidOut = (who, zpOnly) => {
+      const n = low(who);
+      return D.pays.reduce((s, p) => {
+        if (monthOf(p.date) !== month || low(p.name) !== n || (zpOnly && low(p.note) !== 'зп')) return s;
+        if (isCash(p.type)) return s - p.amount;
+        if (p.type === 'безнал') return s + p.amount;
+        return s;
+      }, 0);
+    };
+    const u = unpaid(D, X, month);
+    const wk = workers(D, X, month);
+    const nashe = {
+      cash: mon.cash, notArrived: -notArrived, debts: r2(debts), shares: -(mon.anton + mon.gleb), suppliers: r2(sups.reduce((s, x) => s + x.balance, 0)),
+      markupNotArrived: -(notArrivedSale - notArrived), piggy: -mon.piggy, oil: -oilFund, ten: -ten,
+      workers: wk ? -(wk.nik.left + wk.sub.left) : -rep.sub + paidOut('Подрядчик') - rep.nik + paidOut('Никита', true), ip: mon.ip, inCars: -inCars, taxUnpaid: u ? -u.left : 0,
+    };
+    /* Начисление копилки за этот месяц уже учтено в nashe.ten. */
+    D.pays.forEach(p => {
+      if (p.close !== month || p.type !== 'безнал') return;
+      const n = low(p.name);
+      if (n === 'копилка') nashe.piggy += p.amount;
+    });
+    const nasheSum = Object.values(nashe).reduce((a, b) => a + b, 0);
+    const retWait = sups.reduce((s, x) => s + x.retWait, 0);
+    const rounding = r2((D.checkRounding || []).reduce((sum, entry) => entry.id <= month ? sum + entry.amount : sum, 0));
+    const check = rounding + (rep.rest ?? 0) - (mon.personal + mon.zpGleb + mon.zpAnton) - nasheSum + nashe.ten - retWait;
+    return {
+      month, rep, mon, sups, notArrived: r2(notArrived), inCars: r2(inCars), retWait: r2(retWait), oilFund: r2(oilFund), ten: r2(ten),
+      nashe, nasheSum: r2(nasheSum), rounding, check: r2(check) || 0, unpaid: u,
+    };
+  }
+  STO.today = today;
+
+  /* Закрытие месяца: раздать остаток как в Excel. Копилка 10% остатка, ЗП пополам из 90% минус личные
+     (минус ЗП, уже взятая в месяце), масло/антифриз = себестоимость проданного за месяц масла. */
+  function closePlan(D, X, month) {
+    const r = monthReport(D, X, month, { live: true });
+    if (r.rest == null) return null;
+    const mon = money(D, X, month);
+    const own = D.pays.filter(p => p.close === month);
+    const ownZp = who => own.reduce((s, p) => (low(p.name) === low(who) && low(p.note) === 'зп' && p.type === 'безнал' ? s + p.amount : s), 0);
+    const rest = r2(r.rest), kop = r2((piggyRate(D.cfg, month) / 100) * Math.max(0, rest)), pot = r2(rest - kop - mon.personal), half = r2(pot / 2), halfG = r2(pot - half);
+    const takenA = r2(mon.zpAnton - ownZp('Антон')), takenG = r2(mon.zpGleb - ownZp('Глеб'));
+    const last = month + '-' + String(new Date(+month.slice(0, 4), +month.slice(5, 7), 0).getDate()).padStart(2, '0');
+    const rows = [
+      { key: 'kop', name: 'Копилка', note: 'Закрытие месяца', amount: kop },
+      { key: 'zpA', name: 'Антон', note: 'ЗП', amount: r2(half - takenA) },
+      { key: 'zpG', name: 'Глеб', note: 'ЗП', amount: r2(halfG - takenG) },
+      { key: 'oil', name: 'Масло/антифриз', note: 'Закрытие месяца', amount: r2(r.oilSoldCost || 0) },
+    ];
+    return { month, date: last, rest, personal: mon.personal, kop, half, takenA, takenG, oil: r2(r.oilSoldCost || 0), rows, had: own.length };
+  }
+  STO.closePlan = closePlan;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>
+'use strict';
+const S=window.STO,$=id=>document.getElementById(id);
+const rub=v=>Number.isFinite(v)?new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'}).format(v):'—';
+const short=v=>String(v??'').trim();
+const low=v=>short(v).toLocaleLowerCase('ru');
+const date=v=>/^\d{4}-\d{2}-\d{2}$/.test(short(v))?String(v).split('-').reverse().join('.'):short(v);
+const asMonth=v=>/^\d{4}-(0[1-9]|1[0-2])(?:-|$)/.test(short(v))?String(v).slice(0,7):'';
+const cash=v=>Number.isFinite(v)?rub(v):'';
+const okArray=x=>Array.isArray(x)&&x.every(y=>y&&typeof y==='object'&&!Array.isArray(y));
+const node=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e;};
+const max=30;
+let db=null, ix=null, run=0, dataDay='';
+const diskDigest=async text=>{
+ if(!globalThis.crypto?.subtle)throw Error('Для проверки копии открой скачанный HTML-файл в Chrome или Edge.');
+ return [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))].map(x=>x.toString(16).padStart(2,'0')).join('');
+};
+// The same checksum decoder as in the main program.
+  const jqDailyFormat='AGservice-daily-v1';
+  const jqDailyDate=s=>{
+    if(typeof s!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;
+    const d=new Date(s+'T00:00:00Z');
+    return Number.isFinite(+d)&&d.toISOString().slice(0,10)===s;
+  };
+  async function jqDailyUnpack(text,expectedDay=null,required=false){
+    const obj=JSON.parse(text);
+    if(obj?.format!==jqDailyFormat){
+      if(required)throw Error('Это не подтверждённая ежедневная копия.');
+      return text;
+    }
+    if(typeof obj.body!=='string'||!(/^[a-f0-9]{64}$/.test(obj.sha256||''))||await diskDigest(obj.body)!==obj.sha256)
+      throw Error('Копия повреждена: контрольная сумма не совпала.');
+    const body=JSON.parse(obj.body);
+    if(body?.format!==jqDailyFormat||!jqDailyDate(body.day)||(expectedDay&&body.day!==expectedDay)||
+      !/^[a-f0-9]{64}$/.test(body.revision||'')||typeof body.generation!=='string'||!body.generation||!body.db)
+      throw Error('Копия не подходит: дата или версия не подтверждена.');
+    return JSON.stringify(body.db);
+  }
+async function readFile(file){
+ const h=new Uint8Array(await file.slice(0,2).arrayBuffer());
+ if(h[0]!==31||h[1]!==139)return file.text();
+ if(!globalThis.DecompressionStream)throw Error('Этот браузер не умеет открывать JSON.GZ. Попробуй Chrome или Edge.');
+ return new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).text();
+}
+function row(parent,txt,val){
+ const li=document.createElement('li');li.append(node('span',txt));if(val)li.append(node('b',val));parent.append(li);
+}
+const showCount=(id,ls)=>{$(id).textContent=ls.length>max?'Показано '+max+' из '+ls.length+'. Уточни поиск.':'Записей: '+ls.length;};
+const oNum=o=>{
+ const pre=short(o.preliminaryNum);
+ return short(o.docNum||(!o.doneDate&&pre?(/^\d+$/.test(pre)?pre.padStart(2,'0')+'/XXXX':pre):null)||(o.num??'без номера'));
+};
+const ref=o=>[oNum(o),short(o.num),o.client,o.car,o.plate].map(short).join(' ');
+function showOrder(o){
+ const el=$('order-description');el.replaceChildren(node('h3','Наряд '+oNum(o)),
+ node('p',[o.client,o.car,o.doneDate?'Закрыт '+date(o.doneDate):o.start?'Начат '+date(o.start):'Без даты',o.note].map(short).filter(Boolean).join(' · ')));
+ try{
+  const t=S.orderTotals(o,ix);
+  el.append(node('p','Итого: '+rub(t.total)+' · Оплачено: '+rub(t.paid)));
+ }catch(_){}
+ const u=document.createElement('ul');u.className='rows';
+ for(const w of o.works||[])row(u,short(w.name)||'Работа',cash(w.sum));
+ if(o.num!=null)for(const p of db.parts.filter(p=>p.order!=null&&String(o.num)===String(p.order)))row(u,[p.name,p.art,p.ret?'Возврат':''].map(short).filter(Boolean).join(' · '),cash(p.sum));
+ el.append(u);
+}
+function showOrders(){
+ $('orders').replaceChildren();$('order-description').replaceChildren();
+ const q=low($('order-search').value);
+ const ls=db.orders.filter(o=>!q||low(ref(o)).includes(q)).reverse();
+ for(const o of ls.slice(0,max)){
+  const li=document.createElement('li'),b=node('button','№ '+oNum(o)+' · '+[o.client,o.car].map(short).filter(Boolean).join(' · '));
+  b.type='button';b.addEventListener('click',()=>showOrder(o));li.append(b);$('orders').append(li);
+ }
+ if(!ls.length)row($('orders'),'Ничего не найдено.');
+ if(ls.length>max)row($('orders'),'Показано '+max+' из '+ls.length+'. Уточни поиск по номеру или имени.');
+}
+function showPays(){
+ const q=low($('pay-search').value), m=$('month').value, list=$('pays');list.replaceChildren();
+ const ls=db.pays.filter(p=>asMonth(p.date)===m&&(!q||low([p.name,p.note,p.type,p.order].map(short).join(' ')).includes(q))).sort((a,b)=>short(b.date).localeCompare(short(a.date)));
+ showCount('pay-count',ls);
+ for(const p of ls.slice(0,max))row(list,[date(p.date),p.name,p.type,p.note].map(short).filter(Boolean).join(' · '),cash(p.amount));
+}
+function showStock(){
+ const q=low($('stock-search').value),list=$('stock');list.replaceChildren();
+ const ls=db.stock.filter(p=>!q||low([p.name,p.art].map(short).join(' ')).includes(q));
+ showCount('stock-count',ls);
+ for(const p of ls.slice(0,max))row(list,[p.name,p.art].map(short).filter(Boolean).join(' · '),short(S.stockQty(p,db))+' '+(p.pourByLitre?'л':'шт.'));
+}
+function showReport(){
+ const m=$('month').value,list=$('report');list.replaceChildren();
+ try{
+  const r=S.monthReport(db,ix,m), mon=S.money(db,ix,m);
+  const fields=[['Статус',r.status],['Выручка',rub(r.revenue)],['Итого за месяц',rub(r.itogo)],['Остаток за месяц',rub(r.rest)],['Касса (наличные)',rub(mon.cash)],['ИП карта',rub(mon.ip)]];
+  for(const [k,v] of fields)row(list,k,v);
+ }catch(e){row(list,'Не удалось рассчитать этот отчёт по данным копии. Наряды и оплаты можно проверить отдельно.');}
+ showPays();
+}
+$('month').addEventListener('change',showReport);
+$('order-search').addEventListener('input',showOrders);
+$('pay-search').addEventListener('input',showPays);
+$('stock-search').addEventListener('input',showStock);
+$('file').addEventListener('change',async e=>{
+ const n=++run,f=e.target.files[0], msg=$('status');
+ e.target.value='';db=ix=null;dataDay='';$('results').hidden=true;$('counts').hidden=true;
+ msg.className='muted';if(!f){msg.textContent='Выбери файл копии.';return;}
+ msg.textContent='Читаю и проверяю копию…';
+ try{
+  const text=await readFile(f), outer=JSON.parse(text);
+  const required=/^AGservice-резерв\s/.test(f.name)||outer?.format===jqDailyFormat;
+  const parsed=JSON.parse(await jqDailyUnpack(text,null,required));
+  if(!parsed||!okArray(parsed.orders)||!okArray(parsed.parts)||!okArray(parsed.pays)||!okArray(parsed.stock)||
+    !parsed.cfg||typeof parsed.cfg!=='object'||Array.isArray(parsed.cfg))
+   throw Error('Это не файл базы AGservice. Архив неотправленных правок открывается отдельно, не вместо копии базы.');
+  if(n!==run)return;
+  if(required)dataDay=JSON.parse(outer.body).day;
+  db=parsed;ix=S.index(db);
+  const months=new Set([S.monthOf(S.todayISO()),asMonth(dataDay)]);
+  for(const k of Object.keys(db.cfg.closed||{}))months.add(asMonth(k));
+  for(const o of db.orders)for(const d of [o.start,o.doneDate,o.completedDate])months.add(asMonth(d));
+  for(const p of db.pays)months.add(asMonth(p.date));
+  $('month').replaceChildren(...[...months].filter(Boolean).sort().reverse().map(k=>{const o=node('option',S.monthLabel(k));o.value=k;return o;}));
+  $('month').value=asMonth(dataDay)||$('month').value;
+  for(const id of ['order-search','pay-search','stock-search'])$(id).value='';
+  showOrders();showReport();showStock();
+  msg.textContent='Открыта копия: '+f.name+(dataDay?' · '+date(dataDay)+' · контрольная сумма совпала.':' · старый формат без контрольной суммы.');
+  $('counts').textContent='Нарядов: '+db.orders.length+' · записей в «Деньгах»: '+db.pays.length+' · позиций склада: '+db.stock.length;
+  $('results').hidden=false;$('counts').hidden=false;
+ }catch(e){
+  if(n!==run)return;
+  db=ix=null;msg.className='error';msg.textContent='Копия не открыта. '+(e instanceof SyntaxError?'В файле повреждён или не читается JSON.':e.message||String(e));
+ }
+});
+</script></body></html>
