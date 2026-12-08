@@ -3082,6 +3082,8 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     if (ui.editor || ui.sale) { toast('Сначала закрой наряд или продажу'); return; }
     const e = journal || from[from.length-1];
     const next = JSON.parse(e.json);
+    const arrivalIssue=arrivalUndoProblem(D,next);
+    if(arrivalIssue){toast(arrivalIssue);return;}
     const paymentIssue=postedPaymentUndoProblem(D,next);
     if(paymentIssue){if(!tryUnissuedReceiptUndo(dir,journal,e,next))toast(paymentIssue);return;}
     const removal = dir < 0 && D.creditTransfers?.length > next.creditTransfers?.length;
@@ -3761,6 +3763,47 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
       Object.keys(p.fs).forEach(f => { const v = p.fs[f]; if (JSON.stringify(cur[f]) !== JSON.stringify(v.after)) return; if (v.old === undefined) delete cur[f]; else cur[f] = clone(v.old); });
     });
   }
+  function arrivalUndoProblem(before,next) {
+    const pending = new Map((next.parts || []).map(p=>[p.id,p]));
+    for (const p of before.parts || []) {
+      const row = pending.get(p.id);
+      if (!p.receivedDate || p.no || !row?.no || p.order != null || !low(p.client).startsWith('сто')) continue;
+      const m = S.monthOf(p.receivedDate), c = before.cfg.closed?.[m];
+      if (c && !c.unlocked) return 'Нельзя отменить приход: месяц приёмки уже закрыт.';
+      if (p.ret || p.retDone || p.retNo || (before.returnOutcomes || []).some(x=>x.sourceId===p.id || x.itemId===p.id))
+        return 'Нельзя отменить приход: по этой покупке уже записан возврат.';
+      const stock = before.stock.filter(st=>p.art && artN(st.art)===artN(p.art));
+      const linkedStockUse = [...(before.parts || []), ...(next.parts || [])].some(x=>x.id!==p.id && !x.stockIn && low(x.sup)==='склад' &&
+        (p.art ? artN(x.art)===artN(p.art) : low(x.name)===low(p.name)) &&
+        (!x.date || x.date >= p.receivedDate));
+      if ((p.stockIn || stock.length) && linkedStockUse)
+        return 'Нельзя отменить приход: после приёмки уже есть операции по этой позиции на складе.';
+      if (stock.some(st=>S.stockQty(st,next) < -0.005 && S.stockQty(st,next) < S.stockQty(st,before)))
+        return 'Нельзя отменить приход: остаток на складе стал бы отрицательным.';
+    }
+    return '';
+  }
+  function jArrivalUndo(g, steps) {
+    if (!g?.startsWith('x:') || steps.length!==1) return null;
+    const event=steps[0], rev=event.rev;
+    const p=rev?.parts;
+    if (!p || Object.keys(rev).some(k=>k!=='parts') || p.ch?.length!==1 || p.ad?.length || p.rm?.length || p.ord || p.mv) return null;
+    const old=p.ch[0], row=D.parts.find(x=>x.id===old.id);
+    if (!row || !old.no || row.no || old.receivedDate || !/^\d{4}-\d{2}-\d{2}$/.test(row.receivedDate || '') ||
+        row.order != null || !low(row.client).startsWith('сто') || groupOf('parts',row)!==g) return null;
+    const restored={...row,no:old.no};delete restored.receivedDate;
+    if (!sameCloudData(restored,old)) return null;
+    const next={...D,parts:D.parts.map(x=>x===row ? restored : x)};
+    const blocked=arrivalUndoProblem(D,next);
+    if (blocked) return {blocked};
+    const a=S.index(D), b=S.index(next);
+    for(const [m,c] of Object.entries(D.cfg.closed || {})) {
+      if (!c || c.unlocked) continue;
+      if (!sameCloudData(S.monthReport(D,a,m),S.monthReport(next,b,m)) || !sameCloudData(S.money(D,a,m),S.money(next,b,m)))
+        return {blocked:'Нельзя отменить приход: от него уже зависит закрытый отчёт.'};
+    }
+    return {row};
+  }
   /* закрытые месяцы, которых коснётся возврат */
   function jClosedMonths(gs, steps) {
     const cl = D.cfg.closed || {}, ms = new Set(), G = new Set(gs);
@@ -3787,7 +3830,9 @@ body.ro [data-act=new-order],body.ro [data-act=sale-new],body.ro #editor [data-a
     if (!onlyRm && undoAdvanceFromJournal(id)) return;
     const withRel = !ui.jAsk || ui.jAsk.rel !== false, rel = withRel ? jRelated(g, steps) : [];
     const relPlan = rel.length ? jRelPlan(rel, steps) : [];
-    const lockedMs = jClosedMonths([g].concat(rel), steps).filter(isLockedM);
+    const arrival = !onlyRm && !rel.length ? jArrivalUndo(g, steps) : null;
+    if (arrival?.blocked) { toast(arrival.blocked); return; }
+    const lockedMs = arrival?.row ? [] : jClosedMonths([g].concat(rel), steps).filter(isLockedM);
     if (lockedMs.length) { toast(lockedMs.map(m => S.monthLabel(m)).join(', ') + ' — закрыт. Открой его для правки в «Отчёте».'); return; }
     if (steps.some(e => !e.rev)) { toast('Так далеко назад не получится — восстанови из ежедневной копии'); return; }
     const title = gTitle(g, L[j]), at = new Date(L[j].at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -9308,6 +9353,11 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
   function plural(n, a, b, c) { const m = n % 10, mm = n % 100; return m === 1 && mm !== 11 ? a : m >= 2 && m <= 4 && (mm < 12 || mm > 14) ? b : c; }
   function markArrived(ids, back) {
     const set = new Set(ids), rows = D.parts.filter(p => set.has(p.id) && !!p.no !== !!back);
+    if (back) {
+      const preview = {...D, parts:D.parts.map(p=>rows.includes(p) ? {...p,no:true} : p)};
+      const conflict=arrivalUndoProblem(D,preview);
+      if (conflict) { toast(conflict); return; }
+    }
     const blks = new Set(rows.map(p => p.blk).filter(Boolean)), orders = new Set();
     rows.forEach(p => {
       if (p.order == null && low(p.client).startsWith('сто') && !p.ret) {
@@ -10756,9 +10806,16 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
       return `<li><span class="lg-t">${hm(e.at)}</span><div class="lg-ph">${cut.length ? `<ul>${cut.map(p => `<li>${journalRefsHTML(p,g,e)}</li>`).join('')}</ul>` : `<span class="muted">${journalRefsHTML(e.label,g,e)}</span>`}${ph.length > cut.length ? `<button class="link small" data-act="log-all" data-id="${esc(e.id)}">ещё ${ph.length - cut.length}</button>` : ''}
         ${e.syncAudit ? '' : isAsk ? jAskHTML(g, e) : `<div class="lg-acts">${delG ? `<button class="btn small" data-act="j-ask" data-g="${esc(g)}" data-id="${esc(e.id)}" data-rm="1">Восстановить</button>` : `<button class="link small" data-act="j-ask" data-g="${esc(g)}" data-id="${esc(e.id)}" title="Вернуть только эту запись к тому, как она была до ${hm(e.at)}. Остальное не тронется.">Вернуть как было до ${hm(e.at)}</button>`}</div>`}</div></li>`;
     };
-    const jLockedFor = (g, e) => { const { steps } = jSteps(g, e.id, A.rm), rel = A.rel === false ? [] : jRelated(g, steps); return jClosedMonths([g].concat(rel), steps).some(isLockedM); };
+    const jLockedFor = (g, e) => {
+      const { steps } = jSteps(g, e.id, A.rm), rel = A.rel === false ? [] : jRelated(g, steps);
+      const arrival = !A.rm && !rel.length ? jArrivalUndo(g, steps) : null;
+      return arrival?.blocked || (!arrival?.row && jClosedMonths([g].concat(rel), steps).some(isLockedM));
+    };
     const relHTML = (g, e) => {
-      const { steps } = jSteps(g, e.id, A.rm), rel = jRelated(g, steps), cm = jClosedMonths([g].concat(A.rel === false ? [] : rel), steps);
+      const { steps } = jSteps(g, e.id, A.rm), rel = jRelated(g, steps);
+      const arrival = !A.rm && !rel.length ? jArrivalUndo(g, steps) : null;
+      if (arrival?.blocked) return `<div class="lg-warn">${esc(arrival.blocked)}</div>`;
+      const cm = arrival?.row ? [] : jClosedMonths([g].concat(A.rel === false ? [] : rel), steps);
       return (rel.length ? `<div class="lg-rel"><span>Эти действия задели ещё:</span><ul>${rel.slice(0, 10).map(h => `<li>${journalRefsHTML(gTitle(h, e),h,e)}</li>`).join('')}${rel.length > 10 ? `<li class="muted">и ещё ${rel.length - 10}</li>` : ''}</ul>
           <label class="f chk"><input type="checkbox" data-jrel="1" ${A.rel === false ? '' : 'checked'}> Вернуть и их тоже — только то, что поменяли эти действия</label></div>` : '')
         + (cm.some(isLockedM) ? `<div class="lg-warn">🔒 <b>${cm.filter(isLockedM).map(m => esc(S.monthLabel(m).toLowerCase())).join(', ')}</b> — ${cm.filter(isLockedM).length > 1 ? 'закрыты' : 'закрыт'}. Вернуть нельзя, пока не откроешь месяц: «Отчёт» → «Открыть для правки».</div>` : '')
@@ -13661,6 +13718,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
               const mineObj = reconcileRepeats(baseObj,clone(D),theirs);
               ({data,disputes}=merge3(baseObj,mineObj,theirs,true));
               renum=mergeRenum(baseObj,mineObj,theirs,data);
+              const stockConflict = arrivalUndoProblem(theirs,data) || arrivalUndoProblem(baseObj,data);
+              if (stockConflict) throw new Error(stockConflict);
               auditMoneySync(data,[['на устройстве',D],['на Диске',theirs]]);
             } catch (e) {
               cl.recoveryConflict={local,base:baseJson||null,cloud:theirsJson,reason:e.message||String(e)};
@@ -13843,6 +13902,8 @@ ${(p.fundArt === p.art && p.fundUnit != null || p.sup === 'Склад' && X.stoc
     if (cl.baseJson) {
       const base=JSON.parse(cl.baseJson);
       verifyRestoreGeneration(base,D,base);
+      const stockConflict=arrivalUndoProblem(base,D);
+      if(stockConflict)throw new Error(stockConflict);
       const savedPayIssue=postedPayMutationProblem(base,D,false,allowedUnissuedSync(base,D));if(savedPayIssue)throw new Error(savedPayIssue);
     }
     if (cl.baseJson?.includes('"reverses"')) {
