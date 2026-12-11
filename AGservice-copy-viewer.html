@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="ag-copy-viewer" content="67"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta name="ag-copy-viewer" content="68"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <title>AGservice · Просмотр резервной копии</title>
 <style>
 :root{color-scheme:light;--surface:#fffaf0;--warm:#f6eee1;--ink:#302821;--muted:#6b5b4b;--line:#e3d5c1} *{box-sizing:border-box}
@@ -653,9 +653,9 @@ ul,ol{padding-left:23px;margin:8px 0}.rows{list-style:none;padding:0}.rows li{di
     return { works: r2(works), parts: r2(partsSum), partsWait: r2(partsWait), total, paid: r2((o.paid || 0) + partsPaid + appPaid(o, X) + (X.transferred[o.id] || 0)), debt: r2(debt), waiting, partsList: parts, paysList: pays };
   }
   // Client-facing balance: ordered parts (including pending delivery), not planned work.
-  function clientOrderDebt(o, t, undated) {
+  function clientOrderDebt(o, t) {
     if (o.completedDate || o.doneDate) return Math.max(0, t.debt);
-    if (!undated) return 0;
+    // All unfinished orders include ordered parts, regardless of visit status.
     const due = r2(t.partsList.filter(p => !p.ret && !p.kind && !p.stockIn)
       .reduce((n,p) => n + Math.max(0,+p.sum || 0),0));
     return Math.max(0, Math.min(t.debt,r2(due-Math.max(0,t.paid))));
@@ -770,13 +770,16 @@ ul,ol{padding-left:23px;margin:8px 0}.rows{list-style:none;padding:0}.rows li{di
 
     const taxMode = !!start && month >= start;
     const inMonth = p => monthOf(p.date) === month;
-    let revenue = 0, withReceipt = 0, receipts = 0, card = 0, qr = 0, noMark = 0, refunds = 0;
+    let revenue = 0, withReceipt = 0, receipts = 0, card = 0, qr = 0, noMark = 0, refunds = 0, refundsWithoutReceipt = 0;
+    const lockedReport = cfg.closed?.[month];
+    const netNoReceipt = !lockedReport || lockedReport.unlocked || lockedReport.netNoReceiptRefunds === true;
     if (taxMode) {
       D.pays.forEach(p => {
         if (!inMonth(p)) return;
         if (p.refund && p.amount < 0) {
           if (p.receipt === true) { withReceipt += p.amount; refunds += -p.amount; }
           if (p.receipt === true) revenue += p.amount;
+          else if (p.receipt === false && netNoReceipt) { revenue += p.amount; refundsWithoutReceipt -= p.amount; }
           return;
         }
         if (!(p.amount > 0)) return;
@@ -796,7 +799,7 @@ ul,ol{padding-left:23px;margin:8px 0}.rows{list-style:none;padding:0}.rows li{di
       month, status, closed: closed || null, liveItogo: r2(liveItogo), diff: closed ? Math.round(liveItogo - closed.itogo) : 0, taxMode,
       works: r2(works), sub: r2(sub), nik: r2(nik), stoProfit: r2(stoProfit), partsSale: r2(partsSale), partsProfit: r2(partsProfit),
       rnd: r2(rndShown), stoExp: r2(stoExpShown), piggy: Math.round(piggy), oilBuy: Math.round(oilBuy), itogo: r2(itogo), revenue: r2(revenue),
-      withReceipt: r2(withReceipt), withoutReceipt: r2(revenue - withReceipt), receipts, noMark, refunds: r2(refunds), tax: 0, fixedSum: 0, rest: null, oilSoldCost,
+      withReceipt: r2(withReceipt), withoutReceipt: r2(revenue - withReceipt), receipts, noMark, refunds: r2(refunds), ...(refundsWithoutReceipt ? {refundsWithoutReceipt:r2(refundsWithoutReceipt)} : {}), tax: 0, fixedSum: 0, rest: null, oilSoldCost,
     };
     if (taxMode) {
       const pr = paramsFor(cfg, month);
@@ -1244,6 +1247,18 @@ $('file').addEventListener('change',async e=>{
   for(const k of Object.keys(db.cfg.closed||{}))months.add(asMonth(k));
   for(const o of db.orders)for(const d of [o.start,o.doneDate,o.completedDate])months.add(asMonth(d));
   for(const p of db.pays)months.add(asMonth(p.date));
+  // BEGIN REPORT MONTH SOURCES
+  const addMonth=v=>{if(typeof v==='string' && /^\d{4}-(0[1-9]|1[0-2])(?:-\d{2})?$/.test(v))months.add(v.slice(0,7));};
+  for(const o of db.orders)for(const w of o.works||[])addMonth(w.done);
+  for(const c of db.creditSettlements||[])if(c.amount)addMonth(c.date);
+  for(const p of db.parts){
+   if(!p.no&&!p.ret){
+    addMonth(p.receivedDate ? (typeof p.receivedDate==='string' && S.monthOf(p.receivedDate)) : S.partPeriod(p,ix));
+    if(S.oilCostOf(p,ix))addMonth(p.fundMonth||p.month);
+   }
+   if((p.client==='СТО'&&p.paid)||((p.client==='СТО (копилка)'||p.client==='СТО (масло/антифриз)')&&p.sum))addMonth(p.month);
+  }
+  // END REPORT MONTH SOURCES
   $('month').replaceChildren(...[...months].filter(Boolean).sort().reverse().map(k=>{const o=node('option',S.monthLabel(k));o.value=k;return o;}));
   $('month').value=asMonth(dataDay)||$('month').value;
   for(const id of ['order-search','pay-search','stock-search'])$(id).value='';

@@ -1,6 +1,6 @@
 /* AGservice: программа открывается и без интернета (берётся последняя скачанная версия).
    Есть интернет — берём свежую версию, но ждём не больше 4 секунд, иначе открываем сохранённую. */
-const C = 'ag-v67';
+const C = 'ag-v68';
 const home = new URL('./', self.location.href);
 const viewer = new URL('./AGservice-copy-viewer.html', home);
 self.addEventListener('install', e => { e.waitUntil((async()=>{
@@ -33,6 +33,7 @@ self.addEventListener('fetch', e => {
     const update = network.then(async response => {
       if (response.ok && response.headers.get('content-type')?.includes('text/html')) {
         const copy = response.clone();
+        if(!(await copy.clone().text()).includes(`<meta name="ag-release" content="${C.slice(4)}">`))return;
         await (await cache).put(home.href, copy);
       }
     });
