@@ -1,6 +1,6 @@
 /* AGservice: программа открывается и без интернета (берётся последняя скачанная версия).
    Есть интернет — берём свежую версию, но ждём не больше 4 секунд, иначе открываем сохранённую. */
-const C = 'ag-v70';
+const C = 'ag-v71';
 const home = new URL('./', self.location.href);
 const viewer = new URL('./AGservice-copy-viewer.html', home);
 self.addEventListener('install', e => { e.waitUntil((async()=>{
