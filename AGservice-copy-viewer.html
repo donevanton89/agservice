@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="ag-copy-viewer" content="68"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta name="ag-copy-viewer" content="69"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <title>AGservice · Просмотр резервной копии</title>
 <style>
 :root{color-scheme:light;--surface:#fffaf0;--warm:#f6eee1;--ink:#302821;--muted:#6b5b4b;--line:#e3d5c1} *{box-sizing:border-box}
@@ -982,6 +982,156 @@ ul,ol{padding-left:23px;margin:8px 0}.rows{list-style:none;padding:0}.rows li{di
     return o;
   }
   STO.ipPeriod = ipPeriod;
+
+  // Management report only. Never used by closing, the ledger or money/Sverka.
+  const receiptProfitCache=new WeakMap();
+  function receiptProfitTable(D,X,today=todayISO()) {
+    const cache=receiptProfitCache.get(X);
+    if(cache?.data===D && cache.today===today)return cache.table;
+    const table=new Map(), first=taxStart(D.cfg);
+    receiptProfitCache.set(X,{data:D,today,table});
+    if(!first)return table;
+    const date=v=>typeof v==='string' && /^\d{4}-(0[1-9]|1[0-2])-([0-2]\d|3[01])$/.test(v) && v.slice(-2)!=='00'?v:'';
+    const cents=x=>Number.isFinite(x)?Math.round(x*100):0;
+    const later=(a,b)=>a>b?a:b;
+    const row=(day)=>{
+      const m=monthOf(day);
+      if(!m || m<first || day>today)return null;
+      if(!table.has(m))table.set(m,{income:0,cost:0,tax:0,fee:0,covered:new Set(),missing:new Set(),advances:new Set()});
+      return table.get(m);
+    };
+    const documents=new Map(), numbers=new Map(), links=new Map();
+    const addUnique=(map,key,id)=>{ if(key==null || key==='')return; const k=String(key); if(map.has(k)&&map.get(k)!==id)map.set(k,null);else map.set(k,id); };
+    const install=(id,day,works=[],parts=[])=>{
+      const g={id,day,gross:0,direct:0,missing:false,partialHistory:false,transferred:false,entries:[]};
+      for(const w of works){
+        if(w.kind && w.kind!=='rnd')continue;
+        if(!Number.isFinite(w.sum)){g.missing=true;continue;}
+        if(!w.done && w.sum!==0)g.partialHistory=true;
+        g.gross+=cents(w.sum);
+        if(!w.kind)g.direct+=cents(w.sub)+cents(w.nik);
+      }
+      for(const p of parts){
+        if(p.stockIn || (p.kind && p.kind!=='rnd'))continue;
+        if(p.ret){g.missing=true;continue;}
+        if(p.no){g.day='';continue;}
+        if(g.day)g.day=later(g.day,date(p.receivedDate)||date(p.date));
+        if(!Number.isFinite(p.sum)){g.missing=true;continue;}
+        g.gross+=cents(p.sum);
+        if(p.kind)continue;
+        // Only use recorded purchase amounts, never today's price or a fund contribution.
+        const unit=Number.isFinite(p.oilBase)&&p.oilArt===p.art?p.oilBase:p.cost;
+        if(!Number.isFinite(unit)||unit<0||!Number.isFinite(p.qty)||p.qty<=0)g.missing=true;
+        else g.direct+=cents(unit*p.qty);
+      }
+      documents.set(id,g);
+      return g;
+    };
+    for(const o of D.orders){
+      const id='o:'+o.id;
+      install(id,date(o.doneDate),o.works||[],o.num!=null?(X.partsByOrder[o.num]||[]):[]);
+      addUnique(numbers,o.num,id);
+    }
+    const sales=new Map();
+    for(const p of D.parts){
+      if(p.order!=null||p.stockIn||low(p.client).startsWith('сто'))continue;
+      const key=p.blk||p.id;if(!key)continue;
+      if(!sales.has(key))sales.set(key,[]);
+      sales.get(key).push(p);
+    }
+    for(const [key,parts] of sales){
+      const id='s:'+key;
+      install(id,date(parts[0].date),[],parts);
+      for(const p of parts)addUnique(links,p.link,id);
+    }
+    const transfers=[];
+    for(const e of D.creditTransfers||[]){
+      const dt=date(e.date);if(!dt||dt>today)continue;
+      const a=documents.get((e.fromKind==='sale'?'s:':'o:')+e.from);
+      const b=documents.get((e.toKind==='sale'?'s:':'o:')+e.to);
+      if(a)a.transferred=true;
+      if(b)b.transferred=true;
+      transfers.push({e,dt,a,b});
+    }
+    const keyOf=p=>p.order!=null ? numbers.get(String(p.order)) :
+      (p.oid && documents.has('o:'+p.oid)?'o:'+p.oid:links.get(String(p.link||'')));
+    const hasReceipt=new Set();
+    for(const p of D.pays){
+      const dt=date(p.date);if(!dt||dt>today)continue;
+      const id=keyOf(p);if(!id)continue;
+      if(p.receipt===true && p.amount>0)hasReceipt.add(id);
+      // A refund without a cheque has no reliable allocation in a mixed order.
+      if(p.refund && p.amount<0 && p.receipt!==true){
+        const g=documents.get(id);
+        if(!g.ambiguousRefund || dt<g.ambiguousRefund)g.ambiguousRefund=dt;
+      }
+    }
+    for(const id of hasReceipt){
+      const g=documents.get(id);
+      if(g?.ambiguousRefund)row(g.ambiguousRefund)?.missing.add(id);
+    }
+    for(const {e,dt,a,b} of transfers)
+      if(hasReceipt.has(a?.id)||hasReceipt.has(b?.id))row(dt)?.missing.add('x:'+e.id);
+    const payments=D.pays.flatMap((p,i)=>{
+      const dt=date(p.date);
+      if(p.receipt!==true || !dt || dt>today || monthOf(dt)<first || !Number.isFinite(p.amount)
+       || !(p.amount>0 || p.refund&&p.amount<0))return [];
+      return [{p,i,dt}];
+    }).sort((a,b)=>a.dt.localeCompare(b.dt)||a.i-b.i);
+    let year='',period='',annual=0,base=0,lastTax=0;
+    for(const {p,i,dt} of payments){
+      const m=monthOf(dt), y=m.slice(0,4), amount=cents(p.amount), cfg=paramsFor(D.cfg,m)||{};
+      if(year!==y){year=y;annual=y===first.slice(0,4)?cents(+D.cfg.ipIncomeBefore||0):0;}
+      if(period!==m){period=m;base=annual;lastTax=0;}
+      annual+=amount;
+      const monthTax=Math.round((annual-base)*(cfg.usn||0)+.01*(Math.max(0,annual-30000000)-Math.max(0,base-30000000)));
+      const tax=monthTax-lastTax;lastTax=monthTax;
+      const type=p.type==='Карта'?'card':p.type==='QR'?'qr':'';
+      const policy=type?acquiringPolicy(D.cfg,m,cfg,type):null;
+      // Do not assume banks return the acquiring fee on a customer refund.
+      const fee=amount>0 && type?Math.round(amount*(policy?.rate??(+cfg[type==='card'?'acqCard':'acqQr']||0))*(1+(policy?.vat||0))):0;
+      const key=keyOf(p);
+      const g=key && documents.get(key);
+      if(!g || (p.oid && key!=='o:'+p.oid) || p.tr || p.supPay || p.close){row(dt)?.missing.add('p:'+(p.id||i));continue;}
+      if(!g.day || g.day>today){row(dt)?.advances.add(g.id);continue;}
+      const day=later(dt,g.day);
+      if(g.missing || g.partialHistory || g.transferred || g.gross<=0){row(day)?.missing.add(g.id);continue;}
+      g.entries.push({dt,day,amount,tax,fee});
+    }
+    for(const g of documents.values()){
+      let balance=0,taxAll=0,feeAll=0,prevIncome=0,prevCost=0,prevTax=0,prevFee=0;
+      for(const e of g.entries){
+        balance+=e.amount;taxAll+=e.tax;feeAll+=e.fee;
+        const earned=Math.max(0,Math.min(g.gross,balance));
+        // A refund of money is not by itself a return of parts or worker costs.
+        const cost=Math.max(prevCost,Math.round(g.direct*earned/g.gross));
+        const share=balance>0?earned/balance:1;
+        const tax=Math.round(taxAll*share), fee=Math.round(feeAll*share);
+        const t=row(e.day);
+        if(t){
+          t.income+=earned-prevIncome;t.cost+=cost-prevCost;t.tax+=tax-prevTax;t.fee+=fee-prevFee;
+          if(earned!==prevIncome||cost!==prevCost||tax!==prevTax||fee!==prevFee)t.covered.add(g.id);
+        }
+        prevIncome=earned;prevCost=cost;prevTax=tax;prevFee=fee;
+      }
+    }
+    return table;
+  }
+  function receiptProfit(D,X,months,today=todayISO()){
+    const table=receiptProfitTable(D,X,today), out={income:0,cost:0,tax:0,fee:0};
+    const covered=new Set(), missing=new Set(), advances=new Set();
+    for(const m of new Set(months)){
+      const r=table.get(m);if(!r)continue;
+      for(const k of Object.keys(out))out[k]+=r[k];
+      for(const x of r.covered)covered.add(x);
+      for(const x of r.missing)missing.add(x);
+      for(const x of r.advances)advances.add(x);
+    }
+    const result={profit:(out.income-out.cost-out.tax-out.fee)/100,covered:covered.size,missing:missing.size,advances:advances.size};
+    for(const k of Object.keys(out))result[k]=out[k]/100;
+    return result;
+  }
+  STO.receiptProfit=receiptProfit;
 
   /* Счета Никиты и подрядчика: заработал по работам − выплачено, остаток переходит из месяца в месяц.
      Выплата Никите — запись с Назначением «Никита» без отметки чека и без наряда (оплата клиента всегда с чеком да/нет). */
