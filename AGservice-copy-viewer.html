@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="ag-copy-viewer" content="72"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta name="ag-copy-viewer" content="73"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <title>AGservice · Просмотр резервной копии</title>
 <style>
 :root{color-scheme:light;--surface:#fffaf0;--warm:#f6eee1;--ink:#302821;--muted:#6b5b4b;--line:#e3d5c1} *{box-sizing:border-box}
@@ -588,10 +588,16 @@ ul,ol{padding-left:23px;margin:8px 0}.rows{list-style:none;padding:0}.rows li{di
   }
   STO.index = index;
 
+  // Explicit opt-in per newly completed order: archived records keep legacy dates.
+  const earnedDay = o => o?.earnedOn && o.earnedOn === o.completedDate ? o.earnedOn : null;
+  const workEarnedDay = (o,w) => w.done || earnedDay(o);
+  STO.earnedDay = earnedDay;
   function partPeriod(p, X) {
     if (p.order == null || p.keepMonth || !p.date || p.date < '2026-10-01') return p.month;
     const o = X.ordersByNum[p.order];
-    return o && o.doneDate ? monthOf(o.doneDate) : 'work';
+    if (earnedDay(o) && p.issuedOn && p.issuedOn >= earnedDay(o)) return monthOf(p.issuedOn);
+    const day = earnedDay(o) || o?.doneDate;
+    return day ? monthOf(day) : 'work';
   }
   STO.partPeriod = partPeriod;
   /* себестоимость проданного масла: закупка, запомненная в момент продажи (p.oilCost, с 10.11.2026);
@@ -629,7 +635,7 @@ ul,ol{padding-left:23px;margin:8px 0}.rows{list-style:none;padding:0}.rows li{di
     const late = (X.paysByOrder[o.num] || []).filter(p => p.lateOrderPayment || p.closedCreditRefund);
     const rounding = (X.settledCredit[o.id] || 0) - (X.transferred[o.id] || 0) + late.reduce((sum, p) => sum + (p.paymentRounding || 0), 0);
     if ('R' in o && !o.edited) return -(o.R || 0) + rounding - late.reduce((sum, p) => sum + p.amount, 0);
-    return o.works.reduce((s, w) => s + (w.done ? w.sum || 0 : 0), 0) - (o.paid || 0) - appPaid(o, X) + (o.adj || 0) + rounding;
+    return o.works.reduce((s, w) => s + (workEarnedDay(o,w) ? w.sum || 0 : 0), 0) - (o.paid || 0) - appPaid(o, X) + (o.adj || 0) + rounding;
   }
 
   function orderTotals(o, X) {
@@ -640,7 +646,7 @@ ul,ol{padding-left:23px;margin:8px 0}.rows{list-style:none;padding:0}.rows li{di
     const partsWait = parts.filter(p => p.no && !p.ret).reduce((s, p) => s + (p.sum || 0), 0);
     const pays = o.num != null ? X.paysByOrder[o.num] || [] : [];
     const blkIds = [...new Set(parts.map(p => p.blk).filter(Boolean))];
-    let debt = worksDebt(o, X) + o.works.reduce((s, w) => s + (w.done ? 0 : w.sum || 0), 0);
+    let debt = worksDebt(o, X) + o.works.reduce((s, w) => s + (workEarnedDay(o,w) ? 0 : w.sum || 0), 0);
     let partsPaid = 0;
     blkIds.forEach(b => {
       const rows = X.blocks[b] || [];
@@ -738,7 +744,7 @@ ul,ol{padding-left:23px;margin:8px 0}.rows{list-style:none;padding:0}.rows li{di
     let works = 0, sub = 0, nik = 0, rnd = 0;
     /* w.kind / p.kind: 'rnd' — округление до 100 при оплате без чека, 'noch' — клиент не взял сдачу; в бланк не печатаются, в отчёте отдельной строкой */
     D.orders.forEach(o => o.works.forEach(w => {
-      if (w.done && monthOf(w.done) === month) { if (w.kind) { rnd += w.sum || 0; return; } works += w.sum || 0; sub += w.sub || 0; nik += w.nik || 0; }
+      if (monthOf(workEarnedDay(o,w)) === month) { if (w.kind) { rnd += w.sum || 0; return; } works += w.sum || 0; sub += w.sub || 0; nik += w.nik || 0; }
     }));
     for (const entry of D.creditSettlements || []) if (monthOf(entry.date) === month) rnd += entry.amount;
     for (const p of D.pays) if (p.paymentRounding && monthOf(p.date) === month) rnd += p.paymentRounding;
@@ -1151,7 +1157,7 @@ ul,ol{padding-left:23px;margin:8px 0}.rows{list-style:none;padding:0}.rows li{di
       for (let m = st.month; m <= month; m = addMonths(m, 1)) {
         let e = 0, pd = 0;
         D.orders.forEach(o => (o.works || []).forEach(w => {
-          if (w.done && monthOf(w.done) === m && w[who]) { e += w[who]; if (m === month) works.push({ num: o.num, id: o.id, date: w.done, client: o.client, car: o.car, name: w.name, sum: w[who] }); }
+          if (monthOf(workEarnedDay(o,w)) === m && w[who]) { e += w[who]; if (m === month) works.push({ num: o.num, id: o.id, date: workEarnedDay(o,w), client: o.client, car: o.car, name: w.name, sum: w[who] }); }
         }));
         D.pays.forEach(p => {
           if (monthOf(p.date) !== m || !isWorkerPay(p, who)) return;
