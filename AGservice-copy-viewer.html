@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="ag-copy-viewer" content="73"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta name="ag-copy-viewer" content="75"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <title>AGservice · Просмотр резервной копии</title>
 <style>
 :root{color-scheme:light;--surface:#fffaf0;--warm:#f6eee1;--ink:#302821;--muted:#6b5b4b;--line:#e3d5c1} *{box-sizing:border-box}
@@ -1252,11 +1252,17 @@ ul,ol{padding-left:23px;margin:8px 0}.rows{list-style:none;padding:0}.rows li{di
     });
     const nasheSum = Object.values(nashe).reduce((a, b) => a + b, 0);
     const retWait = sups.reduce((s, x) => s + x.retWait, 0);
-    const rounding = r2((D.checkRounding || []).reduce((sum, entry) => entry.id <= month ? sum + entry.amount : sum, 0));
+    const entries = D.checkRounding ?? [];
+    const rounding = !Array.isArray(entries) ? NaN : r2(entries.reduce((sum, entry) => {
+      if (typeof entry?.id !== 'string') return NaN;
+      if (entry.id > month) return sum;
+      return Number.isFinite(entry.amount) ? sum + entry.amount : NaN;
+    }, 0));
     const check = rounding + (rep.rest ?? 0) - (mon.personal + mon.zpGleb + mon.zpAnton) - nasheSum + nashe.ten - retWait;
+    const roundedCheck = r2(check);
     return {
       month, rep, mon, sups, notArrived: r2(notArrived), inCars: r2(inCars), retWait: r2(retWait), oilFund: r2(oilFund), ten: r2(ten),
-      nashe, nasheSum: r2(nasheSum), rounding, check: r2(check) || 0, unpaid: u,
+      nashe, nasheSum: r2(nasheSum), rounding, check: Number.isFinite(roundedCheck) ? (roundedCheck === 0 ? 0 : roundedCheck) : NaN, unpaid: u,
     };
   }
   STO.today = today;
