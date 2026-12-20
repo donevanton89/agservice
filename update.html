@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Обновление AGservice</title></head>
+<body><main><h1>Обновление AGservice</h1><p id="status" role="status">Проверяем обновление. База и правки на устройстве не меняются.</p><button id="retry" hidden>Повторить</button> <a href="./">Открыть AGservice</a></main>
+<script>
+(async () => {
+  const status = document.getElementById('status');
+  const retry = document.getElementById('retry');
+  retry.onclick = () => location.reload();
+  const home = new URL('./', location.href);
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const timeout = () => pause(15000).then(() => { throw Error('timeout'); });
+  const activated = async () => {
+    if (navigator.serviceWorker.controller?.state !== 'activated') return false;
+    const versions = (await caches.keys()).filter(key => /^ag-v\d+$/.test(key));
+    if (versions.length !== 1 || Number(versions[0].slice(4)) < 102) return false;
+    const page = await (await caches.open(versions[0])).match(home.href);
+    return !!page && (await page.text()).includes('<meta name="ag-release" content="' + versions[0].slice(4) + '">');
+  };
+  try {
+    const reg = await Promise.race([navigator.serviceWorker.register('sw.js'), timeout()]);
+    if (!(await activated())) await Promise.race([reg.update(), timeout()]);
+    const limit = Date.now() + 15000;
+    while (!(await activated())) {
+      if (Date.now() > limit) throw Error('timeout');
+      await pause(150);
+    }
+    location.replace(home.href);
+  } catch {
+    status.textContent = 'Не удалось подтвердить обновление. Проверь интернет и нажми «Повторить». Данные браузера очищать не нужно.';
+    retry.hidden = false;
+  }
+})();
+</script></body></html>
