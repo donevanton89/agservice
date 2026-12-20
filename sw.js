@@ -1,6 +1,8 @@
 /* AGservice: программа открывается и без интернета (берётся последняя скачанная версия).
    Есть интернет — берём свежую версию, но ждём не больше 4 секунд, иначе открываем сохранённую. */
 const C = 'ag-v102';
+// The offline viewer has its own release; do not tie it to the app cache version.
+const COPY_VIEWER_RELEASE = '100';
 const home = new URL('./', self.location.href);
 const viewer = new URL('./AGservice-copy-viewer.html', home);
 self.addEventListener('install', e => { e.waitUntil((async()=>{
@@ -10,7 +12,7 @@ self.addEventListener('install', e => { e.waitUntil((async()=>{
   if(!(await page.clone().text()).includes(`<meta name="ag-release" content="${C.slice(4)}">`))throw Error('AGservice page not updated');
   const copyViewer=await fetch(viewer.href,{cache:'no-cache'});
   if(!copyViewer.ok||!copyViewer.headers.get('content-type')?.includes('text/html')||
-    !(await copyViewer.clone().text()).includes(`<meta name="ag-copy-viewer" content="${C.slice(4)}">`))throw Error('AGservice offline viewer not updated');
+    !(await copyViewer.clone().text()).includes(`<meta name="ag-copy-viewer" content="${COPY_VIEWER_RELEASE}">`))throw Error('AGservice offline viewer not updated');
   const cache=await caches.open(C);
   await cache.put(viewer.href,copyViewer);
   await cache.put(home.href,page);
