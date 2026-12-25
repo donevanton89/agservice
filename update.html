@@ -12,7 +12,7 @@
   const activated = async () => {
     if (navigator.serviceWorker.controller?.state !== 'activated') return false;
     const versions = (await caches.keys()).filter(key => /^ag-v\d+$/.test(key));
-    if (versions.length !== 1 || Number(versions[0].slice(4)) < 110) return false;
+    if (versions.length !== 1 || Number(versions[0].slice(4)) < 111) return false;
     const page = await (await caches.open(versions[0])).match(home.href);
     return !!page && (await page.text()).includes('<meta name="ag-release" content="' + versions[0].slice(4) + '">');
   };
