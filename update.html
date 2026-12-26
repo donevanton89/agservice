@@ -9,12 +9,21 @@
   const home = new URL('./', location.href);
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   const timeout = () => pause(15000).then(() => { throw Error('timeout'); });
+const APP_SHA='e2417cc22a2d8dcced0adfba4f1604d25ae7327710c00021c403f560f86cb860', VIEW_SHA='61368a7646aae59763880913ba8551ff57c4ab2ac52b41b6aeacf0a1ab56a2d4';
+async function verified(response, expected) {
+  if (!response || response.status!==200 || response.redirected ||
+      !/^text\/html(?:;|$)/i.test(response.headers.get('Content-Type')||'')) return false;
+  const bytes=await response.clone().arrayBuffer();
+  const digest=await crypto.subtle.digest('SHA-256',bytes);
+  return Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('')===expected;
+}
   const activated = async () => {
     if (navigator.serviceWorker.controller?.state !== 'activated') return false;
     const versions = (await caches.keys()).filter(key => /^ag-v\d+$/.test(key));
-    if (versions.length !== 1 || Number(versions[0].slice(4)) < 112) return false;
-    const page = await (await caches.open(versions[0])).match(home.href);
-    return !!page && (await page.text()).includes('<meta name="ag-release" content="' + versions[0].slice(4) + '">');
+    if (versions.length !== 1 || versions[0]!=='ag-v113') return false;
+    const cache=await caches.open(versions[0]);
+    return await verified(await cache.match(home.href),APP_SHA) &&
+      await verified(await cache.match(new URL('./AGservice-copy-viewer.html',home).href),VIEW_SHA);
   };
   try {
     const reg = await Promise.race([navigator.serviceWorker.register('sw.js'), timeout()]);
@@ -26,7 +35,7 @@
     }
     location.replace(home.href);
   } catch {
-    status.textContent = 'Не удалось подтвердить обновление. Проверь интернет и нажми «Повторить». Данные браузера очищать не нужно.';
+    status.textContent = 'Не удалось подтвердить целостность обновления. Проверь интернет и нажми «Повторить». Данные браузера очищать не нужно.';
     retry.hidden = false;
   }
 })();

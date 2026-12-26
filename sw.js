@@ -1,17 +1,25 @@
 /* AGservice: программа открывается и без интернета (берётся последняя скачанная версия).
    Есть интернет — берём свежую версию, но ждём не больше 4 секунд, иначе открываем сохранённую. */
-const C = 'ag-v112';
+const C = 'ag-v113';
 // The offline viewer has its own release; do not tie it to the app cache version.
 const COPY_VIEWER_RELEASE = '100';
+const APP_SHA='e2417cc22a2d8dcced0adfba4f1604d25ae7327710c00021c403f560f86cb860', VIEW_SHA='61368a7646aae59763880913ba8551ff57c4ab2ac52b41b6aeacf0a1ab56a2d4';
+async function verified(response, expected) {
+  if (!response || response.status!==200 || response.redirected ||
+      !/^text\/html(?:;|$)/i.test(response.headers.get('Content-Type')||'')) return false;
+  const bytes=await response.clone().arrayBuffer();
+  const digest=await crypto.subtle.digest('SHA-256',bytes);
+  return Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('')===expected;
+}
 const home = new URL('./', self.location.href);
 const viewer = new URL('./AGservice-copy-viewer.html', home);
 self.addEventListener('install', e => { e.waitUntil((async()=>{
   // Do not discard the old offline shell if the new one cannot be read.
   const page=await fetch(home.href,{cache:'no-cache'});
-  if(!page.ok||!page.headers.get('content-type')?.includes('text/html'))throw Error('AGservice page unavailable');
+  if(!await verified(page,APP_SHA)||!page.ok||!page.headers.get('content-type')?.includes('text/html'))throw Error('AGservice page unavailable');
   if(!(await page.clone().text()).includes(`<meta name="ag-release" content="${C.slice(4)}">`))throw Error('AGservice page not updated');
   const copyViewer=await fetch(viewer.href,{cache:'no-cache'});
-  if(!copyViewer.ok||!copyViewer.headers.get('content-type')?.includes('text/html')||
+  if(!await verified(copyViewer,VIEW_SHA)||!copyViewer.ok||!copyViewer.headers.get('content-type')?.includes('text/html')||
     !(await copyViewer.clone().text()).includes(`<meta name="ag-copy-viewer" content="${COPY_VIEWER_RELEASE}">`))throw Error('AGservice offline viewer not updated');
   const cache=await caches.open(C);
   await cache.put(viewer.href,copyViewer);
@@ -28,19 +36,18 @@ self.addEventListener('fetch', e => {
     return;
   }
   const home = new URL('./', self.location.href);
-  if (e.request.mode === 'navigate' && (u.pathname === home.pathname || u.pathname === home.pathname + 'index.html')) {
+  if (u.pathname === home.pathname || u.pathname === home.pathname + 'index.html') {
+    if (e.request.mode !== 'navigate') return;
     const cache = caches.open(C);
     const saved = cache.then(c => c.match(home.href));
-    const network = fetch(e.request, { cache: 'no-cache' });
-    const update = network.then(async response => {
-      if (response.ok && response.headers.get('content-type')?.includes('text/html')) {
-        const copy = response.clone();
-        if(!(await copy.clone().text()).includes(`<meta name="ag-release" content="${C.slice(4)}">`))return;
-        await (await cache).put(home.href, copy);
-      }
-    });
-    e.waitUntil(update.catch(() => {}));
-    e.respondWith(saved.catch(() => null).then(response => response || network));
+    const network = (async()=>{
+      const response=await fetch(e.request,{cache:'no-cache'});
+      if(!await verified(response,APP_SHA)) throw Error('AGservice integrity');
+      await (await cache).put(home.href,response.clone());
+      return response;
+    })();
+    e.waitUntil(network.catch(()=>{}));
+    e.respondWith(saved.catch(()=>null).then(r=>r||network));
     return;
   }
   const cached = () => caches.match(e.request, { ignoreSearch: true }).then(r => r || caches.match('./'));
