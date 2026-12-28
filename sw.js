@@ -1,9 +1,9 @@
 /* AGservice: программа открывается и без интернета (берётся последняя скачанная версия).
    Есть интернет — берём свежую версию, но ждём не больше 4 секунд, иначе открываем сохранённую. */
-const C = 'ag-v131';
+const C = 'ag-v132';
 // The offline viewer has its own release; do not tie it to the app cache version.
 const COPY_VIEWER_RELEASE = '100';
-const APP_SHA='fe56ebb5ccd42e0ff5480a93da035eb315ce0d20b9d7e690c5f3933512ef1666', VIEW_SHA='61368a7646aae59763880913ba8551ff57c4ab2ac52b41b6aeacf0a1ab56a2d4';
+const APP_SHA='0d3fbc58f39171814aea23abe6d9673b0bc0c995c48917b17284b4212313a1c2', VIEW_SHA='61368a7646aae59763880913ba8551ff57c4ab2ac52b41b6aeacf0a1ab56a2d4';
 async function verified(response, expected) {
   if (!response || response.status!==200 || response.redirected ||
       !/^text\/html(?:;|$)/i.test(response.headers.get('Content-Type')||'')) return false;
