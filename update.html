@@ -9,7 +9,7 @@
   const home = new URL('./', location.href);
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   const timeout = () => pause(15000).then(() => { throw Error('timeout'); });
-const APP_SHA='8209d49f62a9ab442b6a6964a1fd1fcffe81491ef041b8bbc0e76b0b847b27b6', VIEW_SHA='61368a7646aae59763880913ba8551ff57c4ab2ac52b41b6aeacf0a1ab56a2d4';
+const APP_SHA='84c4b1f771328502e04ad4f918057164c82c6be82f4f10b98f5a6f0276399c86', VIEW_SHA='61368a7646aae59763880913ba8551ff57c4ab2ac52b41b6aeacf0a1ab56a2d4';
 async function verified(response, expected) {
   if (!response || response.status!==200 || response.redirected ||
       !/^text\/html(?:;|$)/i.test(response.headers.get('Content-Type')||'')) return false;
@@ -20,7 +20,7 @@ async function verified(response, expected) {
   const activated = async () => {
     if (navigator.serviceWorker.controller?.state !== 'activated') return false;
     const versions = (await caches.keys()).filter(key => /^ag-v\d+$/.test(key));
-    if (versions.length !== 1 || versions[0]!=='ag-v145') return false;
+    if (versions.length !== 1 || versions[0]!=='ag-v146') return false;
     const cache=await caches.open(versions[0]);
     return await verified(await cache.match(home.href),APP_SHA) &&
       await verified(await cache.match(new URL('./AGservice-copy-viewer.html',home).href),VIEW_SHA);
